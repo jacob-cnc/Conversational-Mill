@@ -82,3 +82,25 @@ def test_contour_profile_keeps_true_arcs_and_dxf_handles(tmp_path):
     code = [l for l in res.text.splitlines() if not l.startswith(";")]
     assert any(l.startswith(("G2 ", "G3 ")) for l in code)
     assert len(code) < 200                           # arcs posted, not tessellated
+
+
+def test_dxf_cleanup_merges_duplicates_and_fits_splines(tmp_path):
+    doc = ezdxf.new(units=4)
+    msp = doc.modelspace()
+    msp.add_line((0, 0), (40, 0))
+    msp.add_line((10, 0), (30, 0))                  # lies on the first: merged
+    msp.add_line((40, 0), (40, 20))
+    msp.add_arc((20, 20), 20, 0, 180)               # top half, stacked twice
+    msp.add_arc((20, 20), 20, 0, 180)
+    msp.add_line((0, 20), (0, 0))
+    msp.add_spline([(60, 0), (70, 10), (80, -5), (95, 5)])
+    p = tmp_path / "messy.dxf"
+    doc.saveas(str(p))
+    feats, rep = load(str(p), DxfOptions(units="mm"))
+    assert rep.duplicates_removed == 2 and rep.branches == 0
+    assert rep.closed_chains == 1 and rep.splines_fitted == 1
+    assert 0 < rep.fit_max_dev_mm <= 0.002          # inside the import budget
+    spline = next(f for f in feats if not f.params.closed)
+    assert any(s["t"] == "A" for s in spline.params.segments)
+    outline = next(f for f in feats if f.params.closed)
+    assert len(outline.source["handles"]) == 6      # absorbed entities stay traceable

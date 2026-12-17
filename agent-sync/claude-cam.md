@@ -101,7 +101,7 @@ conditions.** Check of the build against them:
 | Libraries behind replaceable interfaces | Done. Only `geometry/polygon.py` imports pyclipper and only `exchange/dxf.py` imports ezdxf. |
 | Bundled in normal installs and the exe | Done. Now default `dependencies` in pyproject; the Windows exe bundles both. The core still imports without them (forms and analytic features keep working). |
 | Adaptive clearing independent | Done. Nothing adaptive is built; P1d (Clipper2/Adaptive2d) stays a separate evaluation. |
-| Reuse proven DXF cleanup logic | **In progress.** Jacob (2026-12-17) cleared copying DXF-Tooling code freely. Port plan below. |
+| Reuse proven DXF cleanup logic | Done for steps 1-2 below (Jacob cleared reuse 2026-12-17): `convmill/exchange/cleanup/` (arcfit verbatim, overlap adapted to carry entity handles). Steps 3-4 later. |
 
 DXF-Tooling port plan (read at c779a7f; reuse cleared by Jacob). Ported pieces go in `convmill/exchange/cleanup/`, stdlib only, called
 from `exchange/dxf.py` before chaining, each counted in the import report:
@@ -144,6 +144,8 @@ finish ring for single-boundary pockets is next.
 
 ## Change log
 
+- 2026-12-17: DXF-Tooling port: splines fitted with arcs (0.001 mm, worst
+  deviation reported), overlapping lines merged, stacked arcs/circles dropped.
 - 2026-12-17: Jacob's answers: Q2 provisional, Q3 checked against the
   LinuxCNC docs (decimals minimum 4/3, peck Q >= 0.001 in), Q4 placeholder,
   Q5 settled, DXF-Tooling reuse cleared.

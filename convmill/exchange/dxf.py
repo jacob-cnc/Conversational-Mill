@@ -1,4 +1,9 @@
-"""DXF import (A4): planar lines, arcs, circles and polylines into features.
+"""DXF import (A4): planar lines, arcs, circles, polylines and splines into features.
+
+Splines are fitted with true arcs and lines (DXF-Tooling biarc fit, within
+FIT_TOL_MM, worst deviation reported). Before chaining, overlapping
+collinear lines are merged and stacked duplicate arcs and circles dropped
+(DXF-Tooling cleanup); the survivors keep every absorbed entity's handle.
 
 Native circles stay circle features (drilling picks their centres). Other
 entities are chained end to end into contour features, closed where the
@@ -22,7 +27,8 @@ from convmill.geometry.contour import segment_to_dict
 from convmill.geometry.path import Arc, Line
 
 JOIN_TOL = 0.002 / MM_PER_IN     # inch: endpoints closer than 0.002 mm are joined
-SUPPORTED = {"LINE", "ARC", "CIRCLE", "LWPOLYLINE", "POLYLINE", "INSERT"}
+SUPPORTED = {"LINE", "ARC", "CIRCLE", "LWPOLYLINE", "POLYLINE", "SPLINE", "INSERT"}
+FIT_TOL_MM = 0.001               # spline -> arc fit; inside the 0.002 mm import budget
 
 try:
     import ezdxf  # type: ignore
@@ -45,6 +51,9 @@ class DxfReport:
     closed_chains: int = 0
     circles: int = 0
     branches: int = 0
+    splines_fitted: int = 0
+    fit_max_dev_mm: float = 0.0          # worst measured spline fit deviation
+    duplicates_removed: int = 0          # stacked arcs/circles, absorbed overlapping lines
     notes: list = field(default_factory=list)
 
 
@@ -88,7 +97,8 @@ def load(path: str, opts: DxfOptions) -> tuple:
             continue
         t = e.dxftype()
         try:
-            got = _convert(e, tf, opts.mirror_x)
+            got = _spline(e, tf, opts.mirror_x, rep) if t == "SPLINE" else \
+                _convert(e, tf, opts.mirror_x)
         except _Unsupported:
             rep.unsupported[t] = rep.unsupported.get(t, 0) + 1
             continue
@@ -98,11 +108,12 @@ def load(path: str, opts: DxfOptions) -> tuple:
                 circles.append((item, layer, handle))
             else:
                 segs.append((item, layer, handle))
+    segs, circles = _clean(segs, circles, rep)
     feats = []
     for (cx, cy, r), layer, handle in circles:
         f = Feature.new("circle", f"Circle D{2 * r:.4f}", center_x=cx, center_y=cy,
                         diameter=2 * r)
-        f.source = {"from": "dxf", "file": path, "layer": layer, "handles": [handle]}
+        f.source = {"from": "dxf", "file": path, "layer": layer, "handles": handle}
         feats.append(f)
     rep.circles = len(circles)
     for chain, handles, closed, layer in _chain(segs, rep):
@@ -121,6 +132,12 @@ def load(path: str, opts: DxfOptions) -> tuple:
         rep.notes.append(f"{rep.open_chains} open chain(s): gaps are not closed automatically")
     if rep.branches:
         rep.notes.append(f"{rep.branches} branch point(s): chains were split there")
+    if rep.splines_fitted:
+        rep.notes.append(f"{rep.splines_fitted} spline(s) fitted with arcs and lines "
+                         f"(worst deviation {rep.fit_max_dev_mm:.4f} mm)")
+    if rep.duplicates_removed:
+        rep.notes.append(f"{rep.duplicates_removed} duplicate or overlapping entit"
+                         f"{'y' if rep.duplicates_removed == 1 else 'ies'} merged")
     if rep.unsupported:
         kinds = ", ".join(f"{k} x{v}" for k, v in sorted(rep.unsupported.items()))
         rep.notes.append(f"Not imported: {kinds}")
@@ -214,6 +231,69 @@ def _convert(e, tf, mirror):
     raise _Unsupported()
 
 
+def _clean(segs, circles, rep):
+    """DXF-Tooling cleanup: merge overlapping lines, drop stacked arcs and
+    circles. Handles of everything absorbed stay on the survivor."""
+    from convmill.exchange.cleanup.overlap import dedupe_arcs, merge_overlapping_lines
+    lines = [(s, ly, [h]) for s, ly, h in segs if isinstance(s, Line)]
+    arcs = [(s, ly, [h]) for s, ly, h in segs if isinstance(s, Arc)]
+    ml, mly, mtg, n1 = merge_overlapping_lines(*_unzip(lines))
+    ka, kly, ktg, n2 = dedupe_arcs(*_unzip(arcs), tol=JOIN_TOL)
+    kept_c: list = []
+    n3 = 0
+    for (cx, cy, r), ly, h in circles:
+        for i, ((kx, ky, kr), kl, kh) in enumerate(kept_c):
+            if kl == ly and max(abs(cx - kx), abs(cy - ky), abs(r - kr)) <= JOIN_TOL:
+                kh.append(h)
+                n3 += 1
+                break
+        else:
+            kept_c.append(((cx, cy, r), ly, [h]))
+    rep.duplicates_removed += n1 + n2 + n3
+    return list(zip(ml, mly, mtg)) + list(zip(ka, kly, ktg)), kept_c
+
+
+def _unzip(rows):
+    return ([r[0] for r in rows], [r[1] for r in rows], [r[2] for r in rows])
+
+
+def _spline(e, tf, mirror, rep):
+    """SPLINE -> true arcs and lines (DXF-Tooling biarc fit), within
+    FIT_TOL_MM; the measured worst deviation goes into the report."""
+    from convmill.exchange.cleanup import arcfit
+    _planar(e)
+    if any(abs(p[2]) > 1e-9 for p in e.control_points):
+        raise _Unsupported()
+    tol = FIT_TOL_MM / MM_PER_IN / tf.scale            # drawing units
+    pieces = arcfit.fit_spline(e, tol)
+    if not pieces:
+        raise _Unsupported()
+    ct = e.construction_tool()
+    n = max(200, 20 * len(pieces))
+    tmax = float(ct.max_t)
+    dev = max(min(arcfit._dist_to_piece((p[0], p[1]), pc) for pc in pieces)
+              for p in (ct.point(tmax * k / n) for k in range(n + 1)))
+    dev_mm = dev * tf.scale * MM_PER_IN
+    rep.splines_fitted += 1
+    rep.fit_max_dev_mm = max(rep.fit_max_dev_mm, dev_mm)
+    out = []
+    for pc in pieces:
+        if isinstance(pc, arcfit.LineSeg):
+            (x0, y0), (x1, y1) = tf(*pc.start), tf(*pc.end)
+            out.append(("seg", Line(x0, y0, x1, y1)))
+            continue
+        (cx, cy), r = pc.center, pc.radius
+        if math.dist(pc.start, pc.end) < 1e-9 * max(1.0, r):   # no sweep: not a full circle
+            continue
+        a_s = math.degrees(math.atan2(pc.start[1] - cy, pc.start[0] - cx))
+        a_e = math.degrees(math.atan2(pc.end[1] - cy, pc.end[0] - cx))
+        if pc.cw:                                  # CCW from end to start, then flip
+            out.append(("seg", _arc(tf, mirror, cx, cy, r, a_e, a_s).reversed()))
+        else:
+            out.append(("seg", _arc(tf, mirror, cx, cy, r, a_s, a_e)))
+    return out
+
+
 def _bulge(tf, mirror, x0, y0, x1, y1, b):
     if abs(b) < 1e-12:
         (a, c), (d, e) = tf(x0, y0), tf(x1, y1)
@@ -274,7 +354,7 @@ def _chain(segs, rep):
             segs_ = [s for s, _ in chain]
             closed = _near(segs_[-1].end, segs_[0].start) and (
                 len(segs_) > 1 or isinstance(segs_[0], Arc))
-            yield segs_, [h for _, h in chain], closed, layer
+            yield segs_, [h for _, hs in chain for h in hs], closed, layer
 
 
 def _key(p):
