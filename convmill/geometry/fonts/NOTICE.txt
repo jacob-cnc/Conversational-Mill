@@ -1,4 +1,5 @@
-Hershey fonts (futural, futuram, rowmans, scripts .jhf)
+Hershey fonts (futural, futuram, rowmans, rowmand, timesr, scripts, scriptc,
+gothiceng .jhf)
 
 Source: https://github.com/kamalmostafa/hershey-fonts (hershey-fonts/*.jhf),
 copied unchanged 2026-12-17. Licence (from that repository's COPYING):

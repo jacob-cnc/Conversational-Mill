@@ -23,7 +23,10 @@ from typing import Optional
 from convmill.core.record import ANGLE, BOOL, CHOICE, COUNT, LENGTH, PERCENT, TEXT, Record, fld
 from convmill.core.registry import register_feature
 
-FONTS = {"sans": "futural", "sans_bold": "futuram", "roman": "rowmans", "script": "scripts"}
+FONTS = {"sans": "futural", "sans_bold": "futuram", "roman": "rowmans",
+         "roman_bold": "rowmand", "times": "timesr", "script": "scripts",
+         "script_bold": "scriptc", "gothic": "gothiceng"}
+LAYOUTS = ("line", "arc")
 ALIGNS = ("left", "centre", "right")
 _DIR = os.path.join(os.path.dirname(__file__), "fonts")
 
@@ -59,14 +62,33 @@ class TextParams(Record):
     text: str = fld("TEXT", label="Text", unit=TEXT,
                     help="With a serial number on, {SN} marks where the number goes")
     font: str = fld("sans", label="Font", unit=CHOICE, choices=tuple(FONTS),
-                    help="sans (single line), sans_bold (double line), roman, script")
+                    help="Single-stroke Hershey fonts; the _bold ones trace each "
+                         "letter with two or three lines")
     height: Optional[float] = fld(0.25, label="Letter height", unit=LENGTH, minimum=0,
                                   help="Height of capital letters")
-    x: Optional[float] = fld(0.0, label="X", unit=LENGTH)
-    y: Optional[float] = fld(0.0, label="Y", unit=LENGTH, help="Baseline")
+    layout: str = fld("line", label="Layout", unit=CHOICE, choices=LAYOUTS,
+                      help="line: straight. arc: around a circle centred on X, Y")
+    x: Optional[float] = fld(0.0, label="X", unit=LENGTH,
+                             help="Line: start, middle or end of the first baseline. "
+                                  "Arc: circle centre")
+    y: Optional[float] = fld(0.0, label="Y", unit=LENGTH,
+                             help="Line: first baseline. Arc: circle centre")
     align: str = fld("left", label="Align", unit=CHOICE, choices=ALIGNS,
-                     help="Where X sits on the line: its start, middle or end")
-    angle: float = fld(0.0, label="Angle", unit=ANGLE)
+                     help="Where X (or the arc angle) sits on each line: its start, "
+                          "middle or end")
+    angle: float = fld(0.0, label="Angle", unit=ANGLE,
+                       help="Line: direction of the baseline. Arc: where the text sits "
+                            "around the circle (90 = top)")
+    line_spacing: float = fld(150.0, label="Line spacing", unit=PERCENT, minimum=50,
+                              help="Baseline to baseline, percent of the letter height "
+                                   "(for text over several lines)")
+    arc_radius: Optional[float] = fld(1.0, label="Arc radius", unit=LENGTH, minimum=0,
+                                      help="Radius of the first baseline (arc layout)")
+    arc_reading: str = fld("outside", label="Arc reading", unit=CHOICE,
+                           choices=("outside", "inside"),
+                           help="outside: letters stand on the circle, reading clockwise "
+                                "(top of a ring). inside: letters hang inside it, reading "
+                                "anticlockwise (bottom of a ring)")
     spacing: float = fld(0.0, label="Extra letter spacing", unit=PERCENT,
                          help="Percent of the letter height added between letters")
     mirror: bool = fld(False, label="Mirrored", unit=BOOL,
@@ -142,9 +164,13 @@ def cap_metrics(name: str) -> tuple:
 
 def strokes_of(p: TextParams, index: int = 0) -> list:
     """Open polylines (lists of (x, y), inch) of the laid-out text, as
-    engraved on the blank at ``index`` (serial numbers differ per blank)."""
+    engraved on the blank at ``index`` (serial numbers differ per blank).
+    Lines of a multi-line text stack downward (on an arc: toward the
+    centre for outside reading, away from it for inside reading)."""
     from convmill.geometry.features import GeometryIncomplete
     missing = [n for n in ("height", "x", "y") if getattr(p, n) is None]
+    if p.layout == "arc" and p.arc_radius is None:
+        missing.append("arc_radius")
     if missing:
         raise GeometryIncomplete(missing)
     text = text_for(p, index)
@@ -152,33 +178,75 @@ def strokes_of(p: TextParams, index: int = 0) -> list:
         raise GeometryIncomplete(["text"])
     if not p.height > 0:
         raise GeometryIncomplete(["height above 0"])
+    if p.layout == "arc" and not p.arc_radius > 0:
+        raise GeometryIncomplete(["arc radius above 0"])
+    try:
+        k = p.height / cap_metrics(p.font)[1]
+    except OSError:
+        raise GeometryIncomplete([f"a font installed here (\"{p.font}\" is missing)"])
+    pitch = max(p.line_spacing or 150.0, 50.0) / 100.0 * p.height
+    out = []
+    for n, line in enumerate(text.replace("\r", "").split("\n")):
+        for stroke in _line(p, line, k):            # (u along, v up), inch, aligned
+            if p.mirror:
+                stroke = [(-u, v) for u, v in stroke]
+            if p.layout == "arc":
+                out.append(_on_arc(p, stroke, n * pitch))
+            else:
+                out.append(_on_line(p, stroke, n * pitch))
+    return [s for s in out if len(s) > 1]
+
+
+def _line(p: TextParams, line: str, k: float) -> list:
+    """One line's strokes in inches, baseline at v = 0, aligned at u = 0."""
     glyphs = font(p.font)
     base, cap = cap_metrics(p.font)
-    k = p.height / cap
     gap = (p.spacing or 0.0) / 100.0 * cap
     pen, raw = 0.0, []
-    for ch in text:
+    for ch in line:
         g = glyphs.get(ch) or glyphs["?"]
         for s in g.strokes:
             raw.append([(pen + x - g.left, base - y) for x, y in s])
         pen += g.right - g.left + gap
-    width = pen - gap
+    width = pen - gap if line else 0.0
     shift = {"left": 0.0, "centre": width / 2, "right": width}[p.align]
+    return [[((u - shift) * k, v * k) for u, v in st] for st in raw]
+
+
+def _on_line(p: TextParams, stroke: list, drop: float) -> list:
     c, s_ = math.cos(math.radians(p.angle)), math.sin(math.radians(p.angle))
+    return [(p.x + u * c - (v - drop) * s_, p.y + u * s_ + (v - drop) * c) for u, v in stroke]
+
+
+def _on_arc(p: TextParams, stroke: list, drop: float) -> list:
+    """Bend a stroke onto the circle. Distance along the baseline becomes
+    arc length on it; segments are split so the bend stays smooth."""
+    outside = p.arc_reading == "outside"
+    r0 = p.arc_radius - drop if outside else p.arc_radius + drop
+    if r0 <= 1e-9:
+        from convmill.geometry.features import GeometryIncomplete
+        raise GeometryIncomplete(["arc radius larger than the lines it holds"])
+    a0 = math.radians(p.angle)
+    step = max(p.height / 12.0, 1e-4)
+    pts = []
+    for (u0, v0), (u1, v1) in zip(stroke, stroke[1:]):
+        m = max(1, int(math.ceil(math.hypot(u1 - u0, v1 - v0) / step)))
+        for j in range(0 if not pts else 1, m + 1):
+            t = j / m
+            pts.append((u0 + (u1 - u0) * t, v0 + (v1 - v0) * t))
     out = []
-    for stroke in raw:
-        pts = []
-        for u, v in stroke:
-            u, v = (u - shift) * k, v * k
-            if p.mirror:
-                u = -u
-            pts.append((p.x + u * c - v * s_, p.y + u * s_ + v * c))
-        out.append(pts)
+    for u, v in pts:
+        if outside:
+            a, r = a0 - u / r0, r0 + v
+        else:
+            a, r = a0 + u / r0, r0 - v
+        out.append((p.x + r * math.cos(a), p.y + r * math.sin(a)))
     return out
 
 
 def width_of(p: TextParams) -> float:
     """Laid-out width of the line (inch), for checks and placement."""
-    flat = dataclasses.replace(p, angle=0.0, x=0.0, y=0.0, align="left", mirror=False)
+    flat = dataclasses.replace(p, angle=0.0, x=0.0, y=0.0, align="left", mirror=False,
+                               layout="line")
     xs = [pt for s in strokes_of(flat) for pt in s]
     return max(x for x, _ in xs) - min(x for x, _ in xs) if xs else 0.0

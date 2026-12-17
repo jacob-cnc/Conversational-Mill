@@ -161,7 +161,11 @@
   "inspector.b_extract_wall": 145,
   "inspector.box_settings.combo_passes": 146,
   "inspector.b_like_kind": 147,
-  "inspector.b_like_tool": 148
+  "inspector.b_like_tool": 148,
+  "inspector.box_dimensions.combo_arc_reading": 149,
+  "inspector.box_dimensions.combo_layout": 150,
+  "inspector.box_dimensions.field_arc_radius": 151,
+  "inspector.box_dimensions.field_line_spacing": 152
  },
  "P": {
   "program": 1,

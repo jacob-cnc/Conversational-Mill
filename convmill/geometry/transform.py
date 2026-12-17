@@ -193,8 +193,11 @@ def transform_feature(f: Feature, t: Xform) -> Feature:
     elif k == "text":
         pt("x", "y")
         size("height")
+        size("arc_radius")
         # a reflection reads as mirrored text turned half a turn
-        p.angle = _norm(t.direction(p.angle or 0.0) + (180.0 if t.mirror else 0.0))
+        # (on an arc the angle is a position, so it just follows the point)
+        turn = 180.0 if t.mirror and getattr(p, "layout", "line") != "arc" else 0.0
+        p.angle = _norm(t.direction(p.angle or 0.0) + turn)
         if t.mirror:
             p.mirror = not p.mirror
     else:                                         # pragma: no cover - new kinds must add a case

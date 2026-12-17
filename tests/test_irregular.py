@@ -198,3 +198,29 @@ def test_irregular_wall_finish_runs_at_the_floor(tmp_path):
                 if m.purpose == WALL:
                     walls.add(round(z, 6))
         assert walls == {-0.1}
+
+
+def test_text_multiline_and_arc_layouts_transform_exactly():
+    import dataclasses
+    from convmill.geometry import transform as T
+    from convmill.geometry.text import TextParams, strokes_of
+    from convmill.core.model import Feature
+    one = TextParams(text="AB", height=0.2)
+    two = dataclasses.replace(one, text="AB\nAB", line_spacing=150.0)
+    a, b = strokes_of(one), strokes_of(two)
+    assert len(b) == 2 * len(a)
+    low = b[len(a):]                                   # second line, 0.3 lower
+    assert all(abs(r[1] - (q[1] - 0.3)) < 1e-12 for s, t in zip(a, low) for q, r in zip(s, t))
+    arc = TextParams(text="RING", height=0.2, layout="arc", arc_radius=1.0, angle=90.0,
+                     align="centre")
+    pts = [q for s in strokes_of(arc) for q in s]
+    radii = [math.hypot(x, y) for x, y in pts]
+    assert 0.99 < min(radii) and max(radii) < 1.0 + 0.2 * 1.3   # standing on the circle
+    assert all(y > 0.5 for _, y in pts)                       # centred on the top
+    f = Feature(id="t", kind="text", name="t", params=arc)
+    for t in (T.mirror_about_y(0.3), T.about(0.2, -0.1, T.Xform(angle=30.0)),
+              T.scaled(1.5, 0.4, 0.4)):
+        g = T.transform_feature(f, t)
+        want = [t.point(*q) for s in strokes_of(arc) for q in s]
+        got = [q for s in strokes_of(g.params) for q in s]
+        assert max(abs(x - u) + abs(y - v) for (x, y), (u, v) in zip(want, got)) < 1e-9

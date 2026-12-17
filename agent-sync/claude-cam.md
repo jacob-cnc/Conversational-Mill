@@ -200,6 +200,15 @@ foundation thread once this is agreed (vendor `convmill/link/`, a
 
 ## Change log
 
+- 2026-12-17: Engraving buildout (Jacob: "move onto the engraving
+  buildout next"): multi-line text (line spacing % of height), text on an
+  arc (centre X/Y, radius, position angle, outside reading clockwise on
+  top or inside reading anticlockwise at the bottom; strokes split so
+  they bend smoothly), four more bundled Hershey fonts (roman_bold,
+  times, script_bold, gothic; NOTICE updated), a missing font is an
+  incomplete-geometry finding instead of a crash. Arc text moves,
+  rotates, mirrors and scales exactly (test). Outline (TrueType) fonts
+  stay deferred: single-stroke only.
 - 2026-12-17: Change All scope: an operation's inspector offers "Change
   all with same tool / same type", which selects those operations so the
   bulk panel edits them in one undo step. MIT LICENSE added (Jacob
