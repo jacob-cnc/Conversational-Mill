@@ -200,6 +200,13 @@ foundation thread once this is agreed (vendor `convmill/link/`, a
 
 ## Change log
 
+- 2026-12-17: Debian install: packaging/linux/install.sh (per-user venv
+  with --system-site-packages for Debian's PyQt5 5.15.11/numpy, pip for
+  ezdxf/pyclipper, ~/.local/bin/convmill, menu entry, icon) and
+  `convmill doctor` (Python >= 3.11, PyQt5 5.15.11 on 3.12+, optional
+  libs, fonts, writable data/link folders). Headless tests also pass on
+  Python 3.11 locally; CI runs 3.11 and 3.13. Mill INI line:
+  [DISPLAY] CONVERSATIONAL_CAM = ~/.local/bin/convmill.
 - 2026-12-17: Fixtures (A7): Job.fixtures (block or cylinder, X/Y box,
   bottom/top Z, repeat each_blank or once), edited in Setup. The material
   simulation flags any cut or rapid that enters a fixture (op, fixture,

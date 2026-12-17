@@ -337,3 +337,10 @@ def test_material_simulation_flags_cuts_into_a_fixture():
     hits = {(h[1]) for b in res.blanks for h in b.fixture_hits}
     assert hits == {"Left clamp"}
     assert res.blanks[0].present.sum() < res.blanks[0].present.size   # grid grew past stock
+
+
+def test_doctor_reports_python_and_fonts():
+    from convmill.runtime import OK, run_checks
+    checks = {c.name: c for c in run_checks(gui=False)}
+    assert checks["Python"].status == OK
+    assert checks["Engraving fonts"].status == OK

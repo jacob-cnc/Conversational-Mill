@@ -11,9 +11,19 @@ python -m convmill inspect  examples/bracket.json
 python -m convmill validate examples/bracket.json --tools examples/tool.tbl
 python -m convmill generate examples/bracket.json --tools examples/tool.tbl --units inch -o bracket.ngc
 python -m convmill send     examples/bracket.json      # Send to Edit (running mill GUI), prints its answer
+python -m convmill doctor                              # check Python, PyQt5 and optional libraries
 ```
 
 The headless core (everything except `convmill/gui`) uses only the Python standard library and runs on Python 3.11 and 3.13. The GUI needs PyQt5 5.15 (Debian 13: `python3-pyqt5`). On Windows, CI builds a self-contained bundle (artifact `Conversational-Mill-windows`), or run `packaging\build_windows.bat`.
+
+### Install on the mill PC (Debian 13)
+
+```text
+sudo apt install python3-venv python3-pyqt5 python3-numpy
+packaging/linux/install.sh          # per user, no root; --uninstall removes it
+```
+
+This makes a venv that uses Debian's PyQt5 5.15.11 and numpy (Debian 13 forbids pip into the system Python), pip-installs this checkout with ezdxf and pyclipper, links `~/.local/bin/convmill`, adds a menu entry, runs `convmill doctor`, and prints the line for the mill INI (`[DISPLAY] CONVERSATIONAL_CAM = ~/.local/bin/convmill`). Offline, it installs without ezdxf/pyclipper and `doctor` says what is off. Jobs, history and templates live in `~/.local/share/conversational-mill` and survive an uninstall.
 
 Tests are intentionally light: `python -m pytest -q`.
 

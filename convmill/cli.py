@@ -168,6 +168,13 @@ def cmd_send(args) -> int:
     return 0 if res["outcome"] == "accepted" else 1
 
 
+def cmd_doctor(args) -> int:
+    from convmill.runtime import FAIL, report, run_checks, worst
+    checks = run_checks(gui=not args.headless)
+    print(report(checks))
+    return 1 if worst(checks) == FAIL else 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="convmill", description="Conversational Mill CAM")
     ap.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
@@ -198,6 +205,9 @@ def build_parser() -> argparse.ArgumentParser:
                    help="seconds to wait for the operator's answer")
     p.add_argument("--json", action="store_true")
     p.set_defaults(fn=cmd_send)
+    p = sub.add_parser("doctor", help="check this Python, PyQt5 and optional libraries")
+    p.add_argument("--headless", action="store_true", help="skip the GUI (PyQt5) check")
+    p.set_defaults(fn=cmd_doctor)
     return ap
 
 

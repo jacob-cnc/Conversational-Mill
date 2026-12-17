@@ -79,6 +79,9 @@ def main(argv=None) -> int:
     args = _parse(sys.argv[1:] if argv is None else argv)
     app = QApplication.instance() or QApplication(sys.argv[:1])
     app.setApplicationName(APP_NAME)
+    app.setDesktopFileName("conversational-mill")       # Linux menu entry / taskbar icon
+    from PyQt5.QtGui import QIcon
+    app.setWindowIcon(QIcon.fromTheme("conversational-mill"))
     app.setStyle(QStyleFactory.create("Fusion"))
     app.setStyleSheet(style.SHEET)
     from convmill.gui.main_window import MainWindow
