@@ -103,6 +103,15 @@ Review only. No code, no machine changes.
 
 None. All review items have a disposition. Implementation still waits for Jacob's separate approval.
 
+## Plan amendments for Codex
+
+These follow from the decisions above. Codex owns `architecture.md` and `implementation-plan.md`, so they are listed here instead of edited.
+
+- **A7:** explicitly tagged tool fields may drive motion (B1). Add thread and chamfer tool types in the mill tool editor before P4.
+- **A6 and P1c:** native G73/G81/G82/G83 are first-release output. P1c lists the mill work: subset rules, `gcode_sim` cycle preview, Run from line at a hole, and an `rs274` equivalence test. It also covers helices, M0/M1, G4 and G55–G59.3 (B2, B3).
+- **P1a and P6:** the runtime target is Debian 13, Python 3.13, LinuxCNC 2.9.10 and PyQt5, with Python 3.11 still supported until the lathe moves (B4).
+- **P2:** unchanged scope.
+
 ## Overlap to avoid
 
 - The mill's Edit preview and CAM's simulation shouldn't become two G-code interpreters. CAM simulates its own move list. Posted-byte checks use the mill's `program_check` and `gcode_sim`.
