@@ -191,6 +191,7 @@ nobody opens GPL/LGPL CAM source while it is being built. Questions for
 Jacob/Codex:
 (a) Python reference first, or C++ from the start?
 (b) Is a 0.0005 in arc-fit tolerance acceptable for adaptive passes?
+    SETTLED (Jacob 17:15Z): 0.0005 in is fine for roughing.
 (c) Should the Debian install build the core on the PC, or use the
     CI-built wheel only?
 No implementation until Jacob approves.
