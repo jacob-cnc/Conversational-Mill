@@ -193,7 +193,21 @@
   "inspector.box_contour.b_cedit_to_end": 177,
   "inspector.box_contour.b_cedit_to_start": 178,
   "inspector.box_contour.combo_cedit_to_pick": 179,
-  "inspector.box_dimensions.field_font_file": 180
+  "inspector.box_dimensions.field_font_file": 180,
+  "inspector.box_geometry.b_pick_auto": 181,
+  "inspector.box_geometry.b_pick_auto_2": 182,
+  "inspector.box_geometry.b_pick_boundary": 183,
+  "inspector.box_geometry.b_pick_boundary_2": 184,
+  "inspector.box_geometry.b_pick_keep": 185,
+  "inspector.box_geometry.b_pick_keep_2": 186,
+  "inspector.box_settings.b_pick_boss": 187,
+  "inspector.box_settings.b_pick_inside": 188,
+  "inspector.box_settings.b_pick_on": 189,
+  "inspector.box_settings.b_pick_outside": 190,
+  "inspector.box_settings.b_pick_pocket": 191,
+  "inspector.box_settings.field_boss_margin": 192,
+  "inspector.box_settings.b_pick_left": 193,
+  "inspector.box_settings.b_pick_right": 194
  },
  "P": {
   "program": 1,

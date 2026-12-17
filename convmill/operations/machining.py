@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 from convmill.core.record import (ANGLE, BOOL, CHOICE, COUNT, FEED, LENGTH, PERCENT, RPM,
-                                  TIME, Record, fld)
+                                  TIME, Record, fld, NONE)
 from convmill.core.registry import register_operation
 
 POINT_FEATURES = ("points", "bolt_circle", "grid", "circle")
@@ -64,6 +64,16 @@ class DrillParams(Record):
 
 @dataclass
 class PocketParams(Record):
+    mode: str = fld("pocket", label="Cut", unit=CHOICE, choices=("pocket", "boss"),
+                    help="pocket: clear inside the boundary, leaving any islands. boss: "
+                         "keep the shapes standing and clear around them, out to a "
+                         "boundary shape or by the Boss margin")
+    boss_margin: Optional[float] = fld(None, label="Boss margin (blank = tool diameter)",
+                                       unit=LENGTH, minimum=0,
+                                       help="Boss without a boundary shape: how far around "
+                                            "the kept shapes to clear")
+    roles: dict = fld({}, unit=NONE, form=False,
+                      help="feature id -> boundary or keep; others decided by containment")
     strategy: str = fld("offset", label="Clearing", unit=CHOICE, choices=("offset", "adaptive"),
                         help="offset: rings stepping out from the middle. adaptive: an "
                              "engagement-limited path for deep cuts at a small radial step "

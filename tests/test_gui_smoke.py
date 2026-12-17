@@ -63,6 +63,21 @@ def test_workspace_opens_and_plans(tmp_path, monkeypatch):
     d._add()
     assert len(ws.job.features[-1].params.segments) == 2
     d.close()
+
+    # Picture choosers: clicking a drawn option sets the field (and survives
+    # the panel rebuild it causes).
+    from convmill.gui.pictures import PictureChoice
+    prof = edits_add = None
+    from convmill.app import edits as E
+    prof = E.add_operation(ws.job, "profile", [ws.job.features[-1].id])
+    win._select_subject(prof.id)
+    app.processEvents()
+    pick = [p for p in win.inspector.findChildren(PictureChoice)
+            if p.property("inspectKey") == "side"][0]
+    right = next(b for b in pick.buttons if b.value == "right")
+    right.click()
+    app.processEvents()
+    assert prof.params.side == "right"
     monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.Discard)
     win.close()
 

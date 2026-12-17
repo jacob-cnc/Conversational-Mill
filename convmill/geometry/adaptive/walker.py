@@ -18,6 +18,7 @@ Python objects and its state explicit.
 
 from __future__ import annotations
 
+from convmill.planning import cancel
 import math
 from dataclasses import dataclass, field
 
@@ -114,6 +115,7 @@ class Walker:
             self.res.passes.append(self._seed(x, y))
             here = self.res.passes[-1].points[-1]
             while self.res.steps < MAX_STEPS:
+                cancel.check()
                 start = self._next_start(*here)
                 if start is None:
                     break

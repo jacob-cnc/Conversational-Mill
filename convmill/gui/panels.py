@@ -209,8 +209,9 @@ class SetupPanel(QWidget):
         self.job = job
         self.units = units
         self._fill_fixtures(self.fixture_pick.currentIndex())
-        if self.form is not None:
-            self.form.setParent(None)
+        if self.form is not None:          # never delete a form under its own signal
+            self.form.hide()
+            self.form.deleteLater()
         self.form = RecordForm(job, units)
         self.form.changing.connect(self.changing)
         self.form.changed.connect(lambda _n: self.changed.emit())
@@ -266,7 +267,8 @@ class SetupPanel(QWidget):
 
     def _show_fixture(self, *_):
         if self.fixture_form is not None:
-            self.fixture_form.setParent(None)
+            self.fixture_form.hide()
+            self.fixture_form.deleteLater()
             self.fixture_form = None
         i = self.fixture_pick.currentIndex()
         if self.job is None or not 0 <= i < len(self.job.fixtures):

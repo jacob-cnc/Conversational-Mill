@@ -19,6 +19,7 @@ import math
 from convmill.geometry import polygon as poly
 from convmill.geometry.contour import Contour, point_in_polygon
 from convmill.geometry.features import GeometryIncomplete, shape_of
+from convmill.planning import cancel
 from convmill.planning.builder import Builder, PlanError, depth_levels
 from convmill.planning.moves import CUT, FLOOR, LINK, RAMP, WALL, Spindle
 from convmill.planning.strategies.common import leave
@@ -52,6 +53,59 @@ def split_islands(features) -> tuple:
     return outers, islands
 
 
+def pocket_region(ctx):
+    """The area a pocket operation clears (a polygon Region), from its
+    features, their roles and the pocket/boss mode.
+
+    Pocket: boundaries minus the shapes to keep. A feature's role is
+    "boundary" or "keep" when the operator set one (PocketParams.roles),
+    otherwise it follows containment (outermost is a boundary, inside it a
+    kept island, inside that a boundary again...).
+
+    Boss: every feature not marked boundary is kept standing; the cleared
+    area runs out to the boundary features, or, without any, to the kept
+    shapes grown by the boss margin (default: the tool diameter)."""
+    p = ctx.params
+    roles = dict(getattr(p, "roles", None) or {})
+    mode = getattr(p, "mode", "pocket")
+    rings = []
+    for f in ctx.features:
+        try:
+            rings.append((f, outline(shape_of(f))))
+        except GeometryIncomplete as e:
+            raise PlanError("incomplete", f"{f.name} {e}") from e
+    if mode == "boss":
+        bounds = [r for f, r in rings if roles.get(f.id) == "boundary"]
+        keep = [r for f, r in rings if roles.get(f.id) != "boundary"]
+        if not keep:
+            raise PlanError("incomplete", "a boss needs at least one shape to keep")
+        kept = poly.region(keep, [])
+        if bounds:
+            outer = poly.region(bounds, [])
+        else:
+            margin = p.boss_margin if p.boss_margin else 2 * ctx.tool_radius
+            if margin <= 0:
+                raise PlanError("incomplete", "a boss needs a boundary shape or a margin")
+            outer = poly.offset(kept, margin + ctx.tool_radius)
+        region = poly.boolean(outer, kept, "minus")
+        if region.empty:
+            raise PlanError("incomplete", "the boundary does not reach around the kept shapes")
+        return region
+    auto = [(f, r) for f, r in rings if f.id not in roles]
+    auto.sort(key=lambda fr: -abs(poly._area(fr[1])))
+    outers = [r for f, r in rings if roles.get(f.id) == "boundary"]
+    islands = [r for f, r in rings if roles.get(f.id) == "keep"]
+    for f, ring in auto:                         # largest first: nesting depth decides
+        cx, cy = ring[0]
+        if sum(point_in_polygon(cx, cy, o) for o in outers) % 2:
+            islands.append(ring)
+        else:
+            outers.append(ring)
+    if not outers:
+        raise PlanError("incomplete", "a pocket needs a boundary: every shape is marked keep")
+    return poly.region(outers, islands)
+
+
 def island_ids(features) -> set:
     """IDs of closed features that lie inside another feature (islands)."""
     rings = []
@@ -78,8 +132,7 @@ def plan_pocket(b: Builder, ctx) -> None:
     p = ctx.params
     rt = ctx.tool_radius
     wa, fa = p.wall_allowance or 0.0, p.floor_allowance or 0.0
-    outers, islands = split_islands(ctx.features)
-    base = poly.region(outers, islands)
+    base = pocket_region(ctx)
     rough = poly.offset(base, -(rt + wa))
     if rough.empty:
         raise PlanError("tool_too_large", "the tool (plus wall allowance) does not fit")
@@ -93,6 +146,7 @@ def plan_pocket(b: Builder, ctx) -> None:
     levels_xy = []
     k = 0
     while True:
+        cancel.check()
         r = poly.offset(rough, -k * step) if k else rough
         if r.empty or k > 2000:
             break

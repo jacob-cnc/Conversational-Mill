@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from typing import Optional
 
 from convmill.core.model import Job
-from convmill.planning import estimate
+from convmill.planning import cancel, estimate
 from convmill.planning.builder import PlanError
 from convmill.planning.context import OpContext, resolve
 from convmill.planning.moves import (Begin, Comment, Custom, End, Rapid, RepeatEnd,
@@ -64,9 +64,33 @@ def plan_operation(job: Job, op, profile: MachineProfile,
         ctx.serial_index = index
         if op.is_event:
             return ctx, [], None
+        _size_guard(ctx, profile)
         return ctx, _moves(job, ctx), None
     except PlanError as e:
         return None, [], e
+
+
+def _size_guard(ctx: OpContext, profile: MachineProfile) -> None:
+    """Refuse geometry far bigger than the machine before planning it: a
+    mistyped size (1e6 for 1.6) would otherwise plan for minutes."""
+    from convmill.geometry.features import GeometryIncomplete, outline_of, points_of
+    t = profile.travel
+    span = max(t.x_max - t.x_min, t.y_max - t.y_min)
+    limit = 2 * span if span > 0 else 100.0
+    for f in ctx.features:
+        try:
+            lines = outline_of(f, 0.05)
+            pts = [q for ln in lines for q in ln] if lines is not None else points_of(f)
+        except (GeometryIncomplete, ValueError):
+            continue                          # the strategy reports what is missing
+        if not pts:
+            continue
+        xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+        size = max(max(xs) - min(xs), max(ys) - min(ys))
+        if size > limit:
+            raise PlanError("too_large", f"{f.name} is {size:.4g} in across, more than "
+                                         f"twice the machine's travel ({span:g} in): "
+                                         "check its size")
 
 
 def _moves(job: Job, ctx: OpContext) -> list:
@@ -131,6 +155,7 @@ def plan_job(job: Job, profile: MachineProfile, tools: Optional[ToolSnapshot],
     plan = ProgramPlan(job, profile, partial=only is not None)
     plan.occurrences = schedule(job, only)
     for oid in dict.fromkeys(oc.op_id for oc in plan.occurrences):
+        cancel.check()
         op = job.operation(oid)
         ctx, moves, err = plan_operation(job, op, profile, tools)
         if err is not None:

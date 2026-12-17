@@ -109,8 +109,8 @@ class Viewport(QWidget):
                 else:
                     for x, y in points_of(f):
                         yield (x, y, 0.0)
-            except GeometryIncomplete:
-                continue
+            except (GeometryIncomplete, ArithmeticError, TypeError, ValueError):
+                continue                       # drawn once its values make sense
         for strokes in self.strokes.values():
             for s in strokes:
                 if s.kind == "rapid":
@@ -273,8 +273,8 @@ class Viewport(QWidget):
                         p.drawEllipse(c, 4, 4)
                         p.drawLine(c + QPointF(-7, 0), c + QPointF(7, 0))
                         p.drawLine(c + QPointF(0, -7), c + QPointF(0, 7))
-            except GeometryIncomplete:
-                continue
+            except (GeometryIncomplete, ArithmeticError, TypeError, ValueError):
+                continue                       # drawn once its values make sense
 
     def _paths(self, p: QPainter) -> None:
         any_sel = bool(self.selected_ops)
@@ -432,7 +432,7 @@ class Viewport(QWidget):
         try:
             lines = outline_of(f)
             pts = [q for line in lines for q in line] if lines is not None else points_of(f)
-        except GeometryIncomplete:
+        except (GeometryIncomplete, ArithmeticError, TypeError, ValueError):
             return []
         return [self.pt(x, y) for x, y in pts]
 

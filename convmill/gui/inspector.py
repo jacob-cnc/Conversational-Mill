@@ -31,6 +31,15 @@ class Inspector(QScrollArea):
         self.show_empty()
 
     def _host(self):
+        # The old panel may hold the widget whose signal asked for this
+        # rebuild: QScrollArea.setWidget would delete it at once, under the
+        # running signal (a hard crash). Keep it parented and delete it from
+        # the event loop instead.
+        old = self.takeWidget()
+        if old is not None:
+            old.hide()
+            old.setParent(self)
+            old.deleteLater()
         w = QWidget()
         lay = QVBoxLayout(w)
         lay.setContentsMargins(10, 10, 10, 10)
@@ -78,8 +87,8 @@ class Inspector(QScrollArea):
         row.addWidget(b)
         lay.addLayout(row)
 
-    def _form(self, record, units, skip=()):
-        form = RecordForm(record, units, skip=skip)
+    def _form(self, record, units, skip=(), pictures=None):
+        form = RecordForm(record, units, skip=skip, pictures=pictures)
         form.changing.connect(self.changing)
         form.changed.connect(lambda name: self.changed.emit(name in ("name", "kind", "layout")))
         return form
@@ -161,7 +170,8 @@ class Inspector(QScrollArea):
             self._group(lay, "Tool", self._tool_picker(ws, op))
             self._group(lay, "Heights", self._form(op.heights, units))
             self._group(lay, "Feeds and speed", self._form(op.cutting, units))
-        self._group(lay, spec.label + " settings", self._form(op.params, units),
+        self._group(lay, spec.label + " settings",
+                    self._form(op.params, units, pictures=self._pictures(ws, op)),
                     key="settings")
         if ctx is not None:
             self._group(lay, "Effective values", self._effective(ctx, units))
@@ -209,6 +219,19 @@ class Inspector(QScrollArea):
             lay.addLayout(row)
         lay.addStretch(1)
 
+    def _pictures(self, ws, op) -> dict:
+        """Picture choosers for this operation's settings (gui/pictures.py),
+        fitted to its geometry: line sides for open chains, shape sides for
+        closed shapes."""
+        from convmill.gui import pictures as P
+        feats = [f for f in (ws.job.feature(i) for i in op.feature_ids) if f is not None]
+        is_open = [f.kind == "contour" and not f.params.closed for f in feats]
+        if op.kind in ("profile", "chamfer"):
+            return {"side": P.side_options(any(is_open), not all(is_open) or not feats)}
+        if op.kind == "pocket":
+            return {"mode": P.POCKET_MODES}
+        return {}
+
     def _geometry_picker(self, ws, op):
         w = QWidget()
         lay = QVBoxLayout(w)
@@ -250,12 +273,45 @@ class Inspector(QScrollArea):
             t.setWordWrap(True)
             lay.addWidget(t)
         shared = [fid for fid in op.feature_ids if len(ws.job.users_of(fid)) > 1]
+        if op.kind == "pocket" and (len(op.feature_ids) > 1 or op.params.mode == "boss"):
+            lay.addWidget(self._roles(ws, op))
         if shared:
             b = QPushButton("Make geometry independent")
             b.setToolTip("Give this operation its own copy of shared geometry")
             b.clicked.connect(lambda: self.request.emit("independent", op.id))
             lay.addWidget(b)
         return w
+
+    def _roles(self, ws, op):
+        """Per shape: boundary (the wall the pocket clears up to) or keep
+        (an island left standing). Auto follows nesting: outermost is the
+        boundary, a shape inside it is kept, one inside that is cut again."""
+        from convmill.gui.pictures import ROLES, PictureChoice
+        box = QWidget()
+        box.setProperty("inspectKey", "roles")
+        v = QVBoxLayout(box)
+        v.setContentsMargins(0, 6, 0, 0)
+        roles = dict(op.params.roles or {})
+        for fid in op.feature_ids:
+            f = ws.job.feature(fid)
+            if f is None:
+                continue
+            v.addWidget(QLabel(f.name))
+            pick = PictureChoice(ROLES, roles.get(fid, ""), scale=0.9)
+            pick.setProperty("inspectKey", "role_pick")
+
+            def chosen(val, fid=fid):
+                new = dict(op.params.roles or {})
+                if val:
+                    new[fid] = val
+                else:
+                    new.pop(fid, None)
+                self.changing.emit()
+                op.params.roles = new
+                self.changed.emit(False)
+            pick.chosen.connect(chosen)
+            v.addWidget(pick)
+        return box
 
     def _tool_picker(self, ws, op):
         w = QWidget()

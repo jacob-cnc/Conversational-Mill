@@ -17,6 +17,7 @@ from convmill.core.model import Feature, Heights, Job, Operation, Placement, WOR
 NOT_INHERITED = {
     "thread_mill": {"major_diameter", "pitch", "cut_diameter", "internal", "hand"},
     "chamfer": {"width"},
+    "pocket": {"roles"},              # per feature: never carried to other geometry
 }
 
 

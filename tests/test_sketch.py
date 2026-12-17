@@ -185,3 +185,53 @@ def test_outline_font_text_engraves_and_converts_to_pocketable_contours(tmp_path
     from convmill.geometry.features import GeometryIncomplete
     with pytest.raises(GeometryIncomplete):
         strokes_of(t.params)
+
+
+def _pocket_job(*feats, **params):
+    pytest.importorskip("pyclipper")
+    ws = Workspace()
+    ws.load_tools("examples/tool.tbl")
+    made = [edits.add_feature(ws.job, k, **v) for k, v in feats]
+    op = edits.add_operation(ws.job, "pocket", [f.id for f in made])
+    op.tool, op.heights.surface_z, op.heights.bottom_z = 3, 0.0, -0.1
+    op.cutting.feed_xy, op.cutting.feed_plunge, op.cutting.rpm = 20, 8, 12000
+    for k, v in params.items():
+        setattr(op.params, k, v)
+    return ws, made, op
+
+
+def _cuts(ws, op):
+    from convmill.planning.moves import CUT, Feed
+    plan, _ = ws.check()
+    assert not plan.errors, plan.errors
+    return [(m.x, m.y) for m in plan.op_moves[op.id]
+            if isinstance(m, Feed) and m.purpose == CUT and m.x is not None]
+
+
+def test_boundary_with_several_islands_and_explicit_roles():
+    rect = ("rectangle", dict(center_x=0, center_y=0, width=4, height=2))
+    c1 = ("circle", dict(center_x=-1, center_y=0, diameter=0.6))
+    c2 = ("circle", dict(center_x=1, center_y=0, diameter=0.6))
+    ws, (r, a, b), op = _pocket_job(rect, c1, c2)
+    rt = ws.check()[0].contexts[op.id].tool_radius
+    for x, y in _cuts(ws, op):                         # never inside either island
+        for cx in (-1, 1):
+            assert math.hypot(x - cx, y) >= 0.3 + rt - 1e-3
+    op.params.roles = {b.id: "boundary"}            # c2 cut away after all; c1 still kept
+    pts = _cuts(ws, op)
+    assert any(math.hypot(x - 1, y) < 0.2 for x, y in pts)
+    assert all(math.hypot(x + 1, y) >= 0.3 + rt - 1e-3 for x, y in pts)
+
+
+def test_boss_keeps_the_shape_and_clears_around_it():
+    circ = ("circle", dict(center_x=0, center_y=0, diameter=1))
+    ws, (c,), op = _pocket_job(circ, mode="boss", boss_margin=0.5)
+    rt = ws.check()[0].contexts[op.id].tool_radius
+    d = [math.hypot(x, y) for x, y in _cuts(ws, op)]
+    assert min(d) >= 0.5 + rt - 1e-3 and max(d) <= 0.5 + 0.5 + rt + 1e-3
+    box = ("rectangle", dict(center_x=0, center_y=0, width=3, height=3))
+    ws, (c, bx), op = _pocket_job(circ, box, mode="boss")
+    op.params.roles = {bx.id: "boundary"}
+    pts = _cuts(ws, op)
+    assert min(math.hypot(x, y) for x, y in pts) >= 0.5 + rt - 1e-3
+    assert max(max(abs(x), abs(y)) for x, y in pts) <= 1.5 - rt + 1e-3

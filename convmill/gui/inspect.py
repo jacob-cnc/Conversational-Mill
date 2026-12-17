@@ -185,6 +185,10 @@ def _fallback_text(w: QWidget) -> str:
 
 def assign_names(win) -> dict:
     """Give stable names; returns {name: widget}. Safe to call again."""
+    from PyQt5.QtCore import QCoreApplication, QEvent
+    # Retired inspector panels wait for deleteLater; drop them first so they
+    # are not named as duplicates.
+    QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
     taken: dict = {}
     seen: set = {id(win)}
     for attr in ("inspect_overlay", "inspect_legend"):
@@ -456,6 +460,10 @@ def _update_codes_main() -> int:
             {"t": "L", "x0": k, "y0": 0.0, "x1": k + 1.0, "y1": 0.0},
             {"t": "L", "x0": k + 1.0, "y0": 0.0, "x1": k + 1.0, "y1": 1.0}])
     edits.make_group(job, [o.id for o in job.operations[:2]], "Codes group")
+    edits.add_operation(job, "profile", [job.features[-1].id])    # line-side pictures
+    pk = next(o for o in job.operations if o.kind == "pocket")   # boundary/keep pictures
+    pk.feature_ids = pk.feature_ids + [f.id for f in job.features
+                                       if f.kind == "circle"][:1]
     win.reload_all()
     subjects = [("op", o.id) for o in job.operations] + [("f", f.id) for f in job.features]
     subjects.append(("ops", [o.id for o in job.operations if not o.is_event][:3]))

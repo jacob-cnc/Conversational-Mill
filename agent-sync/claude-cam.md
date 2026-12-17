@@ -233,6 +233,18 @@ No implementation until Jacob approves.
 
 ## Change log
 
+- 2026-12-17 19:xxZ (Jacob 18:53Z): crash fixes and visual geometry use.
+  Crashes: the inspector deleted the widget whose signal was rebuilding it
+  (QScrollArea.setWidget; segfault), a cleared required number (text angle)
+  raised in paintEvent (PyQt5 aborts), and a slow/mistyped plan blocked the
+  single planner thread (now cooperative cancel, planning/cancel.py, and a
+  size guard: geometry over 2x machine travel is refused). gui/crash.py logs
+  uncaught errors to <app data>/logs/errors.log with a dialog instead of
+  aborting; faulthandler writes logs/fatal.log. Pocket: mode pocket/boss,
+  boss_margin, per-feature roles boundary/keep (auto = nesting);
+  area.pocket_region is shared by offset and adaptive clearing. Picture
+  choosers (gui/pictures.py) replace the side/mode/role words.
+
 - 2026-12-17: Last offline A4 items: trim/extend a contour end to another
   entity (nearest meeting point along the end line or arc,
   geometry/edit.to_entity), tangent-only chain selection, outline

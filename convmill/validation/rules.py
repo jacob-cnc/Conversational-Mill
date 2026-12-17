@@ -142,11 +142,13 @@ def _op_rules(job, op, profile, tools, plan, add) -> None:
         add(Finding(WARNING, "full_depth",
                     f"{name}: no depth per pass, so the full {depth:.4f} in is cut in one "
                     "pass (deeper than the tool diameter)", oid))
-    if op.kind == "pocket" or (op.kind == "profile" and p.side == "inside"):
+    boss = op.kind == "pocket" and getattr(p, "mode", "pocket") == "boss"
+    if (op.kind == "pocket" and not boss) or (op.kind == "profile" and p.side == "inside"):
         skip = set()
         if op.kind == "pocket" and len(ctx.features) > 1:
             from convmill.planning.strategies.area import island_ids
             skip = island_ids(ctx.features)       # island corners are reachable
+        skip |= {fid for fid, r in (getattr(p, "roles", None) or {}).items() if r == "keep"}
         for f in ctx.features:
             if f.id in skip:
                 continue

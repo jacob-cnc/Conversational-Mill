@@ -16,7 +16,8 @@ from convmill.geometry import polygon as poly
 from convmill.geometry.path import Arc
 from convmill.planning.builder import Builder, PlanError, depth_levels
 from convmill.planning.moves import Comment, CUT, FLOOR, LINK, PLUNGE, RAMP, WALL
-from convmill.planning.strategies.area import _goto_ring, _lap, _rpm, _travel, split_islands
+from convmill.planning.strategies.area import (_goto_ring, _lap, _rpm, _travel,  # noqa: F401
+                                              pocket_region, split_islands)
 from convmill.planning.strategies.common import leave
 
 CHECK_SLACK = 5.0        # degrees: the check's own resolution
@@ -45,8 +46,7 @@ def plan_adaptive(b: Builder, ctx) -> None:
     if rt <= 0:
         raise PlanError("incomplete", "the tool diameter is needed for adaptive clearing")
     wa, fa = p.wall_allowance or 0.0, p.floor_allowance or 0.0
-    outers, islands = split_islands(ctx.features)
-    base = poly.region(outers, islands)
+    base = pocket_region(ctx)                   # pocket/boss and boundary/keep roles
     ap = params_of(ctx)
     res = adaptive.plan(base, ap)
     if not res.passes:

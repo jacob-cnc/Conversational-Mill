@@ -23,7 +23,8 @@ def plan(ctx) -> list:
         plan_adaptive(b, ctx)
         return b.moves
     if (len(ctx.features) > 1 or any(f.kind == "contour" for f in ctx.features)
-            or getattr(ctx.params, "rest_from", None)):
+            or getattr(ctx.params, "rest_from", None)
+            or getattr(ctx.params, "mode", "pocket") == "boss"):
         from convmill.planning.strategies.area import plan_pocket
         plan_pocket(b, ctx)              # irregular boundary or islands
         return b.moves

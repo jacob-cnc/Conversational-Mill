@@ -75,10 +75,18 @@ def _place(win, size: str) -> None:
     win.showMaximized()
 
 
+def _version() -> str:
+    import convmill
+    return f"convmill {convmill.__version__}"
+
+
 def main(argv=None) -> int:
     args = _parse(sys.argv[1:] if argv is None else argv)
     app = QApplication.instance() or QApplication(sys.argv[:1])
     app.setApplicationName(APP_NAME)
+    from convmill.gui import crash
+    last_crash = crash.previous_fatal()          # read before this session appends
+    crash.install(_version())
     app.setDesktopFileName("conversational-mill")       # Linux menu entry / taskbar icon
     from PyQt5.QtGui import QIcon
     app.setWindowIcon(QIcon.fromTheme("conversational-mill"))
@@ -115,6 +123,12 @@ def main(argv=None) -> int:
         win.reload_all()
     _place(win, args.size)
     win.show()
+    if last_crash and not shooting:
+        QTimer.singleShot(500, lambda: QMessageBox.warning(
+            win, "Last session crashed",
+            "The previous session ended in a crash. Its report is in\n"
+            f"{os.path.join(crash.log_dir(), 'fatal.log')}\n\nPlease send that file with a "
+            "note of what you were doing."))
 
     if args.inspect_sheet:
         def sheet():

@@ -38,7 +38,8 @@ The mill's LinuxCNC tool table is the only tool list. On Windows use **Load tool
 | --- | --- |
 | Import a drawing | **+ Geometry › Import DXF...**: pick units, layers, offset, rotation and mirror. Text becomes editable engraving text |
 | Draw a line or an arc | **+ Geometry › Line...** or **Arc...**. Type X and Y, choose an existing point from the list, or press **Pick** and click in the view (it snaps to the marked points; Esc cancels). Arcs: start/end/centre, start/end/radius (all possible arcs are drawn: click the one you mean), three points, centre/radius/angles, or tangent to the previous segment. **Add** keeps the dialog open and the next segment continues from the end, as one open contour; it closes itself when you get back to the start |
-| Cut along a drawn line or arc | Add a **Profile** to it. Side **left** or **right** (of the drawn direction) runs beside it by the tool radius; **on** runs on the line. Climb or conventional picks the travel direction |
+| Cut along a drawn line or arc | Add a **Profile** to it and click the picture of the side: left of the line, on it, or right of it (the arrow is the drawn direction). For a closed shape the pictures are outside, on and inside. Climb or conventional picks the travel direction |
+| Pocket with islands, or a boss | Add a **Pocket** with the outer shape and every shape inside it. Under **Cut**, click **Pocket** (clear inside, leave the inner shapes standing) or **Boss** (keep the shapes and clear around them, out to a shape marked Boundary or by the Boss margin). Each shape has a picture choice: **Auto** (outermost is the boundary, a shape inside it is kept), **Boundary** or **Keep** |
 | Hole positions from a list | **+ Geometry › Import CSV points...** |
 | Copies, arrays, mirror, scale, circular pattern | Select a shape, then **Duplicate...** in the inspector. A linked pattern is edited as one item |
 | Edit a contour | Inspector › **Contour**: Reverse, Close with a line, Open or Split at a vertex, Extend or Trim an end (± distance), Join with another open chain. **Convert to contour** first for a rectangle, circle or slot |
@@ -101,7 +102,11 @@ convmill doctor                                    # check the runtime
 
 **Windows:** unzip the *Conversational-Mill-windows* build over the old folder. To roll back, keep the previous zip and unzip it again. Jobs are plain JSON and open in either version. A newer job opens read-only in an older app.
 
-## 12. Limits to keep in mind
+## 12. If something goes wrong
+
+An unexpected error no longer closes the app: it shows a message, the app keeps running (save your job), and the details go to `logs/errors.log` in the app data folder (Windows `%LOCALAPPDATA%\ConversationalMill`, Debian `~/.local/share/conversational-mill`). A hard crash leaves `logs/fatal.log`, and the next start says so. Send the file with a note of what you were doing.
+
+## 13. Limits to keep in mind
 
 - The tool change sequence (`G53 G0 Z0`, `T M6`, `G43 H`) is **provisional** until a safe G53 height is confirmed on the machine.
 - The spindle range 3000 to 24000 rpm is a placeholder.

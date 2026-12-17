@@ -51,9 +51,11 @@ class RecordForm(QWidget):
     changing = pyqtSignal()
     changed = pyqtSignal(str)
 
-    def __init__(self, record: Record, units: str, parent=None, skip=(), title_case=True):
+    def __init__(self, record: Record, units: str, parent=None, skip=(), title_case=True,
+                 pictures=None):
         super().__init__(parent)
         self.record, self.units = record, units
+        self.pictures = pictures or {}          # field -> picture options (gui/pictures.py)
         self.layout_ = QFormLayout(self)
         self.layout_.setContentsMargins(0, 0, 0, 0)
         self.layout_.setHorizontalSpacing(10)
@@ -86,6 +88,10 @@ class RecordForm(QWidget):
             if meta.get("help"):
                 label.setToolTip(meta["help"])
                 w.setToolTip(meta["help"])
+            if f.name in self.pictures:            # pictures get the full width
+                self.layout_.addRow(label)
+                self.layout_.addRow(w)
+                continue
             self.layout_.addRow(label, w)
 
     # -- editors -----------------------------------------------------------
@@ -96,6 +102,13 @@ class RecordForm(QWidget):
             w = QCheckBox()
             w.setChecked(bool(value))
             w.toggled.connect(lambda v, n=f.name: self._set(n, bool(v)))
+            return w
+        if kind == CHOICE and f.name in self.pictures:
+            from convmill.gui.pictures import PictureChoice
+            allowed = meta.get("choices") or ()
+            opts = [o for o in self.pictures[f.name] if o[0] in allowed]
+            w = PictureChoice(opts, value)
+            w.chosen.connect(lambda v, n=f.name: self._set(n, v))
             return w
         if kind == CHOICE:
             w = QComboBox()
@@ -187,6 +200,10 @@ class RecordForm(QWidget):
         text = edit.text().strip()
         if text == shown:
             return                                   # unchanged: keep the exact value
+        fld_ = next(f for f in dataclasses.fields(self.record) if f.name == name)
+        if text == "" and "Optional" not in str(fld_.type):
+            edit.setText(shown)                      # a required number can't be blank
+            return
         if text == "":
             value = None
         else:
