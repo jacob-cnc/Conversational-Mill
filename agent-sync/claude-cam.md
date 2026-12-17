@@ -89,7 +89,26 @@ conditions.** Check of the build against them:
 | Libraries behind replaceable interfaces | Done. Only `geometry/polygon.py` imports pyclipper and only `exchange/dxf.py` imports ezdxf. |
 | Bundled in normal installs and the exe | Done. Now default `dependencies` in pyproject; the Windows exe bundles both. The core still imports without them (forms and analytic features keep working). |
 | Adaptive clearing independent | Done. Nothing adaptive is built; P1d (Clipper2/Adaptive2d) stays a separate evaluation. |
-| Reuse proven DXF cleanup logic | **Blocked.** DXF-Tooling is outside this agent's repo access and has no license file at c779a7f, so nothing was copied. Ask: Jacob adds the repo to this project and states a license, then Claude ports the cleanup steps (duplicate/overlap removal, gap healing) behind `exchange/dxf.py`. Until then the importer reports open chains and branches and never heals gaps silently. |
+| Reuse proven DXF cleanup logic | **Planned, waiting on Jacob's licence word** (DXF-Tooling c779a7f has no licence file; nothing copied yet). Port plan below. |
+
+DXF-Tooling port plan (read at c779a7f; no code copied until Jacob clears
+reuse). Ported pieces go in `convmill/exchange/cleanup/`, stdlib only, called
+from `exchange/dxf.py` before chaining, each counted in the import report:
+
+1. `arcfit.py` (biarc spline fitting, already stdlib only) -> SPLINE becomes a
+   G1 chain of true arcs and lines instead of "unsupported". Tolerance set
+   from the 0.002 mm import budget (fit 0.001 mm, measured deviation reported).
+2. `merge_overlapping_lines` and `dedupe_arcs` from `core.py` -> duplicate and
+   collinear overlapping entities are merged before chaining, so they stop
+   showing up as false branches.
+3. Intersection splitting (`_split_*_at_intersections`) -> used only to
+   explain branches and T-junctions in the report, not to change geometry.
+4. `joinseg.py` branch-node logic -> compared with our chaining; adopt where
+   it is stricter.
+
+Not ported: Tk GUI, matplotlib rendering, points table, ProtoTRAK polyline
+joins. Their tests for these pieces come along as light fixtures
+(`fixtures/*.dxf`).
 
 Also added: each DXF feature records its source entity handles in
 `feature.source.handles` for provenance. Follow-up (not a disagreement):
