@@ -39,6 +39,9 @@ def review_request(ws) -> dict:
         raise NotSendable(f"{os.path.basename(path)} changed after it was generated "
                           "(edited outside CAM). Generate again.")
     profile = gen.get("profile") or {}
+    post = gen.get("post") or {}
+    if isinstance(post, str):                  # older job files
+        post = {"id": post}
     restart = list(gen.get("restart_candidates") or [])
     omitted = len(digest.canonical(restart)) > RESTART_BUDGET
     return {
@@ -49,7 +52,8 @@ def review_request(ws) -> dict:
                 "identity": gen.get("input_identity", "")},
         "target": {"profile_id": str(profile.get("id", ws.job.profile_id or "")),
                    "profile_identity": digest.of(profile) if profile else "",
-                   "post": str(gen.get("post", "")),
+                   "post": str(post.get("id", "")),
+                   "post_version": str(post.get("version", "")),     # extra key
                    # extra key (allowed by link v1): the mill compares it with its
                    # snapshot's machine_id; copies of a profile keep it
                    "machine_id": str(profile.get("machine_id")

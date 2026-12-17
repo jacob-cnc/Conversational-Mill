@@ -83,6 +83,8 @@ def test_send_to_edit_round_trip(linked, tmp_path):
     ws.generate(str(tmp_path / "b.ngc"), "inch")
     ws.save()
     body = handoff.review_request(ws)
+    assert body["target"]["post"] == "linuxcnc"           # an id, not the post record
+    assert body["target"]["machine_id"] == "industry-mill-3040"
     mill.unsaved = True
     cam.send("open_for_review", body)
     w.wait(lambda: any(m["kind"] == "review_result" for m in w.msgs))

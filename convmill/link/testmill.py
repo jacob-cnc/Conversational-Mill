@@ -34,7 +34,7 @@ class TestMill:
     __test__ = False                # not a pytest class
 
     def __init__(self, tool_text: str = "", tool_path: str = "", units: str = "inch",
-                 machine_id: str = "3040-sim", endpoint=None, log=print):
+                 machine_id: str = "industry-mill-3040", endpoint=None, log=print):
         self.units, self.machine_id = units, machine_id
         self.tool_table = ({"text": tool_text, "digest": _sha(tool_text.encode("utf-8")),
                             "path": tool_path} if tool_text else None)
@@ -94,6 +94,12 @@ class TestMill:
             return no("unreadable", f"Cannot read the program: {e}")
         if actual != prog["digest"]:
             return no("stale", "The file changed after CAM offered it. Generate again.")
+        target = body["target"]
+        if target["post"] != "linuxcnc" or target.get("machine_id", self.machine_id) \
+                != self.machine_id:
+            return no("target_mismatch", f"The program is for {target.get('machine_id') or "
+                                         f"target['profile_id']} ({target['post']}), this is "
+                                         f"{self.machine_id}.")
         if self.busy:
             return no("busy", "A program is running. Try again when the machine is idle.")
         if self.unsaved:
