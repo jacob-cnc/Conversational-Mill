@@ -8,7 +8,7 @@
 | --- | --- |
 | B1 tool fields drive motion | **Agreed** |
 | B2 first output inside today's SIM subset | **Rejected.** Expand the SIM check as needed for the CAM scope. B2 is rewritten below as required mill-side work |
-| B3 no native canned cycles | **Under discussion.** Jacob asked whether the preview can handle LinuxCNC cycles. Answer added under B3 |
+| B3 no native canned cycles | **Decided 03:42Z: native cycles.** The post emits G73/G81/G82/G83. The mill-side subset, preview and Run-from-line work under B3, plus the rs274 equivalence test, become required P1c items |
 | B4 pinned runtime | **Decided 03:37Z: Debian 13 on both PCs, mill first.** Mill commissions on Debian 13, Python 3.13, LinuxCNC 2.9.10, PyQt5. The lathe follows later from a rollback disk image. CAM targets Python 3.13 and still runs on 3.11 until the lathe moves |
 | C3 smaller P2 demo | **Rejected.** P2 keeps its full scope. C3 is withdrawn |
 
@@ -38,9 +38,9 @@ Review only. No code, no machine changes.
 
 **Disposition.** Jacob: expand the SIM check as needed for the new scope. The P2 post is not restricted to today's subset.
 
-**Revision.** P1c becomes a concrete mill-repo work list, each item with SIM tests against real LinuxCNC: single-turn helices (Z on G2/G3: helical entry, helical interpolation, thread milling), M0/M1, G4, G55–G59.3, and canned cycles if B3 keeps them. Items needed by the P2 bracket land before the P2 exit. The CAM repo runs a vendored copy of `program_subset.scan` over every example job's posted output, so drift between the two repos fails a test instead of surfacing at the machine.
+**Revision.** P1c becomes a concrete mill-repo work list, each item with SIM tests against real LinuxCNC: single-turn helices (Z on G2/G3: helical entry, helical interpolation, thread milling), M0/M1, G4, G55–G59.3, and G73/G81/G82/G83 canned cycles (B3). Items needed by the P2 bracket land before the P2 exit. The CAM repo runs a vendored copy of `program_subset.scan` over every example job's posted output, so drift between the two repos fails a test instead of surfacing at the machine.
 
-### B3 · Native canned cycles: what the mill needs (A6, P1c, P4) · under discussion
+### B3 · Native canned cycles: what the mill needs (A6, P1c, P4) · decided: native
 
 **The question.** Can the mill GUI handle LinuxCNC canned cycles? LinuxCNC itself can. The SIM check's interpreter step (`machine/program_check.py`) runs the real `rs274` interpreter, which accepts G73/G81/G82/G83 and expands them into canonical moves. Three pieces of our own mill code can't handle them yet:
 
@@ -101,7 +101,7 @@ Review only. No code, no machine changes.
 
 ## Open questions for Jacob
 
-1. **B3.** Native cycles with the mill-side work above, or expanded drilling only? Both are workable.
+None. All review items have a disposition. Implementation still waits for Jacob's separate approval.
 
 ## Overlap to avoid
 
