@@ -1,0 +1,211 @@
+"""The headless application service. GUI and CLI both drive this class.
+
+It owns the open job, the selected profile, the tool snapshot, undo and the
+generation rules (A3): only explicit full generation writes NGC; an existing
+file that differs from the last generated digest is never silently replaced.
+"""
+
+from __future__ import annotations
+
+import datetime as _dt
+import os
+from dataclasses import dataclass
+from typing import Optional
+
+from convmill import __version__
+from convmill.core import digest
+from convmill.core.model import Approval, Job
+from convmill.core.persistence import (LoadReport, atomic_write, dumps, job_from_data,
+                                       load_job, save_job)
+from convmill.planning.pipeline import ProgramPlan, plan_job
+from convmill.posts import get_post
+from convmill.profiles.profile import MachineProfile, ProfileStore
+from convmill.tools.table import ToolSnapshot, read_table
+from convmill.validation.findings import APPROVAL
+from convmill.validation.rules import validate
+
+UNDO_LIMIT = 200
+
+
+class GenerationBlocked(RuntimeError):
+    def __init__(self, findings):
+        self.findings = findings
+        super().__init__("; ".join(f.message for f in findings))
+
+
+class OutputConflict(RuntimeError):
+    """The target NGC exists and is not the file this job last generated."""
+
+
+@dataclass
+class GenerationResult:
+    path: str
+    digest: str
+    revision: int
+    units: str
+    plan: ProgramPlan
+    text: str
+
+
+class Workspace:
+    def __init__(self, job: Optional[Job] = None, profiles: Optional[ProfileStore] = None):
+        self.profiles = profiles or ProfileStore(None)
+        self.job = job or Job.new()
+        self.path = ""
+        self.report = LoadReport()
+        self.tools: Optional[ToolSnapshot] = None
+        self._undo: list = []
+        self._redo: list = []
+        self._saved = digest.job_identity(self.job)
+        self._ensure_profile()
+
+    # -- documents -------------------------------------------------------
+    @classmethod
+    def open(cls, path: str, profiles: Optional[ProfileStore] = None) -> "Workspace":
+        job, report = load_job(path)
+        ws = cls(job, profiles)
+        ws.path, ws.report = path, report
+        ws._saved = digest.job_identity(job)
+        return ws
+
+    def save(self, path: Optional[str] = None) -> str:
+        if self.report.read_only and (path is None or path == self.path):
+            raise PermissionError("opened read-only (newer schema); use Save As")
+        target = path or self.path
+        if not target:
+            raise ValueError("no file name")
+        save_job(self.job, target)
+        from convmill.app import storage
+        try:
+            storage.record_history(self.job.id, target)
+            storage.clear_recovery(self.job.id, self.path or "")
+        except OSError:
+            pass
+        self.path = target
+        self.report.read_only = False
+        self._saved = digest.job_identity(self.job)
+        return target
+
+    def save_as_copy(self, path: str) -> str:
+        """Save As for Op 2: an independent job identity, no approvals or output."""
+        from convmill.core.ids import new_id
+        copy = Job.from_dict(self.job.to_dict())
+        copy.id = new_id("job")
+        copy.approvals, copy.generated = [], None
+        save_job(copy, path)
+        return path
+
+    def recover_text(self) -> str:
+        return dumps(self.job)
+
+    @property
+    def dirty(self) -> bool:
+        return digest.job_identity(self.job) != self._saved
+
+    # -- edits and undo --------------------------------------------------
+    def checkpoint(self) -> None:
+        """Call before an edit. One checkpoint is one undo step."""
+        self._undo.append(self.job.to_dict())
+        del self._undo[:-UNDO_LIMIT]
+        self._redo.clear()
+
+    def undo(self) -> bool:
+        if not self._undo:
+            return False
+        self._redo.append(self.job.to_dict())
+        self.job = Job.from_dict(self._undo.pop())
+        return True
+
+    def redo(self) -> bool:
+        if not self._redo:
+            return False
+        self._undo.append(self.job.to_dict())
+        self.job = Job.from_dict(self._redo.pop())
+        return True
+
+    @property
+    def can_undo(self) -> bool:
+        return bool(self._undo)
+
+    @property
+    def can_redo(self) -> bool:
+        return bool(self._redo)
+
+    # -- target ----------------------------------------------------------
+    def _ensure_profile(self) -> None:
+        if not self.job.profile_id or self.profiles.get(self.job.profile_id) is None:
+            if not self.job.profile_id:
+                self.job.profile_id = self.profiles.default().id
+
+    @property
+    def profile(self) -> Optional[MachineProfile]:
+        return self.profiles.get(self.job.profile_id)
+
+    def load_tools(self, path: str) -> ToolSnapshot:
+        units = self.profile.machine_units if self.profile else "inch"
+        self.tools = read_table(path, units)
+        return self.tools
+
+    def record_tool(self, op) -> None:
+        """Remember the tool data an operation is programmed with."""
+        rec = self.tools.get(op.tool) if self.tools else None
+        op.tool_seen = rec.as_seen() if rec else None
+
+    # -- planning, validation, generation --------------------------------
+    def plan(self, only=None) -> ProgramPlan:
+        return plan_job(self.job, self.profile or self.profiles.default(), self.tools, only)
+
+    def check(self, only=None) -> tuple:
+        plan = self.plan(only)
+        return plan, validate(self.job, self.profile, self.tools, plan)
+
+    def accept(self, finding) -> None:
+        if finding.severity != APPROVAL:
+            raise ValueError("only approvals can be accepted")
+        self.checkpoint()
+        self.job.approvals = [a for a in self.job.approvals
+                              if (a.code, a.subject) != (finding.code, finding.subject)]
+        self.job.approvals.append(Approval(code=finding.code, subject=finding.subject,
+                                           inputs=finding.inputs))
+
+    def generate(self, path: str, units: str, overwrite: bool = False) -> GenerationResult:
+        if units not in ("inch", "mm"):
+            raise ValueError("output units must be inch or mm")
+        plan, findings = self.check()
+        blocking = [f for f in findings if f.blocking]
+        if blocking:
+            raise GenerationBlocked(blocking)
+        prev = self.job.generated or {}
+        if os.path.exists(path) and not overwrite:
+            same_file = prev.get("path") and os.path.abspath(prev["path"]) == os.path.abspath(path)
+            with open(path, "rb") as fh:
+                current = digest.sha256(fh.read())
+            if not (same_file and current == prev.get("output_digest")):
+                raise OutputConflict(
+                    f"{os.path.basename(path)} exists and is not the program this job last "
+                    "generated (it may have been edited). Save As, overwrite or cancel.")
+        revision = int(prev.get("revision", 0)) + 1
+        post = get_post(self.profile.post)
+        if post is None:
+            raise GenerationBlocked([])
+        result = post.encode(plan, units, revision)
+        data = result.text.encode("utf-8")
+        atomic_write(path, result.text)
+        out_digest = digest.sha256(data)
+        self.job.generated = {
+            "revision": revision, "path": os.path.abspath(path), "units": units,
+            "input_identity": digest.job_identity(self.job),
+            "profile": self.profile.identity(), "post": result.post,
+            "app_version": __version__, "output_digest": out_digest,
+            "generated_at": _dt.datetime.now().astimezone().isoformat(timespec="seconds"),
+            "line_map": result.line_map, "restart_candidates": result.restart_candidates,
+        }
+        return GenerationResult(path, out_digest, revision, units, plan, result.text)
+
+    @staticmethod
+    def from_text(text: str) -> "Workspace":
+        import json
+        job, report = job_from_data(json.loads(text))
+        ws = Workspace(job)
+        ws.report = report
+        return ws
