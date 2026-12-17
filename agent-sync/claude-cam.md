@@ -200,6 +200,11 @@ foundation thread once this is agreed (vendor `convmill/link/`, a
 
 ## Change log
 
+- 2026-12-17: P4 sequencing exit case recorded as a test
+  (test_p4_sequencing_exit_case): A/B on T1 and C on T2 over four offsets
+  give 12 distinct pairs in each mode; D on T1 after C raises reorder
+  approval by tool; a locked C+D group stays adjacent; an inspection pause
+  is a barrier; serial assignments are identical across the three modes.
 - 2026-12-17: Selection helpers (A4): "Select same diameter" (circles)
   and "Select connected chain" (contours touching end to end). Serial
   carry-over (A5): generation records the serials engraved per text

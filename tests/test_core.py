@@ -425,3 +425,70 @@ def test_stock_outline_extrudes_a_closed_shape():
     assert res.remaining(0, 0, 4.4, 2.9) is None              # box corner, outside the disc
     with pytest.raises(ValueError):
         edits.use_as_stock_outline(job, next(f.id for f in job.features if f.kind == "grid"))
+
+
+def test_p4_sequencing_exit_case():
+    """P4 exit: A/B on T1 and C on T2 over four offsets give exactly 12
+    pairs in each mode; D on T1 needs reorder approval; a locked group, an
+    inspection barrier and serial assignments behave and stay stable."""
+    from convmill.app import edits
+    from convmill.planning.pipeline import serial_assignments
+    ws = Workspace()
+    ws.load_tools(os.path.join(EXAMPLES, "tool.tbl"))
+    job = ws.job
+    while len(job.active_placements()) < 4:
+        edits.add_placement(job)
+    holes = edits.add_feature(job, "points", points=[[0.5, 0.5], [1.0, 0.5]])
+    ops = {}
+    for name, tool in (("A", 1), ("B", 1), ("C", 2)):
+        op = edits.add_operation(job, "drill", [holes.id])
+        op.name, op.tool = name, tool
+        op.heights.surface_z, op.heights.bottom_z = 0.0, -0.1
+        op.cutting.feed_plunge, op.cutting.rpm = 5.0, 3000.0
+        ws.record_tool(op)
+        ops[name] = op
+
+    def names(mode):
+        job.order_mode = mode
+        return [(job.operation(oc.op_id).name, oc.work_offset) for oc in schedule(job)]
+    for mode in ("by_blank", "by_operation", "by_tool"):
+        pairs = names(mode)
+        assert len(pairs) == 12 and len(set(pairs)) == 12, mode
+    assert [n for n, _ in names("by_tool")] == ["A", "B"] * 4 + ["C"] * 4
+
+    d = edits.add_operation(job, "drill", [holes.id], after=ops["C"].id)   # D on T1 after C
+    d.name, d.tool = "D", 1
+    d.heights.surface_z, d.heights.bottom_z = 0.0, -0.05
+    d.cutting.feed_plunge, d.cutting.rpm = 5.0, 3000.0
+    ws.record_tool(d)
+    job.order_mode = "by_tool"
+    _, findings = ws.check()
+    assert any(f.code == "reorder" and not f.accepted for f in findings)
+
+    g = edits.make_group(job, [ops["C"].id, d.id], "C then D", lock=True)
+    order = [n for n, _ in names("by_tool")]
+    for i in range(len(order) - 1):                       # D always right after C
+        if order[i] == "C":
+            assert order[i + 1] == "D"
+    edits.ungroup(job, g.id)
+
+    stop = edits.add_operation(job, "pause", after=ops["B"].id)           # inspection barrier
+    stop.name = "Inspect"
+    order = [n for n, _ in names("by_tool")]
+    last_before = max(i for i, n in enumerate(order) if n in ("A", "B"))
+    first_after = min(i for i, n in enumerate(order) if n in ("C", "D"))
+    assert all(n == "Inspect" for n in order[last_before + 1:first_after])
+
+    text = edits.add_feature(job, "text", text="{SN}", height=0.1, x=0.2, y=1.0)
+    text.params.serial.enabled = True
+    e = edits.add_operation(job, "engrave", [text.id])
+    e.tool, e.heights.surface_z, e.heights.bottom_z = 3, 0.0, -0.005
+    e.cutting.feed_xy, e.cutting.feed_plunge, e.cutting.rpm = 10.0, 5.0, 18000.0
+    ws.record_tool(e)
+    seen = []
+    for mode in ("by_blank", "by_operation", "by_tool"):
+        job.order_mode = mode
+        plan, _ = ws.check()
+        seen.append(serial_assignments(plan)[e.id])
+    assert seen[0] == seen[1] == seen[2]                  # same blank, same number
+    assert [t for _, (t,) in seen[0]] == ["001", "002", "003", "004"]

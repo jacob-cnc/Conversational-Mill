@@ -93,7 +93,7 @@ Run `convmill doctor` on any machine to check its runtime.
 | Line map and restart candidates | Offline; SIM Run from line at pattern calls |
 | Inline output by default, parameter subroutines opt-in (Jacob 07:15Z) | Offline; SIM for the sub form |
 | Interpreting posted bytes with the mill's subset | SIM (bracket accepted at mill f8f7d27) |
-| The 12-pair A/B/C/D exit case from P4 | Deferred (needs a recorded example) |
+| The 12-pair A/B/C/D exit case from P4 (12 pairs per mode, reorder approval, locked group, barrier, stable serials) | Offline (`test_p4_sequencing_exit_case`) |
 
 ## A7. Stock, fixtures and tools
 
