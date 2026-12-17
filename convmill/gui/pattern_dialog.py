@@ -83,7 +83,12 @@ class PatternDialog(QDialog):
         self.mir_axis.currentIndexChanged.connect(self._summary)
         page((("Mirror", self.mir_axis), ("Axis at", self.mir_at)))
 
-        self.add_ops = QCheckBox(f"Add the copies to the {used_by} operation(s) using it")
+        self.linked = QCheckBox("Linked pattern: edit as one, post as a subroutine "
+                                "(linear and grid)")
+        self.linked.setChecked(True)
+        self.linked.toggled.connect(self._summary)
+        lay.addWidget(self.linked)
+        self.add_ops = QCheckBox(f"Use it in the {used_by} operation(s) using the original")
         self.add_ops.setChecked(used_by > 0)
         self.add_ops.setEnabled(used_by > 0)
         lay.addWidget(self.add_ops)
@@ -121,7 +126,32 @@ class PatternDialog(QDialog):
         at = self._len(self.mir_at)
         return [T.mirror_about_x(at) if self.mir_axis.currentData() == "x" else T.mirror_about_y(at)]
 
+    def is_linked(self) -> bool:
+        return self.linked.isChecked() and self.mode.currentData() != "copy"
+
+    def pattern_values(self) -> dict:
+        """PatternParams values for the linked choice (inch)."""
+        m = self.mode.currentData()
+        if m == "linear":
+            return {"layout": "linear", "count": self.lin_n.value() + 1,
+                    "spacing_x": self._len(self.lin_dx), "spacing_y": self._len(self.lin_dy)}
+        if m == "grid":
+            return {"layout": "grid", "columns": self.grid_c.value(), "rows": self.grid_r.value(),
+                    "spacing_x": self._len(self.grid_dx), "spacing_y": self._len(self.grid_dy)}
+        if m == "circular":
+            return {"layout": "circular", "count": self.cir_n.value(),
+                    "center_x": self._len(self.cir_cx), "center_y": self._len(self.cir_cy),
+                    "total_angle": self.cir_total.value()}
+        return {"layout": "mirror", "axis": self.mir_axis.currentData(),
+                "axis_at": self._len(self.mir_at)}
+
     def _summary(self, *_):
+        self.linked.setEnabled(self.mode.currentData() != "copy")
         n = len(self.xforms())
-        self.info.setText(f"Creates {n} cop{'y' if n == 1 else 'ies'}. Undo removes them "
-                          "all at once.")
+        if self.is_linked():
+            self.info.setText(f"Creates one pattern with {n + 1} instances (the original "
+                              "plus copies). Change its numbers or the original later and "
+                              "every instance follows.")
+        else:
+            self.info.setText(f"Creates {n} separate cop{'y' if n == 1 else 'ies'}. Undo "
+                              "removes them all at once.")

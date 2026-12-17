@@ -61,6 +61,8 @@ def validate(job: Job, profile: Optional[MachineProfile], tools: Optional[ToolSn
         _op_rules(job, op, profile, tools, plan, add)
 
     used = {fid for o in job.operations for fid in o.feature_ids}
+    used |= {job.feature(fid).params.source for fid in list(used)
+             if job.feature(fid) is not None and job.feature(fid).kind == "pattern"}
     for f in job.features:
         if f.id not in used:
             add(Finding(INFO, "unused_feature", f"{f.name} is not used by any operation", f.id))

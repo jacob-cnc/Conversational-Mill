@@ -147,3 +147,6 @@ def shape_of(feature) -> Shape:
             raise GeometryIncomplete(["segments"])
         return Contour(tuple(segment_from_dict(d) for d in p.segments), bool(p.closed))
     raise GeometryIncomplete([f"{feature.kind} has no closed shape"])
+
+
+from convmill.geometry import pattern as _pattern  # noqa: E402,F401  (registers "pattern")

@@ -440,6 +440,8 @@ def _update_codes_main() -> int:
     win.show()
     names: dict = {}
     job = win.ws.job
+    from convmill.app import edits                # so the pattern editor gets codes too
+    edits.make_pattern(job, job.features[0].id, use_in_ops=False)
     subjects = [("op", o.id) for o in job.operations] + [("f", f.id) for f in job.features]
     for kind, ident in subjects:              # every inspector form
         if kind == "op":

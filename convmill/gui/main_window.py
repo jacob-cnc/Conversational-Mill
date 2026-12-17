@@ -22,6 +22,7 @@ from convmill.app.workspace import GenerationBlocked, OutputConflict, Workspace
 from convmill.core import registry
 from convmill.core.persistence import JobFileError
 from convmill.core.units import fmt
+from convmill.geometry import pattern
 from convmill.geometry.features import GeometryIncomplete
 from convmill.gui import inspect, style
 from convmill.gui.inspector import Inspector
@@ -97,7 +98,7 @@ class MainWindow(QMainWindow):
 
         geo_menu = QMenu(self)
         for k in registry.feature_kinds():
-            if k.kind != "contour":
+            if k.kind not in ("contour", "pattern"):     # made by import / Duplicate
                 geo_menu.addAction(k.label, lambda kind=k.kind: self.add_feature(kind))
         geo_menu.addSeparator()
         geo_menu.addAction("Import DXF...", self.import_dxf)
@@ -331,7 +332,7 @@ class MainWindow(QMainWindow):
             label = "Through selection (earlier operations assumed complete)"
         else:
             shown, label = self.strokes, "Whole program"
-        self.viewport.set_content(self.ws.job.features, shown, self.sel_ops, self.sel_features,
+        self.viewport.set_content(pattern.expand(self.ws.job, self.ws.job.features), shown, self.sel_ops, self.sel_features,
                                   label)
 
     def edited(self, rebuild: bool = True):
@@ -364,6 +365,7 @@ class MainWindow(QMainWindow):
         self._features_selected([fid])
 
     def _select_subject(self, subject):
+        subject = pattern.base_id(subject or "")
         if self.ws.job.operation(subject):
             self.left.setCurrentWidget(self.program)
             self.sel_ops = [subject]
@@ -476,6 +478,14 @@ class MainWindow(QMainWindow):
                 return
             try:
                 xforms = dlg.xforms()
+                if dlg.is_linked():
+                    self.ws.checkpoint()
+                    pat = edits.make_pattern(job, fid, dlg.add_ops.isChecked(),
+                                             **dlg.pattern_values())
+                    self.sel_features = [pat.id]
+                    self.inspector.show_feature(self.ws, pat)
+                    self.edited()
+                    return
                 self.ws.checkpoint()
                 copies = edits.pattern_feature(job, fid, xforms, dlg.label(),
                                                dlg.add_ops.isChecked())
@@ -485,7 +495,8 @@ class MainWindow(QMainWindow):
                 return
             self.sel_features = [c.id for c in copies[-1:]]
         elif action == "delete":
-            users = job.users_of(fid)
+            users = job.users_of(fid) + [g for g in job.features if g.kind == "pattern"
+                                         and g.params.source == fid]
             if users:
                 names = "\n".join(f"  {o.name}" for o in users)
                 ok = QMessageBox.question(
@@ -509,6 +520,10 @@ class MainWindow(QMainWindow):
             self._feature_action("duplicate", ident)
         elif action == "delete_feature":
             self._feature_action("delete", ident)
+        elif action == "select_feature":
+            if self.ws.job.feature(ident):
+                self.left.setCurrentWidget(self.geometry)
+                self._picked(ident)
         elif action == "independent":
             op = self.ws.job.operation(ident)
             self.ws.checkpoint()

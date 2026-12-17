@@ -15,6 +15,9 @@ from PyQt5.QtGui import QColor, QFont, QPainter, QPen, QPolygonF
 from PyQt5.QtWidgets import QWidget
 
 from convmill.geometry.features import GeometryIncomplete, points_of, shape_of
+from convmill.geometry.pattern import base_id
+
+OUTLINED = ("rectangle", "circle", "slot", "contour")
 from convmill.gui import style
 
 VIEWS = {"top": (0.0, 90.0), "front": (0.0, 0.0), "iso": (-35.0, 32.0)}
@@ -84,7 +87,7 @@ class Viewport(QWidget):
     def _all_points(self):
         for f in self.features:
             try:
-                if f.kind in ("rectangle", "circle", "slot"):
+                if f.kind in OUTLINED:
                     for x, y in shape_of(f).path().sample(0.01):
                         yield (x, y, 0.0)
                 else:
@@ -155,13 +158,13 @@ class Viewport(QWidget):
 
     def _geometry(self, p: QPainter) -> None:
         for f in self.features:
-            sel = f.id in self.selected_features
+            sel = f.id in self.selected_features or base_id(f.id) in self.selected_features
             pen = QPen(QColor(style.GEOMETRY_SEL if sel else style.GEOMETRY), 2 if sel else 1.2)
             if not sel:
                 pen.setColor(QColor(207, 214, 221, 150))
             p.setPen(pen)
             try:
-                if f.kind in ("rectangle", "circle", "slot"):
+                if f.kind in OUTLINED:
                     pts = shape_of(f).path().sample(0.002)
                     p.drawPolyline(QPolygonF([self.pt(x, y) for x, y in pts]))
                 else:
@@ -270,7 +273,7 @@ class Viewport(QWidget):
         best, best_d = None, 9.0
         for f in self.features:
             try:
-                if f.kind in ("rectangle", "circle", "slot"):
+                if f.kind in OUTLINED:
                     pts = shape_of(f).path().sample(0.01)
                 else:
                     pts = points_of(f)
@@ -280,7 +283,7 @@ class Viewport(QWidget):
                 q = self.pt(x, y)
                 d = math.hypot(q.x() - pos.x(), q.y() - pos.y())
                 if d < best_d:
-                    best, best_d = f.id, d
+                    best, best_d = base_id(f.id), d
         return best
 
 

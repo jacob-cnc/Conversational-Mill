@@ -19,8 +19,9 @@ from convmill.core.model import Job
 from convmill.planning import estimate
 from convmill.planning.builder import PlanError
 from convmill.planning.context import OpContext, resolve
-from convmill.planning.moves import (Begin, Comment, Custom, End, Rapid, Spindle, Stop,
-                                     ToolChange, WorkOffset)
+from convmill.planning.moves import (Begin, Comment, Custom, End, Rapid, RepeatEnd,
+                                     RepeatStart, Spindle, Stop, ToolChange, WorkOffset,
+                                     shifted)
 from convmill.planning.schedule import Occurrence, schedule
 from convmill.planning.strategies import STRATEGIES
 from convmill.profiles.profile import MachineProfile
@@ -63,9 +64,34 @@ def plan_operation(job: Job, op, profile: MachineProfile,
         strategy = STRATEGIES.get(op.kind)
         if strategy is None:
             raise PlanError("unsupported", f"no strategy for {op.kind}")
+        if ctx.repeat:
+            return ctx, _repeat(job, ctx, strategy), None
         return ctx, strategy(ctx), None
     except PlanError as e:
         return None, [], e
+
+
+def _repeat(job: Job, ctx: OpContext, strategy) -> list:
+    """A translation pattern: plan the source instance once and repeat it,
+    each block wrapped in RepeatStart/RepeatEnd and starting and ending at
+    the clearance height (so it can be a subroutine)."""
+    pat, shifts = ctx.repeat
+    every = ctx.features
+    ctx.features = every[:1]
+    try:
+        base = strategy(ctx)
+    finally:
+        ctx.features = every
+    clear = job.clearance_z if job.clearance_z is not None else 0.5
+    key = f"{ctx.op.id}:{pat.id}"
+    out = []
+    for n, (dx, dy) in enumerate(shifts, start=1):
+        out.append(RepeatStart(key, n, len(shifts), dx, dy))
+        out.append(Rapid(z=clear, purpose="clearance"))
+        out.extend(shifted(m, dx, dy) for m in base)
+        out.append(Rapid(z=clear, purpose="clearance"))
+        out.append(RepeatEnd(key, n))
+    return out
 
 
 def plan_job(job: Job, profile: MachineProfile, tools: Optional[ToolSnapshot],

@@ -107,6 +107,24 @@ def pattern_feature(job: Job, fid: str, xforms, label: str, add_to_ops: bool = T
     return copies
 
 
+def make_pattern(job: Job, fid: str, use_in_ops: bool = True, **values) -> Feature:
+    """A linked pattern of a feature, edited as one unit. With ``use_in_ops``
+    the operations that machined the source machine the pattern instead
+    (its first instance is the source, so nothing is cut twice)."""
+    src = job.feature(fid)
+    existing = {f.name for f in job.features}
+    n = 1
+    while f"{src.name} pattern{'' if n == 1 else f' {n}'}" in existing:
+        n += 1
+    pat = Feature.new("pattern", f"{src.name} pattern{'' if n == 1 else f' {n}'}",
+                      source=src.id, **values)
+    job.features.insert(job.features.index(src) + 1, pat)
+    if use_in_ops:
+        for op in job.users_of(fid):
+            op.feature_ids = [pat.id if x == fid else x for x in op.feature_ids]
+    return pat
+
+
 def make_independent(job: Job, oid: str, fid: str) -> Feature:
     """Give one operation its own copy of a shared feature."""
     copy = duplicate_feature(job, fid)

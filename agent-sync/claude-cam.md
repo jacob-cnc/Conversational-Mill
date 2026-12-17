@@ -126,29 +126,29 @@ Also added: each DXF feature records its source entity handles in
 area pocket wall-finish passes still use the tessellated ring; an analytic
 finish ring for single-boundary pockets is next.
 
-**Q8 · Subroutine output for duplicated geometry (open, Jacob + Codex).**
-Jacob asked for Duplicate with offset, array, mirror, pattern and
-"sub routine". Copy, linear/grid arrays, circular patterns and mirror about
-X or Y are built (`geometry/transform.py`): they create ordinary feature
-copies that every operation machines and that Run from line can restart at.
-A subroutine is a post option, not a geometry type: when an operation's
-features are pure translations of one source, the post would write the
-source toolpath once and call it per copy. Rotated or mirrored copies
-can't use one (LinuxCNC has no mirror code). Two ways to shift each call:
+**Q8 · Settled (Jacob, 2026-12-17): parameter subroutines, "as long as user
+can view and edit it as a sub instead of individually".** Built:
 
-1. **Parameter sub (recommended).** `o100 sub` uses `X[#1+1.2340] Y[#2+0.5000]`
-   on every move; `o100 call [dx] [dy]` per copy. No machine state changes,
-   so an abort leaves nothing behind. The mill's subset check and preview
-   must evaluate `[#n+...]` expressions.
-2. **G52 local offset.** The sub is plain G-code; each call is wrapped in
-   `G52 X.. Y..` ... `G52 X0 Y0`. Simpler text, but G52 is a persistent
-   offset: an abort or E-stop mid-pattern can leave it active for the next
-   jog or program unless the mill clears it on abort and at program start.
-
-Either way the mill GUI needs: `o-word sub/endsub/call` (and G52 for option
-2) in its program subset and preview, and Run from line may resume only at a
-call (one copy), never inside a sub. Until decided, copies post as normal
-inline toolpaths.
+- Duplicate can make a **linked pattern** (`geometry/pattern.py`): one
+  feature holding the source reference and the layout numbers (linear,
+  grid, circular, mirror). It is viewed and edited as one unit; editing the
+  source or the numbers moves every instance. Independent copies are still
+  available.
+- Planning: an operation whose only feature is a linear or grid pattern
+  plans the source once and repeats it, each block between `RepeatStart`
+  and `RepeatEnd` markers, starting and ending at the clearance height.
+- Post (profile output option "Linear/grid patterns as subroutines", **off
+  by default** until the mill accepts it): the first block becomes
+  `o100 sub` ... `o100 endsub` with every X and Y written as `X[#1+x]`
+  `Y[#2+y]` (I/J stay plain, they are relative), defined just before its
+  first call; each instance is `o100 call [dx] [dy]`. A sub is reused by
+  later placements. Restart candidates (kind `pattern_instance`) sit on
+  each call line only. With the option off, instances post inline with a
+  `; pattern instance n of N` comment.
+- Mill GUI needs (asked of the GUI foundation thread): accept
+  `oN sub/endsub/call` with up to two bracketed arguments and `[#1+..]`
+  / `[#2-..]` expressions on X/Y in its subset check and preview, and
+  offer Run from line only at a call line.
 
 **Q6 · Settled (coordinator, 2026-12-17).** Both Windows bundles use Python
 3.13 with PyQt5 5.15.11 (mill 1cd4360). 5.15.9 crashes on 3.13.
@@ -168,6 +168,8 @@ inline toolpaths.
 
 ## Change log
 
+- 2026-12-17: Q8 settled: linked patterns edited as one; parameter
+  subroutine post option (off until the mill accepts o-words).
 - 2026-12-17: Duplicate with options (copy/offset, linear, grid, circular,
   mirror X/Y); Q8 subroutine output question opened. Number boxes fixed
   (could disagree with the drawing).

@@ -127,9 +127,15 @@ class GeometryPanel(QWidget):
             users = len(job.users_of(f.id))
             k = registry.feature_kind(f.kind)
             label = k.label if k else f.kind
-            it = QListWidgetItem(f"{f.name}\n    {label} · used by {users}")
+            pats = [g.name for g in job.features
+                    if g.kind == "pattern" and g.params.source == f.id]
+            use = f"used by {users}" + (f" · in {', '.join(pats)}" if pats else "")
+            if f.kind == "pattern":
+                src = job.feature(f.params.source)
+                label = f"{f.params.layout.title()} pattern of {src.name if src else '?'}"
+            it = QListWidgetItem(f"{f.name}\n    {label} · {use}")
             it.setData(ROLE_ID, f.id)
-            if not users:
+            if not users and not pats:
                 it.setForeground(QBrush(QColor(style.MUTED)))
             self.list.addItem(it)
             if f.id in selected:

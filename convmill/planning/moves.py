@@ -99,6 +99,29 @@ class Custom:
 
 
 @dataclass(frozen=True)
+class RepeatStart:
+    """One instance of a translation pattern begins (a subroutine call).
+
+    The moves up to the matching ``RepeatEnd`` are the source instance's
+    moves shifted by (dx, dy); every block of one ``key`` is identical apart
+    from that shift, starting and ending at the clearance height, so a post
+    may write the first block as a subroutine and call it per instance.
+    Other consumers treat both markers as no-ops.
+    """
+    key: str                          # one per operation and pattern
+    index: int                        # 1-based instance number
+    count: int
+    dx: float
+    dy: float
+
+
+@dataclass(frozen=True)
+class RepeatEnd:
+    key: str
+    index: int
+
+
+@dataclass(frozen=True)
 class Begin:
     occurrence: object                # planning.schedule.Occurrence
 
@@ -112,3 +135,14 @@ class End:
 class PlannedOccurrence:
     occurrence: object
     moves: list = field(default_factory=list)
+
+
+def shifted(m, dx: float, dy: float):
+    """A move moved by (dx, dy) in XY; non-motion moves are returned as is."""
+    from dataclasses import replace
+    if isinstance(m, (Rapid, Feed, ArcMove)):
+        return replace(m, x=None if m.x is None else m.x + dx,
+                       y=None if m.y is None else m.y + dy)
+    if isinstance(m, DrillCycle):
+        return replace(m, points=tuple((x + dx, y + dy) for x, y in m.points))
+    return m

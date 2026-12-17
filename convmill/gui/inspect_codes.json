@@ -104,7 +104,14 @@
   "inspector.box_settings.field_width": 88,
   "inspector.box_tool": 89,
   "inspector.box_tool.combo_tool": 90,
-  "inspector.field_name": 91
+  "inspector.field_name": 91,
+  "inspector.box_pattern": 92,
+  "inspector.box_pattern.b_edit_source": 93,
+  "inspector.box_pattern.combo_layout": 94,
+  "inspector.box_pattern.combo_source": 95,
+  "inspector.box_pattern.field_count": 96,
+  "inspector.box_pattern.field_spacing_x": 97,
+  "inspector.box_pattern.field_spacing_y": 98
  },
  "P": {
   "program": 1,

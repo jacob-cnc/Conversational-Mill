@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from typing import Optional
 
 from convmill.core.model import Job, Operation
+from convmill.geometry import pattern
 from convmill.geometry.features import GeometryIncomplete
 from convmill.planning.builder import PlanError
 from convmill.profiles.profile import MachineProfile
@@ -36,6 +37,7 @@ class OpContext:
     feed_plunge: float = 0.0
     rpm: float = 0.0
     notes: list = field(default_factory=list)      # informational resolution notes
+    repeat: Optional[tuple] = None                 # (pattern, [(dx, dy)...]) translation pattern
 
     @property
     def tool_radius(self) -> float:
@@ -60,15 +62,26 @@ def resolve(job: Job, op: Operation, profile: MachineProfile,
     spec = op.spec
     if spec is None:
         raise PlanError("unknown_kind", f"{op.kind!r} is not supported by this version")
+    repeat = None
     for fid in op.feature_ids:
         f = job.feature(fid)
         if f is None:
             raise PlanError("missing_feature", f"refers to geometry {fid} that no longer exists")
-        if spec.feature_kinds and f.kind not in spec.feature_kinds:
+        inst = [f]
+        if f.kind == "pattern":
+            try:
+                inst = pattern.instances(job, f)
+            except GeometryIncomplete as e:
+                raise PlanError("incomplete", f"{f.name} needs {', '.join(e.fields)}")
+            if len(op.feature_ids) == 1 and pattern.translation_only(f.params):
+                repeat = (f, pattern.offsets(job, f))
+        kind = inst[0].kind
+        if spec.feature_kinds and kind not in spec.feature_kinds:
             raise PlanError("wrong_feature",
-                            f"{spec.label} cannot use {f.name} ({f.kind.replace('_', ' ')})")
-        features.append(f)
+                            f"{spec.label} cannot use {f.name} ({kind.replace('_', ' ')})")
+        features.extend(inst)
     ctx = OpContext(job, op, features, profile)
+    ctx.repeat = repeat
     if spec.category == "event":
         return ctx
     if not features:

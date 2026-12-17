@@ -63,8 +63,50 @@ class Inspector(QScrollArea):
     def _form(self, record, units, skip=()):
         form = RecordForm(record, units, skip=skip)
         form.changing.connect(self.changing)
-        form.changed.connect(lambda name: self.changed.emit(name in ("name", "kind")))
+        form.changed.connect(lambda name: self.changed.emit(name in ("name", "kind", "layout")))
         return form
+
+    def _pattern_editor(self, ws, f, units):
+        """Source picker, layout and only the numbers that layout uses; the
+        pattern is edited as one unit (Jacob, 2026-12-17)."""
+        from convmill.geometry import pattern
+        box = QWidget()
+        v = QVBoxLayout(box)
+        v.setContentsMargins(0, 0, 0, 0)
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Repeats"))
+        src = QComboBox()
+        src.setProperty("inspectKey", "source")
+        for g in ws.job.features:
+            if g.kind != "pattern":
+                src.addItem(g.name, g.id)
+        src.setCurrentIndex(max(src.findData(f.params.source), 0))
+
+        def pick(_i):
+            if src.currentData() != f.params.source:
+                self.changing.emit()
+                f.params.source = src.currentData()
+                self.changed.emit(True)
+        src.currentIndexChanged.connect(pick)
+        row.addWidget(src, 1)
+        edit = QPushButton("Edit source")
+        edit.setProperty("inspectKey", "edit_source")
+        edit.clicked.connect(lambda: self.request.emit("select_feature", f.params.source))
+        row.addWidget(edit)
+        v.addLayout(row)
+        v.addWidget(self._form(f.params, units, skip=pattern.hidden_fields(f.params)))
+        try:
+            n = len(pattern.xforms(f.params))
+            note = f"{n} instances including the source."
+            if pattern.translation_only(f.params):
+                note += " Can post as one subroutine called per instance."
+        except Exception as e:                      # noqa: BLE001 - shown to the user
+            note = f"Incomplete: {e}"
+        t = QLabel(note)
+        t.setWordWrap(True)
+        t.setObjectName("muted")
+        v.addWidget(t)
+        return box
 
     def _group(self, lay, title, widget, key=None):
         box = QGroupBox(title)
@@ -123,7 +165,11 @@ class Inspector(QScrollArea):
         lst.setFixedHeight(min(28 * max(len(ws.job.features), 2), 150))
         allowed = op.spec.feature_kinds
         for f in ws.job.features:
-            if allowed and f.kind not in allowed:
+            kind = f.kind
+            if kind == "pattern":                      # judged by what it repeats
+                src = ws.job.feature(f.params.source)
+                kind = src.kind if src is not None else kind
+            if allowed and kind not in allowed:
                 continue
             it = QListWidgetItem(f.name)
             it.setData(ROLE_ID, f.id)
@@ -241,8 +287,18 @@ class Inspector(QScrollArea):
         lay.addWidget(self._form(f, units))
         if f.kind == "contour":
             self._group(lay, "Contour", self._contour_info(f, units))
+        elif f.kind == "pattern":
+            self._group(lay, "Pattern", self._pattern_editor(ws, f, units), key="pattern")
         elif k is not None:
             self._group(lay, "Dimensions", self._form(f.params, units))
+        repeats = [g for g in ws.job.features
+                   if g.kind == "pattern" and g.params.source == f.id]
+        if repeats:
+            t = QLabel("Repeated by: " + ", ".join(g.name for g in repeats)
+                       + "\nEditing this geometry moves every instance.")
+            t.setWordWrap(True)
+            t.setObjectName("muted")
+            lay.addWidget(t)
         users = ws.job.users_of(f.id)
         text = ("Used by: " + ", ".join(o.name for o in users)) if users else \
             "Not used by any operation yet."

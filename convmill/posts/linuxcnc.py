@@ -20,7 +20,8 @@ from convmill.core.model import ORDER_LABELS
 from convmill.core.units import MM, MM_PER_IN
 from convmill.planning.moves import (CUT, FLOOR, LEAD, LINK, PLUNGE, RAMP, WALL, ArcMove,
                                      Begin, Comment, Custom, DrillCycle, Dwell, End, Feed,
-                                     Rapid, Spindle, Stop, ToolChange, WorkOffset)
+                                     Rapid, RepeatEnd, RepeatStart, Spindle, Stop, ToolChange,
+                                     WorkOffset)
 from convmill.posts.expand import expand
 
 POST_ID = "linuxcnc"
@@ -76,11 +77,25 @@ class _Writer:
         self.line_map, self.restarts = [], []
         self.op_number = {o.id: i + 1 for i, o in enumerate(self.job.operations)}
         self.state = {"tool": None, "wcs": None, "rpm": None}
+        self.subs = bool(getattr(self.prefs, "subroutines", False))
+        self.param = False            # writing a subroutine body: X/Y as [#1+x] [#2+y]
+        self.skip = False             # a repeated instance already covered by a call
+        self.sub_numbers: dict = {}   # repeat key -> o-word number
+        self._body_start = 0
 
     # -- formatting ------------------------------------------------------
     def n(self, v: float) -> str:
         text = f"{v * self.scale:.{self.dec}f}".rstrip("0").rstrip(".")
         return "0" if text in ("-0", "") else text
+
+    def coord(self, axis: str, v: float) -> str:
+        """An axis word; inside a subroutine body X and Y add the call's shift."""
+        if self.param and axis in "XY":
+            text = self.n(v)
+            ref = "#1" if axis == "X" else "#2"
+            body = f"{ref}-{text[1:]}" if text.startswith("-") else f"{ref}+{text}"
+            return f"{axis}[{body}]"
+        return f"{axis}{self.n(v)}"
 
     def emit(self, text: str) -> None:
         self.lines.append(text)
@@ -146,7 +161,13 @@ class _Writer:
 
     # -- moves -----------------------------------------------------------
     def move(self, m) -> None:
-        if isinstance(m, Begin):
+        if self.skip and not isinstance(m, RepeatEnd):
+            return
+        if isinstance(m, RepeatStart):
+            self.repeat_start(m)
+        elif isinstance(m, RepeatEnd):
+            self.repeat_end(m)
+        elif isinstance(m, Begin):
             self.begin(m.occurrence)
         elif isinstance(m, End):
             self.end(m.occurrence)
@@ -208,7 +229,7 @@ class _Writer:
             if v is None:
                 continue
             if self.pos[i] is None or self.n(v) != self.n(self.pos[i]):
-                out.append(f"{axis}{self.n(v)}")
+                out.append(self.coord(axis, v))
             self.pos[i] = v
         return out
 
@@ -229,7 +250,7 @@ class _Writer:
         full_turn = not [s for s in w if s[0] in "XY"]
         w = [s for s in w]
         if full_turn:   # a full circle repeats the end point explicitly
-            w = [f"X{self.n(m.x)}", f"Y{self.n(m.y)}"] + [s for s in w if s[0] == "Z"]
+            w = [self.coord("X", m.x), self.coord("Y", m.y)] + [s for s in w if s[0] == "Z"]
         w += [f"I{self.n(m.i)}", f"J{self.n(m.j)}"]
         if self.f is None or self.n(m.feed) != self.n(self.f):
             w.append(f"F{self.n(m.feed)}")
@@ -249,7 +270,7 @@ class _Writer:
             code = "G82"
         ret = "G98" if c.return_to == "initial" else "G99"
         x, y = c.points[0]
-        words = [ret, code, f"X{self.n(x)}", f"Y{self.n(y)}", f"Z{self.n(c.z)}",
+        words = [ret, code, self.coord("X", x), self.coord("Y", y), f"Z{self.n(c.z)}",
                  f"R{self.n(c.r)}"]
         if c.peck:
             words.append(f"Q{self.n(c.peck)}")
@@ -258,11 +279,55 @@ class _Writer:
         words.append(f"F{self.n(c.feed)}")
         self.emit(" ".join(words))
         for x, y in c.points[1:]:
-            self.emit(f"X{self.n(x)} Y{self.n(y)}")
+            self.emit(f"{self.coord('X', x)} {self.coord('Y', y)}")
         self.emit("G80")
         last = c.points[-1]
         self.pos = [last[0], last[1], c.initial_z if c.return_to == "initial" else c.r]
         self.motion, self.f = None, c.feed
+
+    # -- patterns ----------------------------------------------------------
+    def repeat_start(self, m: RepeatStart) -> None:
+        if not self.subs:
+            if self.prefs.operation_comments:
+                self.comment(f"pattern instance {m.index} of {m.count}")
+            return
+        if m.key in self.sub_numbers:       # body already written: just call it
+            self.call(m)
+            self.skip = True
+            return
+        self.sub_numbers[m.key] = 100 + len(self.sub_numbers)
+        self.comment(f"pattern: {m.count} instances, one subroutine (#1 = X shift, "
+                     f"#2 = Y shift)")
+        self._body_start = len(self.lines)
+        self._first = m
+        self.param = True
+        self.motion, self.f, self.pos = None, None, [None, None, None]
+
+    def repeat_end(self, m: RepeatEnd) -> None:
+        if not self.subs:
+            return
+        if self.skip:
+            self.skip = False
+            return
+        o = self.sub_numbers[m.key]
+        body = self.lines[self._body_start:]
+        del self.lines[self._body_start:]
+        self.emit(f"o{o} sub")
+        self.lines.extend(body)
+        self.emit(f"o{o} endsub")
+        self.param = False
+        self.call(self._first)
+
+    def call(self, m: RepeatStart) -> None:
+        o = self.sub_numbers[m.key]
+        # Run from line may resume at a call (one whole instance), never inside the sub.
+        self.restarts.append({"line": len(self.lines) + 1, "op_id": m.key.split(":")[0],
+                              "kind": "pattern_instance", "instance": m.index,
+                              "requires": {"tool": self.state["tool"],
+                                           "work_offset": self.state["wcs"],
+                                           "units": self.units}})
+        self.emit(f"o{o} call [{self.n(m.dx)}] [{self.n(m.dy)}]")
+        self.motion, self.f, self.pos = None, None, [None, None, None]
 
     # -- sections and the line map ---------------------------------------
     def begin(self, oc) -> None:
@@ -278,7 +343,8 @@ class _Writer:
                 self.comment(f"Placement: {oc.placement_index + 1} of {oc.placement_count}")
             ctx = self.plan.contexts.get(op.id)
             if ctx and not op.is_event:
-                names = ", ".join(f.name for f in ctx.features)
+                names = ", ".join(self.job.feature(fid).name for fid in op.feature_ids
+                                  if self.job.feature(fid) is not None)
                 self.comment(f"Feature: {names}")
                 self.comment(f"Surface Z: {self.n(ctx.surface_z)} | Bottom Z: "
                              f"{self.n(ctx.bottom_z)} | Feed start Z: "

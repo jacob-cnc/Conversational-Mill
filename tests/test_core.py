@@ -136,3 +136,31 @@ def test_duplicate_patterns_add_copies_to_operations():
     assert len(grid) == 3 and not any(c.id in users[0].feature_ids for c in grid)
     plan, _ = ws.check()
     assert plan.op_moves                                  # still plans with the extra copies
+
+
+def test_linked_pattern_edits_as_one_and_posts_a_parameter_subroutine(tmp_path):
+    from convmill.app import edits
+    ws = bracket()
+    job = ws.job
+    pocket = next(o for o in job.operations if o.kind == "pocket")
+    src = pocket.feature_ids[0]
+    pat = edits.make_pattern(job, src, layout="linear", count=3, spacing_x=0.0, spacing_y=-3.0)
+    assert pocket.feature_ids == [pat.id]
+    ws.profile.output.subroutines = True
+    plan, findings = ws.check()
+    assert not plan.errors
+    for f in findings:
+        if f.severity == "approval":
+            ws.accept(f)
+    text = ws.generate(str(tmp_path / "p.ngc"), "inch").text
+    assert text.count("o100 sub") == 1 and "o100 call [0] [-6]" in text
+    assert "X[#1+" in text and "Y[#2+" in text
+    job.feature(src).params.width += 0.25          # edit the source: every instance follows
+    plan2, _ = ws.check()
+    ids = {f.id for f in plan2.contexts[pocket.id].features}
+    assert {f"{pat.id}~1", f"{pat.id}~3"} <= ids
+    ws.profile.output.subroutines = False          # default: inline instances
+    plan3, _ = ws.check()
+    from convmill.posts.linuxcnc import LinuxCNCPost
+    inline = LinuxCNCPost().encode(plan3, "inch").text
+    assert " sub" not in inline and inline.count("pattern instance") == 6
