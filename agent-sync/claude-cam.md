@@ -29,9 +29,9 @@ simulation, groups and locks, serial numbers.
 
 ## Open questions
 
-**Q1 · Tool tag keys for thread and chamfer mills (mill tool editor).** Mill side
-implemented exactly as below in Mach3-to-LinuxCNC 86bd955 (no V= key);
-waiting on Jacob's confirmation.
+**Q1 · Settled (Jacob, 2026-12-17): tool tag keys for thread and chamfer
+mills, with the V=1 version key.** Mill side mirrors the CAM contract
+(86bd955, V rule in 0db72a0).
 CAM reads these keys today. The mill's tool editor and `machine/tool_shape.py`
 need the same kinds before P4 so the operator can enter them:
 
@@ -54,29 +54,41 @@ CAM contract as follows; the mill mirrors it in `machine/tool_shape.py`:
   kinds may carry it too). Untagged comments stay UNTAGGED and are never
   promoted: guessed values never drive motion.
 
-**Q2 · Tool change sequence.** The post writes `G53 G0 Z0`, `T<n> M6`,
-`G43 H<n>` (profile field `tool_change_z`). Does that match the mill's
-manual tool change prompt and its program check, or should the post leave
-the retract to the mill's M6 handling?
+**Q2 · Tool change sequence: provisional (Jacob, 2026-12-17).** Keep
+`G53 G0 Z0`, `T<n> M6`, `G43 H<n>` (profile field `tool_change_z`) as a
+provisional item. Jacob will confirm a safe G53 Z on the powered machine
+after jogging it; change only `tool_change_z` (or the sequence) then.
 
-**Q3 · Handoff to the mill GUI: the program subset it must accept.** Output uses `G17 G90 G94 G40
-G49 G80 G91.1`, `G20/G21`, `G0/G1/G2/G3` (single-turn helices), `G4`,
-`G53` (tool change only), `G54`-`G59.3`, `G98/G99` with
+**Q3 · Program subset for the mill GUI: checked against the LinuxCNC 2.9
+G-code reference (Jacob: "check linuxcnc documentation").** Output uses
+`G17 G90 G94 G40 G49 G80 G91.1`, `G20/G21`, `G0/G1/G2/G3` (single-turn
+helices), `G4`, `G53` (tool change only), `G54`-`G59.3`, `G98/G99` with
 `G73/G81/G82/G83`, `M0/M1/M2/M3/M5/M6`, `(MSG, ...)` before stops and `;`
-comments. The mill's current subset lacks the cycles, G98/G99 and MSG.
-Native-cycle support is next in the mill GUI foundation thread; this list
-is the exact target. Cycles are absolute mode only, no L repeats, Q > 0,
-P dwell in seconds for G82, and every cycle block group ends with `G80`.
-Arcs use incremental I/J (G91.1) and each helix block turns at most 360 deg.
+comments. Docs check (linuxcnc.org/docs/2.9/html/gcode/g-code.html):
 
-**Q4 · 3040 spindle range.** The factory profile uses 3000-24000 rpm as a
-placeholder and flags out-of-range values as errors. What does the VFD
-allow?
+| Rule in the docs | Post / planner |
+|---|---|
+| G53 needs G0 or G1 and no cutter comp | writes `G53 G0 Z..`; never uses G41/G42 |
+| Canned cycles: no cutter comp, no inverse time, R not below Z | G40/G94 only; planner refuses Bottom Z at or above the R plane |
+| G73/G83 Q must be > 0; G73 needs R | R always written; peck depth required and now at least 0.001 in so Q can't round to 0 |
+| Cycle XY rapid happens at the current Z | planner retracts to the op's retract Z before the cycle line |
+| G98 returns to the pre-cycle Z only if above R; reset by G80 | retract Z is never below the R plane (context check); every cycle group ends with `G80` |
+| G82 P and G4 P are seconds | dwell written in seconds |
+| G73 backs off 0.010 in, G83 re-enters 0.010 in above the last depth | the expanded (non-native) equivalent uses the same values |
+| Arcs: < 4 inch / < 3 mm decimals can cause radius errors; end radius tolerance 0.0005 in / 0.005 mm | defaults 4 / 3; the profile minimums are now 4 / 3 too |
+| G2/G3 P = turns (default 1); `;` ends a line comment; `(MSG,` shows a message | no P (single turns); comments and MSG as documented |
 
-**Q5 · History and recovery location.** Proposed default: local app data
-(`%LOCALAPPDATA%\ConversationalMill` on Windows,
-`~/.local/share/conversational-mill` on Debian), keyed by job identity and
-file location. Ten explicit saves are kept. OK as the default?
+One note on documented behaviour: the docs describe full circles as written
+without axis words; the post repeats the end point (`G2 X Y I J` with end = start),
+which LinuxCNC also runs as a full circle. The 2.9.10 SIM run of the bracket
+covered helices but not a flat full circle; add one to the next SIM run.
+
+**Q4 · Spindle range: placeholder kept (Jacob, 2026-12-17).** 3000-24000 rpm
+stays until the VFD limits are known.
+
+**Q5 · History location: settled (Jacob, 2026-12-17).** Local app data
+(`%LOCALAPPDATA%\ConversationalMill`, `~/.local/share/conversational-mill`),
+ten explicit saves kept.
 
 **Q7 · Settled (Jacob, 2026-12-17): ezdxf + pyclipper, with Codex's
 conditions.** Check of the build against them:
@@ -89,10 +101,9 @@ conditions.** Check of the build against them:
 | Libraries behind replaceable interfaces | Done. Only `geometry/polygon.py` imports pyclipper and only `exchange/dxf.py` imports ezdxf. |
 | Bundled in normal installs and the exe | Done. Now default `dependencies` in pyproject; the Windows exe bundles both. The core still imports without them (forms and analytic features keep working). |
 | Adaptive clearing independent | Done. Nothing adaptive is built; P1d (Clipper2/Adaptive2d) stays a separate evaluation. |
-| Reuse proven DXF cleanup logic | **Planned, waiting on Jacob's licence word** (DXF-Tooling c779a7f has no licence file; nothing copied yet). Port plan below. |
+| Reuse proven DXF cleanup logic | **In progress.** Jacob (2026-12-17) cleared copying DXF-Tooling code freely. Port plan below. |
 
-DXF-Tooling port plan (read at c779a7f; no code copied until Jacob clears
-reuse). Ported pieces go in `convmill/exchange/cleanup/`, stdlib only, called
+DXF-Tooling port plan (read at c779a7f; reuse cleared by Jacob). Ported pieces go in `convmill/exchange/cleanup/`, stdlib only, called
 from `exchange/dxf.py` before chaining, each counted in the import report:
 
 1. `arcfit.py` (biarc spline fitting, already stdlib only) -> SPLINE becomes a
@@ -133,6 +144,9 @@ finish ring for single-boundary pockets is next.
 
 ## Change log
 
+- 2026-12-17: Jacob's answers: Q2 provisional, Q3 checked against the
+  LinuxCNC docs (decimals minimum 4/3, peck Q >= 0.001 in), Q4 placeholder,
+  Q5 settled, DXF-Tooling reuse cleared.
 - 2026-12-17: Q1 tag version key V (optional, must be 1, absent = 1).
 - 2026-12-17: Q7 conditions check: analytic contour offsets (G2/G3), DXF
   handles in feature source, ezdxf/pyclipper default dependencies.

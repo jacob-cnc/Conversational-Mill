@@ -20,6 +20,9 @@ def plan(ctx) -> list:
         raise PlanError("incomplete", "no hole positions")
     if p.cycle in ("peck", "chip_break") and not p.peck_depth:
         raise PlanError("incomplete", "needs a peck depth")
+    if p.cycle in ("peck", "chip_break") and p.peck_depth < 0.001:
+        # LinuxCNC rejects Q <= 0; a tiny Q would round to zero in the post.
+        raise PlanError("params", "peck depth must be at least 0.001 in (0.025 mm)")
     if ctx.bottom_z >= ctx.feed_start_z:
         raise PlanError("heights", "Bottom Z must be below the feed start (R plane)")
     b = Builder()

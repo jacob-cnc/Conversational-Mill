@@ -37,8 +37,8 @@ class OutputPrefs(Record):
     runtime_estimate: bool = fld(True, label="Runtime estimate", unit=BOOL)
     line_numbers: bool = fld(False, label="Line numbers (N10, N20...)", unit=BOOL)
     native_cycles: bool = fld(True, label="Use native drilling cycles", unit=BOOL)
-    decimals_inch: int = fld(4, label="Inch decimals", unit=COUNT, minimum=3)
-    decimals_mm: int = fld(3, label="Metric decimals", unit=COUNT, minimum=2)
+    decimals_inch: int = fld(4, label="Inch decimals", unit=COUNT, minimum=4)   # LinuxCNC: fewer risks arc radius errors
+    decimals_mm: int = fld(3, label="Metric decimals", unit=COUNT, minimum=3)
 
 
 @dataclass
