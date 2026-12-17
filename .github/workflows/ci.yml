@@ -54,7 +54,8 @@ jobs:
       - name: Adaptive C++ core (MSVC)
         run: |
           python -m pip install ./native
-          python -c "import convmill_adaptive_core as c; print('core', c.VERSION)"
+          python -c "import numpy, PyQt5.QtCore, convmill_adaptive_core as c; print('core', c.VERSION)"
+          python -c "from convmill.geometry import adaptive, polygon as p; r = adaptive.plan(p.region([[(0,0),(1,0),(1,1),(0,1)]], []), adaptive.AdaptiveParams(tool_radius=0.125)); print(r.engine, round(r.max_deg))"
       - name: Build bundle
         run: python -m PyInstaller --noconfirm --clean --distpath dist --workpath build\pyinstaller packaging\conversational_mill.spec
       - name: Smoke test the exe
