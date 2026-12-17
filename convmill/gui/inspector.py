@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PyQt5.QtCore import Qt, pyqtSignal
+from PyQt5.QtCore import Qt, QTimer, pyqtSignal
 from PyQt5.QtWidgets import (QComboBox, QFormLayout, QGridLayout, QGroupBox, QHBoxLayout,
                              QLabel, QListWidget, QListWidgetItem, QPushButton, QScrollArea,
                              QVBoxLayout, QWidget)
@@ -28,13 +28,31 @@ class Inspector(QScrollArea):
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.ws = None
         self.subject = None
+        self._restore = None
+        self.verticalScrollBar().rangeChanged.connect(lambda *_: self._restore_scroll())
         self.show_empty()
+
+    def _restore_scroll(self):
+        if self._restore and self._restore[0] is not None \
+                and self._restore[0] == self.subject:
+            self.verticalScrollBar().setValue(self._restore[1])
 
     def _host(self):
         # The old panel may hold the widget whose signal asked for this
         # rebuild: QScrollArea.setWidget would delete it at once, under the
         # running signal (a hard crash). Keep it parented and delete it from
         # the event loop instead.
+        # Rebuilding the same subject (a field edit, a replan) keeps the
+        # scroll position; a different subject starts at the top.
+        bar = self.verticalScrollBar()
+        # (A list refresh can pass through the empty panel on the way back to
+        # the same subject, so an empty panel keeps what was recorded.)
+        if self.subject is not None and (self._restore is None
+                                         or self._restore[0] != self.subject):
+            self._restore = (self.subject, bar.value())   # not mid-rebuild already
+        token = self._restore
+        QTimer.singleShot(0, self._restore_scroll)
+        QTimer.singleShot(400, lambda: self._restore is token and setattr(self, "_restore", None))
         old = self.takeWidget()
         if old is not None:
             old.hide()
