@@ -36,7 +36,7 @@ def _parse(argv):
     ap.add_argument("--link-endpoint", help="mill endpoint file (tests; default: the usual one)")
     ap.add_argument("--screenshot")
     ap.add_argument("--size", default="")
-    ap.add_argument("--select", default="", help="operation id to select (screenshots)")
+    ap.add_argument("--select", default="", help="toolpath id to select (screenshots)")
     ap.add_argument("--inspect-sheet", metavar="DIR",
                     help="save every panel tab with and without F12 codes, plus names.txt")
     return ap.parse_args(argv)

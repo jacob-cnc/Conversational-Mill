@@ -56,6 +56,7 @@ class Viewport(QWidget):
         self.snaps = None                 # pick mode: [(label, x, y)] or None
         self._snap_hot = None             # snap under the cursor
         self.sketch = []                  # preview polylines [(points, kind)] kind: main/alt/mark
+        self.side_hint = []               # selected op: [(points, closed, side)] (top view)
 
     # -- data ------------------------------------------------------------
     def set_content(self, features, strokes, selected_ops=(), selected_features=(), scope=""):
@@ -156,6 +157,7 @@ class Viewport(QWidget):
             p.setBrush(Qt.NoBrush)
             p.drawRect(QRectF(QPointF(a), QPointF(b)).normalized())
         self._paths(p)
+        self._side_hint(p)
         self._sketch(p)
         self._overlay(p)
         p.end()
@@ -177,6 +179,61 @@ class Viewport(QWidget):
         self._snap_hot = None
         self.unsetCursor()
         self.update()
+
+    def set_side_hint(self, items) -> None:
+        """Show which side the selected operation cuts: a shaded band on
+        that side of each shape, the drawn direction, and 1 / 2 beside open
+        lines (matching the Side 1 / Side 2 pictures)."""
+        self.side_hint = list(items)
+        self.update()
+
+    def _side_hint(self, p: QPainter) -> None:
+        if not self.side_hint or self.view_name != "top":
+            return
+        band = 9.0                                   # px each side
+        for pts, closed, side in self.side_hint:
+            q = [self.pt(x, y) for x, y in pts]
+            q = [a for i, a in enumerate(q) if i == 0 or (a - q[i - 1]).manhattanLength() > 0.5]
+            if len(q) < 2:
+                continue
+            if closed:
+                area = sum(a.x() * b.y() - b.x() * a.y() for a, b in zip(q, q[1:] + q[:1]))
+                if area > 0:                         # screen y is down: make it CCW on screen
+                    q = q[::-1]
+                k = {"outside": 1, "inside": -1}.get(side, 0)
+            else:
+                k = {"left": -1, "right": 1}.get(side, 0)   # screen normal points right
+            off = _offset_screen(q, k * band / 2 if k else 0.0, closed)
+            col = QColor(style.ACCENT)
+            col.setAlpha(90)
+            pen = QPen(col, band if k else band * 1.2, Qt.SolidLine, Qt.FlatCap, Qt.RoundJoin)
+            p.setPen(pen)
+            p.setBrush(Qt.NoBrush)
+            p.drawPolyline(QPolygonF(off + (off[:1] if closed else [])))
+            # drawn direction: an arrow at the middle of the first long stretch
+            i = max(range(len(q) - 1), key=lambda j: (q[j + 1] - q[j]).manhattanLength())
+            a, b = q[i], q[i + 1]
+            m = (a + b) / 2
+            d = b - a
+            L = math.hypot(d.x(), d.y()) or 1.0
+            ux, uy = d.x() / L, d.y() / L
+            nx, ny = -uy, ux                         # screen right of travel (y down)
+            p.setPen(QPen(QColor(style.TEXT), 2))
+            tip = m + QPointF(ux * 8, uy * 8)
+            for s_ in (1, -1):
+                p.drawLine(tip, tip + QPointF(-ux * 8 + s_ * nx * 5, -uy * 8 + s_ * ny * 5))
+            if not closed:
+                f = QFont(self.font())
+                f.setBold(True)
+                p.setFont(f)
+                for label, sgn, chosen in (("1", -1, side == "left"), ("2", 1, side == "right")):
+                    c = m + QPointF(nx * 22 * sgn, ny * 22 * sgn)
+                    p.setPen(QPen(QColor(style.ACCENT if chosen else style.MUTED), 1.5))
+                    p.setBrush(QColor(style.ACCENT_DIM) if chosen else QColor(style.BG))
+                    p.drawEllipse(c, 9, 9)
+                    p.setPen(QColor(style.TEXT))
+                    p.drawText(QRectF(c.x() - 9, c.y() - 9, 18, 18), Qt.AlignCenter, label)
+                p.setBrush(Qt.NoBrush)
 
     def set_sketch(self, items) -> None:
         self.sketch = list(items)
@@ -475,6 +532,34 @@ class Viewport(QWidget):
                 if fid not in out:
                     out.append(fid)
         return out
+
+
+def _offset_screen(q, d, closed):
+    """Shift a screen polyline ``d`` px to the right of travel (mitred)."""
+    if abs(d) < 1e-9:
+        return q
+    n = len(q)
+    out = []
+    for i in range(n):
+        dirs = []
+        for a, b in ((q[i - 1], q[i]) if (i > 0 or closed) else (None, None),
+                     (q[i], q[(i + 1) % n]) if (i < n - 1 or closed) else (None, None)):
+            if a is None:
+                continue
+            v = b - a
+            L = math.hypot(v.x(), v.y())
+            if L > 1e-9:
+                dirs.append((v.x() / L, v.y() / L))
+        if not dirs:
+            out.append(q[i])
+            continue
+        tx, ty = sum(x for x, _ in dirs), sum(y for _, y in dirs)
+        L = math.hypot(tx, ty) or 1.0
+        tx, ty = tx / L, ty / L
+        nx, ny = -ty, tx                       # right of travel on screen (y down)
+        cos_half = max(0.35, nx * -dirs[0][1] + ny * dirs[0][0]) if len(dirs) > 1 else 1.0
+        out.append(q[i] + QPointF(nx * d / cos_half, ny * d / cos_half))
+    return out
 
 
 def _nice_step(raw: float) -> float:

@@ -97,7 +97,7 @@ def resolve(job: Job, op: Operation, profile: MachineProfile,
                 from convmill.tools.contract import make_record
                 rec = make_record(op.tool, op.tool_seen["diameter"], None, "")
                 ctx.notes.append(f"T{op.tool} not in the tool table: using the diameter "
-                                 "recorded when the operation was programmed")
+                                 "recorded when the toolpath was programmed")
             else:
                 raise PlanError("unknown_tool", f"T{op.tool} is not in the tool table")
         if not rec.diameter:

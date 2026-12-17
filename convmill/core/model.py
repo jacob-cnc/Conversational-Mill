@@ -22,7 +22,7 @@ SCHEMA_VERSION = 1
 
 WORK_OFFSETS = ("G54", "G55", "G56", "G57", "G58", "G59", "G59.1", "G59.2", "G59.3")
 ORDER_MODES = ("by_blank", "by_operation", "by_tool")
-ORDER_LABELS = {"by_blank": "Complete blank", "by_operation": "Operation",
+ORDER_LABELS = {"by_blank": "Complete blank", "by_operation": "Toolpath",
                 "by_tool": "Tool"}
 Z_MODES = ("surface", "absolute")
 
@@ -65,7 +65,7 @@ def _feature_params(feature: "Feature"):
     return k.params if k else None
 
 
-def _op_params(op: "Operation"):
+def _op_params(op: "Toolpath"):
     k = registry.operation_kind(op.kind)
     return k.params if k else None
 
@@ -114,10 +114,10 @@ class Operation(Record):
         return bool(s and s.category == "event")
 
     @classmethod
-    def new(cls, kind: str, name: str = "", feature_ids=(), **values) -> "Operation":
+    def new(cls, kind: str, name: str = "", feature_ids=(), **values) -> "Toolpath":
         k = registry.operation_kind(kind)
         if k is None:
-            raise KeyError(f"unknown operation kind {kind!r}")
+            raise KeyError(f"unknown toolpath kind {kind!r}")
         machining = k.category == "machining"
         return cls(id=new_id("op"), kind=kind, name=name or k.label,
                    feature_ids=list(feature_ids),
@@ -207,7 +207,7 @@ class Job(Record):
     profile_id: str = fld("", form=False)
     order_mode: str = fld("by_blank", label="Order", unit=CHOICE, choices=ORDER_MODES)
     clearance_z: Optional[float] = fld(0.5, label="Clearance Z", unit=LENGTH,
-                                       help="Absolute Z for travel between operations")
+                                       help="Absolute Z for travel between toolpaths")
     stock: Stock = fld(factory=Stock, record=Stock, form=True)
     groups: list = fld(factory=list, record=Group, many=True, form=False)
     fixtures: list = fld(factory=list, record=Fixture, many=True, form=False)

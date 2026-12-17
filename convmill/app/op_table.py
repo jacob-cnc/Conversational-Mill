@@ -60,7 +60,7 @@ def _set_tool(op, v):
 
 
 COLUMNS = (
-    Column("name", "Operation", TEXT, lambda op: op.name, _set_name, lambda op: True,
+    Column("name", "Toolpath", TEXT, lambda op: op.name, _set_name, lambda op: True,
            nullable=False),
     Column("tool", "Tool", COUNT, lambda op: op.tool, _set_tool,
            lambda op: not op.is_event, tip="Tool number in the mill's table"),
@@ -115,7 +115,7 @@ def check(cells, text: str) -> None:
     """Raise EntryError if ``text`` cannot go into these cells."""
     if any(k == "name" for _, k in cells):
         if not text.strip():
-            raise EntryError("An operation needs a name")
+            raise EntryError("A toolpath needs a name")
     else:
         parse(text)
 

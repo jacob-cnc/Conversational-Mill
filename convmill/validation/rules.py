@@ -29,10 +29,10 @@ def validate(job: Job, profile: Optional[MachineProfile], tools: Optional[ToolSn
     if not job.active_placements():
         add(Finding(ERROR, "no_placement", "Enable at least one work offset"))
     if not [o for o in job.operations if o.enabled]:
-        add(Finding(INFO, "empty", "No enabled operations yet"))
+        add(Finding(INFO, "empty", "No enabled toolpaths yet"))
     if tools is None:
         add(Finding(INFO, "no_tools", "No tool table loaded: tool diameters come from "
-                                      "values recorded when each operation was programmed"))
+                                      "values recorded when each toolpath was programmed"))
     elif not tools.connected:
         add(Finding(INFO, "tools_offline", f"Tool data is an offline copy ({tools.source or 'file'})"))
 
@@ -57,7 +57,7 @@ def validate(job: Job, profile: Optional[MachineProfile], tools: Optional[ToolSn
         if plan.unverified_after is not None:
             add(Finding(WARNING, "custom_block",
                         "Custom G-code is written verbatim; its effects on later "
-                        "operations are not verified. Spindle and work offset are "
+                        "toolpaths are not verified. Spindle and work offset are "
                         "restated after it."))
 
     for op in job.operations:
@@ -70,7 +70,7 @@ def validate(job: Job, profile: Optional[MachineProfile], tools: Optional[ToolSn
              if job.feature(fid) is not None and job.feature(fid).kind == "pattern"}
     for f in job.features:
         if f.id not in used:
-            add(Finding(INFO, "unused_feature", f"{f.name} is not used by any operation", f.id))
+            add(Finding(INFO, "unused_feature", f"{f.name} is not used by any toolpath", f.id))
 
     accepted = {(a.code, a.subject): a.inputs for a in job.approvals}
     for f in out:

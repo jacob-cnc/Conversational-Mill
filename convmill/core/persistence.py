@@ -51,7 +51,7 @@ def job_from_data(data: dict, path: str = "") -> tuple:
     job = Job.from_dict(data)
     for op in job.operations:
         if op.spec is None:
-            report.notes.append(f"{op.name or op.id}: operation type {op.kind!r} is not "
+            report.notes.append(f"{op.name or op.id}: toolpath type {op.kind!r} is not "
                                 "supported by this version; kept unchanged")
     return job, report
 

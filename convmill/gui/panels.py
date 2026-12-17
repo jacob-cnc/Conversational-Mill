@@ -29,7 +29,7 @@ class ProgramPanel(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(6, 6, 6, 6)
         self.tree = QTreeWidget()
-        self.tree.setHeaderLabels(["", "#", "Operation", "Tool", "", "Grp"])
+        self.tree.setHeaderLabels(["", "#", "Toolpath", "Tool", "", "Grp"])
         self.tree.setRootIsDecorated(False)
         self.tree.setAlternatingRowColors(True)
         self.tree.setSelectionMode(QAbstractItemView.ExtendedSelection)

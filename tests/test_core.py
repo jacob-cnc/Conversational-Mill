@@ -71,7 +71,7 @@ def test_bracket_generates_native_cycles_and_restart_map(tmp_path):
     assert gen["output_digest"] and gen["line_map"] and gen["restart_candidates"]
     lines = text.splitlines()
     first = gen["line_map"][0]
-    assert "OP 01" in "\n".join(lines[first["first_line"] - 1:first["last_line"]])
+    assert "TOOLPATH 01" in "\n".join(lines[first["first_line"] - 1:first["last_line"]])
 
 
 def test_expanded_drilling_when_cycles_are_off(tmp_path):

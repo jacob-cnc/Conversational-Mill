@@ -65,6 +65,9 @@ def line_side(side):
         p.drawLine(QPointF(10, y + off), QPointF(W - 10, y + off))
         _arrow(p, 10, y, W - 10)
         _tool(p, W / 2, y + off)
+        p.setPen(QColor(style.MUTED))
+        p.drawText(QRectF(0, y - 26, 12, 14), Qt.AlignCenter, "1")
+        p.drawText(QRectF(0, y + 10, 12, 14), Qt.AlignCenter, "2")
     return draw
 
 
@@ -142,10 +145,12 @@ def auto_role(p):
 
 
 # option sets: (value, caption, drawing) ------------------------------------
-LINE_SIDES = [("left", "Left", line_side("left")), ("on", "On line", line_side("on")),
-              ("right", "Right", line_side("right"))]
-SHAPE_SIDES = [("outside", "Outside", shape_side("outside")), ("on", "On", shape_side("on")),
-               ("inside", "Inside", shape_side("inside"))]
+# Side 1 is left of the drawn direction, side 2 right of it; the preview
+# marks the same 1 and 2 beside the line while the operation is selected.
+LINE_SIDES = [("left", "Side 1", line_side("left")), ("on", "Center", line_side("on")),
+              ("right", "Side 2", line_side("right"))]
+SHAPE_SIDES = [("outside", "Outside", shape_side("outside")),
+               ("on", "Center", shape_side("on")), ("inside", "Inside", shape_side("inside"))]
 POCKET_MODES = [("pocket", "Pocket", pocket_mode("pocket")), ("boss", "Boss", pocket_mode("boss"))]
 ROLES = [("", "Auto", auto_role), ("boundary", "Boundary", role("boundary")),
          ("keep", "Keep", role("keep"))]
@@ -157,7 +162,6 @@ class _Pic(QToolButton):
         self.value, self.caption, self.draw, self.k = value, caption, draw, scale
         self.setCheckable(True)
         self.setFixedSize(QSize(int(W * scale) + 8, int(H * scale) + 24))
-        self.setToolTip(caption)
         self.setCursor(Qt.PointingHandCursor)
 
     def paintEvent(self, _e):

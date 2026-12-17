@@ -33,7 +33,7 @@ class Travel(Record):
 class OutputPrefs(Record):
     header: bool = fld(True, label="Full header", unit=BOOL)
     tool_list: bool = fld(True, label="Tool list", unit=BOOL)
-    operation_comments: bool = fld(True, label="Operation comments", unit=BOOL)
+    operation_comments: bool = fld(True, label="Toolpath comments", unit=BOOL)
     runtime_estimate: bool = fld(True, label="Runtime estimate", unit=BOOL)
     line_numbers: bool = fld(False, label="Line numbers (N10, N20...)", unit=BOOL)
     native_cycles: bool = fld(True, label="Use native drilling cycles", unit=BOOL)

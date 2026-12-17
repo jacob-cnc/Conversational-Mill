@@ -46,11 +46,11 @@ def from_operation(op: Operation, name: str) -> dict:
 
 def check(t: dict) -> dict:
     if not isinstance(t, dict) or t.get("schema") != SCHEMA:
-        raise TemplateError("not an operation template")
+        raise TemplateError("not a toolpath template")
     if t.get("version") != VERSION:
         raise TemplateError(f"template version {t.get('version')!r} is not supported")
     if registry.operation_kind(t.get("kind", "")) is None:
-        raise TemplateError(f"unknown operation kind {t.get('kind')!r}")
+        raise TemplateError(f"unknown toolpath kind {t.get('kind')!r}")
     return t
 
 

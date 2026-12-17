@@ -58,7 +58,7 @@ class BulkPanel(QWidget):
         self.error.setObjectName("error")
         self.error.setWordWrap(True)
         lay.addWidget(self.error)
-        btn = QPushButton(f"Apply to {len(ops)} operations")
+        btn = QPushButton(f"Apply to {len(ops)} toolpaths")
         btn.setProperty("inspectKey", "bulk_apply")
         btn.clicked.connect(self._apply)
         lay.addWidget(btn)

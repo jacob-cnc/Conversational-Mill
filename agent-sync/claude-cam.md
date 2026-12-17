@@ -443,3 +443,8 @@ No implementation until Jacob approves.
   handles in feature source, ezdxf/pyclipper default dependencies.
 - 2026-12-17: first implementation (headless core, LinuxCNC post, CLI, GUI,
   Windows CI build).
+
+### 2026-12-17 21:15Z: side labels, side preview, "Toolpath" naming (Jacob 20:58Z, 20:59Z)
+- Profile/chamfer side pictures: lines read **Side 1 / Center / Side 2** (side 1 = left of the drawn direction); closed shapes **Outside / Center / Inside**. Stored values unchanged (left/on/right, outside/on/inside), so jobs load as before.
+- While exactly one profile/chamfer toolpath is selected, the viewport shades the chosen side, draws the travel direction and circled 1/2 markers (chosen one highlighted). Hidden otherwise.
+- User-facing "Operation" is now "Toolpath" everywhere (menus, table, findings, CLI text, guide). G-code section comments read `=== TOOLPATH 01 | ...` instead of `=== OP 01`. Internal names (Job.operations, JSON "operations" key, `convmill.operations`) are unchanged: no file format change.

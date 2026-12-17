@@ -53,7 +53,7 @@ class LinuxCNCPost:
         if plan.partial:
             raise PostError("partial previews are never posted")
         if plan.errors:
-            raise PostError("the program has operations that cannot be planned")
+            raise PostError("the program has toolpaths that cannot be planned")
         if not plan.occurrences:
             raise PostError("nothing to post")
         return _Writer(plan, units, revision, now).run()
@@ -338,7 +338,7 @@ class _Writer:
         if self.prefs.operation_comments:
             tool = f" | T{op.tool}" if op.tool is not None and not op.is_event else ""
             self.comment("")
-            self.comment(f"=== OP {num:02d} | {op.name} | {oc.work_offset}{tool} ===")
+            self.comment(f"=== TOOLPATH {num:02d} | {op.name} | {oc.work_offset}{tool} ===")
             if oc.placement_count > 1:
                 self.comment(f"Placement: {oc.placement_index + 1} of {oc.placement_count}")
             ctx = self.plan.contexts.get(op.id)

@@ -34,7 +34,7 @@ from convmill.gui.worker import Planner
 from convmill.planning.schedule import describe
 
 AUTOSAVE_MS = 60_000
-SCOPES = (("selected", "Selected operations"), ("through", "Through selection"),
+SCOPES = (("selected", "Selected toolpaths"), ("through", "Through selection"),
           ("all", "Whole program"))
 
 
@@ -95,8 +95,8 @@ class MainWindow(QMainWindow):
         self.a_undo = act("Undo", self.undo, "Ctrl+Z")
         self.a_redo = act("Redo", self.redo, "Ctrl+Y")
         self.a_append = act("Append", self.append_job,
-                            tip="Add another job's geometry and operations to this one "
-                                "(equal geometry is shared, equal operations skipped)")
+                            tip="Add another job's geometry and toolpaths to this one "
+                                "(equal geometry is shared, equal toolpaths skipped)")
         for a in (self.a_new, self.a_open, self.a_append, self.a_save, self.a_save_as):
             tb.addAction(a)
         ex_menu = QMenu(self)
@@ -126,7 +126,7 @@ class MainWindow(QMainWindow):
         op_menu = QMenu(self)
         op_menu.aboutToShow.connect(lambda m=op_menu: self._fill_op_menu(m))
         self._fill_op_menu(op_menu)
-        self._menu_button(tb, "+ Operation", op_menu)
+        self._menu_button(tb, "+ Toolpath", op_menu)
         tb.addSeparator()
 
         tb.addWidget(QLabel(" Units "))
@@ -337,7 +337,7 @@ class MainWindow(QMainWindow):
         self.bottom.setTabText(0, f"Findings ({n_err} to resolve)" if n_err else "Findings")
         lines = describe(self.ws.job, plan.occurrences)
         m, s = divmod(int(plan.seconds), 60)
-        head = [f"{len(plan.occurrences)} scheduled operations · order: "
+        head = [f"{len(plan.occurrences)} scheduled toolpaths · order: "
                 f"{self.ws.job.order_mode.replace('_', ' ')} · estimated {m} min {s:02d} s", ""]
         self.schedule_view.setPlainText("\n".join(head + lines))
         state = "ready to generate" if plan.complete and not n_err else "incomplete"
@@ -353,21 +353,47 @@ class MainWindow(QMainWindow):
                 self._refresh_inspector_later()
         self._title()
 
+    def _side_hint(self):
+        """The selected operation's cutting side, for the preview (only
+        while one profile or chamfer operation is selected)."""
+        from convmill.geometry.features import GeometryIncomplete, outline_of, shape_of
+        op = self.ws.job.operation(self.sel_ops[0]) if len(self.sel_ops) == 1 else None
+        if op is None or op.is_event or not hasattr(op.params, "side"):
+            return []
+        out = []
+        for fid in op.feature_ids:
+            f = self.ws.job.feature(fid)
+            if f is None:
+                continue
+            try:
+                lines = outline_of(f, 0.002)
+                closed = not (f.kind == "contour" and not f.params.closed)
+                if f.kind == "contour":                  # drawn direction, not CCW-forced
+                    from convmill.geometry.path import Path
+                    shp = shape_of(f)
+                    lines = [Path(shp.segments, shp.closed).sample(0.002)]
+            except (GeometryIncomplete, ArithmeticError, TypeError, ValueError):
+                continue
+            for pts in lines or []:
+                out.append((pts, closed, op.params.side))
+        return out
+
     def _show_paths(self):
         scope = self.scope_box.currentData()
         ids = [o.id for o in self.ws.job.operations]
         if scope == "selected" and self.sel_ops:
             shown = {k: v for k, v in self.strokes.items() if k in self.sel_ops}
-            label = "Selected operations (partial preview)"
+            label = "Selected toolpaths (partial preview)"
         elif scope == "through" and self.sel_ops:
             last = max(ids.index(x) for x in self.sel_ops if x in ids)
             keep = set(ids[: last + 1])
             shown = {k: v for k, v in self.strokes.items() if k in keep}
-            label = "Through selection (earlier operations assumed complete)"
+            label = "Through selection (earlier toolpaths assumed complete)"
         else:
             shown, label = self.strokes, "Whole program"
         self.viewport.set_content(pattern.expand(self.ws.job, self.ws.job.features), shown, self.sel_ops, self.sel_features,
                                   label)
+        self.viewport.set_side_hint(self._side_hint())
 
     def edited(self, rebuild: bool = True):
         if rebuild:
@@ -529,7 +555,7 @@ class MainWindow(QMainWindow):
             sub.addAction(f"{t['name']}  ({label})", lambda t=t: self.add_from_template(t))
             drop.addAction(t["name"], lambda n=t["name"]: self._delete_template(n))
         if not found:
-            a = sub.addAction("No templates yet: select an operation, Save as template")
+            a = sub.addAction("No templates yet: select a toolpath, Save as template")
             a.setEnabled(False)
             drop.setEnabled(False)
 
@@ -650,7 +676,7 @@ class MainWindow(QMainWindow):
                 names = "\n".join(f"  {o.name}" for o in users)
                 ok = QMessageBox.question(
                     self, "Delete geometry",
-                    f"{job.feature(fid).name} is used by:\n{names}\n\nThose operations will "
+                    f"{job.feature(fid).name} is used by:\n{names}\n\nThose toolpaths will "
                     "lose this geometry. Delete it?")
                 if ok != QMessageBox.Yes:
                     return
@@ -665,7 +691,7 @@ class MainWindow(QMainWindow):
         changed, skipped = edits.bulk_edit(self.ws.job, ids, changes)
         self.edited()
         self._show_inspector()
-        msg = f"Changed {len(changed)} of {len(ids)} operations."
+        msg = f"Changed {len(changed)} of {len(ids)} toolpaths."
         if skipped:
             lines = "\n".join(f"  {n}: {why}" for n, why in skipped[:12])
             QMessageBox.information(self, "Bulk edit", f"{msg}\n\nSkipped:\n{lines}")
@@ -691,7 +717,7 @@ class MainWindow(QMainWindow):
             self.left.setCurrentWidget(self.program)
             self.program.fill(self.ws.job, {}, ids)
             self._ops_selected(ids)
-            self.statusBar().showMessage(f"{len(ids)} operation(s) selected: edit them together "
+            self.statusBar().showMessage(f"{len(ids)} toolpath(s) selected: edit them together "
                                          "in the panel on the right.", 6000)
         elif action in ("extract_wall", "extract_floor"):
             self.ws.checkpoint()
@@ -700,7 +726,7 @@ class MainWindow(QMainWindow):
             self.edited()
             self._show_inspector()
             self.statusBar().showMessage(
-                f"{new.name}: a separate operation on the same geometry. Undo reverts it.", 8000)
+                f"{new.name}: a separate toolpath on the same geometry. Undo reverts it.", 8000)
         elif action == "duplicate_op":
             self._op_action("duplicate", ident)
         elif action == "delete_op":
@@ -809,7 +835,7 @@ class MainWindow(QMainWindow):
         try:
             op_table.check(cells, text)       # refuse bad input before any undo step
         except op_table.EntryError as e:
-            QMessageBox.information(self, "Operation table", str(e))
+            QMessageBox.information(self, "Toolpath table", str(e))
             self._fill_lists()
             return
         self.ws.checkpoint()
@@ -989,7 +1015,7 @@ class MainWindow(QMainWindow):
         self._show_inspector()
         lines = [f"From {other.name}: {len(rep.features_added)} geometry added, "
                  f"{rep.features_reused} already here (shared); "
-                 f"{len(rep.operations_added)} operation(s) added, "
+                 f"{len(rep.operations_added)} toolpath(s) added, "
                  f"{len(rep.operations_skipped)} already here (skipped)."] + rep.notes
         QMessageBox.information(self, "Append job", "\n".join(lines))
 

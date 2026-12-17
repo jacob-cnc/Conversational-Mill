@@ -49,10 +49,10 @@ class Inspector(QScrollArea):
 
     def show_empty(self):
         lay = self._host()
-        t = QLabel("Select an operation or a feature")
+        t = QLabel("Select a toolpath or a feature")
         t.setObjectName("muted")
         lay.addWidget(t)
-        tip = QLabel("Add geometry from forms (Geometry menu), then add operations that use "
+        tip = QLabel("Add geometry from forms (Geometry menu), then add toolpaths that use "
                      "it. Every field can stay blank until you know it.")
         tip.setWordWrap(True)
         tip.setObjectName("muted")
@@ -63,13 +63,13 @@ class Inspector(QScrollArea):
     def show_bulk(self, ws, ops):
         from convmill.gui.bulk_panel import BulkPanel
         lay = self._host()
-        self._title(lay, f"{len(ops)} operations", "Bulk edit")
+        self._title(lay, f"{len(ops)} toolpaths", "Bulk edit")
         panel = BulkPanel(ops, ws.job.display_units)
         ids = [o.id for o in ops]
         panel.apply.connect(lambda ch: self.bulk.emit(ids, ch))
         lay.addWidget(panel)
-        gb = QPushButton(f"Group these {len(ops)} operations")
-        gb.setToolTip("Groups are organizational; lock one to keep its operations together "
+        gb = QPushButton(f"Group these {len(ops)} toolpaths")
+        gb.setToolTip("Groups are organizational; lock one to keep its toolpaths together "
                       "in every order mode")
         gb.setProperty("inspectKey", "group_ops")
         gb.clicked.connect(lambda: self.request.emit("group_ops", ",".join(ids)))
@@ -152,7 +152,7 @@ class Inspector(QScrollArea):
         spec = op.spec
         self._title(lay, op.name, spec.label if spec else op.kind)
         if spec is None:
-            t = QLabel("This operation type is not supported by this version. It is kept "
+            t = QLabel("This toolpath type is not supported by this version. It is kept "
                        "unchanged and is not planned.")
             t.setWordWrap(True)
             lay.addWidget(t)
@@ -212,7 +212,7 @@ class Inspector(QScrollArea):
             for label, act in same[0 if op.tool is not None else 1:]:
                 b = QPushButton(label)
                 b.setProperty("inspectKey", act)
-                b.setToolTip("Select these operations and edit them together")
+                b.setToolTip("Select these toolpaths and edit them together")
                 b.clicked.connect(lambda _=False, a=act: self.request.emit(a, op.id))
                 row.addWidget(b)
             row.addStretch(1)
@@ -253,7 +253,7 @@ class Inspector(QScrollArea):
             it.setCheckState(Qt.Checked if f.id in op.feature_ids else Qt.Unchecked)
             shared = len(ws.job.users_of(f.id))
             if shared > 1 and f.id in op.feature_ids:
-                it.setText(f"{f.name}   (shared by {shared} operations)")
+                it.setText(f"{f.name}   (shared by {shared} toolpaths)")
             lst.addItem(it)
 
         def changed(_item):
@@ -277,7 +277,7 @@ class Inspector(QScrollArea):
             lay.addWidget(self._roles(ws, op))
         if shared:
             b = QPushButton("Make geometry independent")
-            b.setToolTip("Give this operation its own copy of shared geometry")
+            b.setToolTip("Give this toolpath its own copy of shared geometry")
             b.clicked.connect(lambda: self.request.emit("independent", op.id))
             lay.addWidget(b)
         return w
@@ -507,9 +507,9 @@ class Inspector(QScrollArea):
                 lay.addWidget(b)
         users = ws.job.users_of(f.id)
         text = ("Used by: " + ", ".join(o.name for o in users)) if users else \
-            "Not used by any operation yet."
+            "Not used by any toolpath yet."
         if len(users) > 1:
-            text += "\nEditing this geometry updates every operation listed."
+            text += "\nEditing this geometry updates every toolpath listed."
         t = QLabel(text)
         t.setWordWrap(True)
         t.setObjectName("muted")

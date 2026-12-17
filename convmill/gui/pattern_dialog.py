@@ -126,7 +126,7 @@ class PatternDialog(QDialog):
         self.linked.setChecked(True)
         self.linked.toggled.connect(self._summary)
         lay.addWidget(self.linked)
-        self.add_ops = QCheckBox(f"Use it in the {used_by} operation(s) using the original")
+        self.add_ops = QCheckBox(f"Use it in the {used_by} toolpath(s) using the original")
         self.add_ops.setChecked(used_by > 0)
         self.add_ops.setEnabled(used_by > 0)
         lay.addWidget(self.add_ops)

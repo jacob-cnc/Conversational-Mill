@@ -63,7 +63,7 @@ def cmd_inspect(args) -> int:
     print(f"Features ({len(job.features)}):")
     for f in job.features:
         print(f"  {f.name:<24} {f.kind}")
-    print(f"Operations ({len(job.operations)}):")
+    print(f"Toolpaths ({len(job.operations)}):")
     for i, o in enumerate(job.operations, 1):
         t = f"T{o.tool}" if o.tool is not None else "--"
         h = o.heights
@@ -88,7 +88,7 @@ def cmd_validate(args) -> int:
                           "findings": [f.as_dict() for f in findings],
                           "schedule": describe(ws.job, plan.occurrences)}, indent=2))
     else:
-        print(f"{ws.job.name}: {len(plan.occurrences)} scheduled operations, "
+        print(f"{ws.job.name}: {len(plan.occurrences)} scheduled toolpaths, "
               f"{'complete' if plan.complete else 'incomplete'}")
         for line in describe(ws.job, plan.occurrences):
             print("  " + line)

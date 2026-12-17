@@ -558,7 +558,7 @@ def make_group(job: Job, op_ids, name: str = "", lock: bool = False):
     from convmill.core.model import Group
     ids = [o.id for o in job.operations if o.id in set(op_ids)]
     if not ids:
-        raise ValueError("no operations to group")
+        raise ValueError("no toolpaths to group")
     for g in job.groups:
         g.members = [m for m in g.members if m not in ids]
     job.groups = [g for g in job.groups if g.members]

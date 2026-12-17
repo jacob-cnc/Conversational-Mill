@@ -14,15 +14,15 @@ The status bar shows the units, the tool data source, and either **offline** or 
 
 ## 2. Screen layout
 
-- **Left:** **Program** (the operation list; drag to reorder, untick to suppress), **Geometry** and **Setup**.
+- **Left:** **Program** (the toolpath list; drag to reorder, untick to suppress), **Geometry** and **Setup**.
 - **Middle:** the viewport. **Top**, **Front**, **Iso** and **Fit** change the view; mouse wheel zooms, drag pans, right-drag orbits.
 - **Right:** the inspector, which edits whatever is selected.
-- **Bottom:** **Findings** (what blocks output or needs your approval), **Table** (all operations as a spreadsheet), **Sequence** and **Program output**.
+- **Bottom:** **Findings** (what blocks output or needs your approval), **Table** (all toolpaths as a spreadsheet), **Sequence** and **Program output**.
 
 ## 3. A part from scratch
 
 1. **+ Geometry** › choose a shape (rectangle, circle, slot, points, bolt circle, grid, text). Enter the dimensions you know. Blank fields are fine for now.
-2. **+ Operation** › choose the operation. It uses the selected geometry. A new operation copies the tool and cutting values from the last one of the same type. It never copies dimensions or depths.
+2. **+ Toolpath** › choose the type. It uses the selected geometry. A new toolpath copies the tool and cutting values from the last one of the same type. It never copies dimensions or depths.
 3. In the inspector set the **tool**, **Surface Z** and **Bottom Z**, and the feeds and spindle speed.
 4. Check **Findings**. Errors block output. Approvals (such as reordering, or corners the tool cannot reach) need **Accept**. Warnings and Info are for reading.
 5. **Generate program** (Ctrl+G), and choose inch or mm for the file. This is the only action that writes an NGC file.
@@ -38,7 +38,7 @@ The mill's LinuxCNC tool table is the only tool list. On Windows use **Load tool
 | --- | --- |
 | Import a drawing | **+ Geometry › Import DXF...**: pick units, layers, offset, rotation and mirror. Text becomes editable engraving text |
 | Draw a line or an arc | **+ Geometry › Line...** or **Arc...**. Type X and Y, choose an existing point from the list, or press **Pick** and click in the view (it snaps to the marked points; Esc cancels). Arcs: start/end/centre, start/end/radius (all possible arcs are drawn: click the one you mean), three points, centre/radius/angles, or tangent to the previous segment. **Add** keeps the dialog open and the next segment continues from the end, as one open contour; it closes itself when you get back to the start |
-| Cut along a drawn line or arc | Add a **Profile** to it and click the picture of the side: left of the line, on it, or right of it (the arrow is the drawn direction). For a closed shape the pictures are outside, on and inside. Climb or conventional picks the travel direction |
+| Cut along a drawn line or arc | Add a **Profile** to it and click the picture of the side: **Side 1** (left of the drawn direction), **Center** or **Side 2** (right). While that toolpath is selected the preview shades the chosen side and marks 1 and 2 beside the line, with an arrow for the drawn direction. For a closed shape the pictures are **Outside**, **Center** and **Inside**. Climb or conventional picks the travel direction |
 | Pocket with islands, or a boss | Add a **Pocket** with the outer shape and every shape inside it. Under **Cut**, click **Pocket** (clear inside, leave the inner shapes standing) or **Boss** (keep the shapes and clear around them, out to a shape marked Boundary or by the Boss margin). Each shape has a picture choice: **Auto** (outermost is the boundary, a shape inside it is kept), **Boundary** or **Keep** |
 | Hole positions from a list | **+ Geometry › Import CSV points...** |
 | Copies, arrays, mirror, scale, circular pattern | Select a shape, then **Duplicate...** in the inspector. A linked pattern is edited as one item |
@@ -49,30 +49,30 @@ The mill's LinuxCNC tool table is the only tool list. On Windows use **Load tool
 | Select several shapes | Ctrl+drag. Left to right takes shapes wholly inside the box; right to left takes anything it touches. Where shapes overlap, a click asks which one you mean |
 | Send geometry to CAD | **+ Geometry › Export geometry as DXF...** (the selection, or everything) |
 
-## 6. Operation tools
+## 6. Toolpath tools
 
 | Task | How |
 | --- | --- |
-| Compare and change values side by side | Bottom tab **Table**: one row per operation (tool, Surface/Bottom Z, feeds, spindle, depth per pass, stepover, wall allowance). Select cells in one column and type: a value, `120%`, `+=0.01` or `-=0.01`; empty clears. One undo step |
-| Edit many at once | Select several operations (Ctrl or Shift-click), or use **Change all with same tool / same type**. Set feeds, RPM or Z to a value, a percentage or a shift. Undo reverts it in one step |
+| Compare and change values side by side | Bottom tab **Table**: one row per toolpath (tool, Surface/Bottom Z, feeds, spindle, depth per pass, stepover, wall allowance). Select cells in one column and type: a value, `120%`, `+=0.01` or `-=0.01`; empty clears. One undo step |
+| Edit many at once | Select several toolpaths (Ctrl or Shift-click), or use **Change all with same tool / same type**. Set feeds, RPM or Z to a value, a percentage or a shift. Undo reverts it in one step |
 | Separate finish pass | Tick a wall or floor finish, then **Extract wall finish** or **Extract floor finish** |
 | Corners a larger tool left | Pocket › **Rest: previous tool diameter** |
 | Deep pocket at a light load (adaptive) | Pocket › **Clearing: adaptive**. Set **Adaptive load** (radial width, default 10% of the tool, about 37°) and, if needed, **Engagement limit** (blank = 1.5 × target). Leave **Depth per pass** blank to cut the full depth in one level. The Findings list shows the measured maximum engagement and which engine ran. With the C++ core a 3 in pocket takes about 1 s; without it (Python engine) about 9 s |
-| Keep operations together | Select them › **Group these N operations**. **Keep together (lock)** keeps them in order on each blank |
-| Reuse settings | **Save as template...**, then **+ Operation › From template**. Templates never carry dimensions |
+| Keep toolpaths together | Select them › **Group these N toolpaths**. **Keep together (lock)** keeps them in order on each blank |
+| Reuse settings | **Save as template...**, then **+ Toolpath › From template**. Templates never carry dimensions |
 | Merge another job | **Append** |
 
 ## 7. Engraving
 
-A **Text** shape takes one or more lines in a single-stroke font (sans, roman, times, script, gothic, plus bold versions). The layout can be a straight line or an arc around a centre: *outside* reads clockwise across the top of a ring, *inside* reads anticlockwise across the bottom. Tick **Serial number** to give every blank its own number. `{SN}` marks where the number goes, and Findings lists every number before you generate. Use an **Engrave** operation to cut it.
+A **Text** shape takes one or more lines in a single-stroke font (sans, roman, times, script, gothic, plus bold versions). The layout can be a straight line or an arc around a centre: *outside* reads clockwise across the top of a ring, *inside* reads anticlockwise across the bottom. Tick **Serial number** to give every blank its own number. `{SN}` marks where the number goes, and Findings lists every number before you generate. Use an **Engrave** toolpath to cut it.
 
 ## 8. Several blanks (work offsets)
 
-In **Setup**, enable the work offsets G54 to G59.3, one per blank. Choose the order: by blank, by operation, or by tool. By tool groups tool changes and asks for approval when that changes your order.
+In **Setup**, enable the work offsets G54 to G59.3, one per blank. Choose the order: by blank, by toolpath, or by tool. By tool groups tool changes and asks for approval when that changes your order.
 
 ## 9. Stock and material simulation (optional)
 
-**Setup › Simulate material** sets a block or round bar, or **Use as stock outline** on any closed shape. Then tick **Material** above the viewport and drag the slider to step through the operations.
+**Setup › Simulate material** sets a block or round bar, or **Use as stock outline** on any closed shape. Then tick **Material** above the viewport and drag the slider to step through the toolpaths.
 
 - The info line flags rapids through material and cuts into **fixtures** (clamps you add in Setup).
 - Shift+drag a box in the top view to see what is left inside it.

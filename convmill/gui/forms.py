@@ -31,7 +31,7 @@ class CommitTextEdit(QPlainTextEdit):
 
 
 PRETTY = {
-    "by_blank": "Complete blank", "by_operation": "Operation", "by_tool": "Tool",
+    "by_blank": "Complete blank", "by_operation": "Toolpath", "by_tool": "Tool",
     "surface": "Above surface", "absolute": "Absolute Z", "inherit": "Inherit",
     "percent": "Percent", "r_plane": "R plane (G99)", "initial": "Retract (G98)",
     "chip_break": "Chip break (G73)", "peck": "Peck (G83)", "standard": "Standard (G81)",

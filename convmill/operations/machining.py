@@ -97,7 +97,7 @@ class PocketParams(Record):
                                           "pocket")
     passes: str = fld("all", label="Passes", unit=CHOICE, choices=("all", "finish_only"),
                       help="finish_only: only the ticked finish passes, after a roughing "
-                           "operation on the same geometry (Extract finish makes one)")
+                           "toolpath on the same geometry (Extract finish makes one)")
     adaptive_load: float = fld(10.0, label="Adaptive load (% of tool)", unit=PERCENT, minimum=1,
                                help="Radial width of a straight cut at the target engagement. "
                                     "10% of the diameter is about 37 deg of engagement")
@@ -116,15 +116,17 @@ class PocketParams(Record):
 class ProfileParams(Record):
     side: str = fld("outside", label="Side", unit=CHOICE,
                     choices=("outside", "inside", "on", "left", "right"),
-                    help="outside/inside: closed shapes. on/left/right: open lines and "
-                         "arcs, left or right of the drawn direction")
+                    help="Closed shapes: outside, center (on) or inside. Open lines and "
+                         "arcs: side 1 (left of the drawn direction), center, side 2 "
+                         "(right). The preview marks the sides while the toolpath is "
+                         "selected")
     direction: str = fld("climb", label="Direction", unit=CHOICE, choices=DIRECTIONS)
     stepdown: Optional[float] = fld(None, label="Depth per pass", unit=LENGTH, minimum=0)
     allowance: float = fld(0.0, label="Wall allowance", unit=LENGTH, minimum=0)
     finish_pass: bool = fld(False, label="Finish pass (removes allowance)", unit=BOOL)
     passes: str = fld("all", label="Passes", unit=CHOICE, choices=("all", "finish_only"),
                       help="finish_only: only the ticked finish passes, after a roughing "
-                           "operation on the same geometry (Extract finish makes one)")
+                           "toolpath on the same geometry (Extract finish makes one)")
     lead: Optional[float] = fld(None, label="Lead length (blank = tool radius)", unit=LENGTH,
                                 minimum=0)
     wall_override: Override = _ov()
