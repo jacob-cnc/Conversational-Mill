@@ -173,6 +173,9 @@ def test_serial_numbers_differ_per_blank_and_are_listed(tmp_path):
             ws.accept(f)
     text = ws.generate(str(tmp_path / "s.ngc"), "inch").text
     assert "; Serial SN A-007" in text and f"; Serial SN A-{7 + blanks - 1:03d}" in text
+    assert edits.next_serial_start(job, t.id) == 7 + blanks
+    assert edits.continue_serials(job, t.id) == 7 + blanks
+    assert edits.next_serial_start(job, t.id) is None          # not twice for one run
 
 
 def test_irregular_wall_finish_runs_at_the_floor(tmp_path):

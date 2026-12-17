@@ -419,6 +419,19 @@ class Inspector(QScrollArea):
             t.setWordWrap(True)
             t.setObjectName("muted")
             lay.addWidget(t)
+        if f.kind == "text" and f.params.serial.enabled:
+            from convmill.app.edits import next_serial_start
+            used = (ws.job.generated or {}).get("serials", {}).get(f.id)
+            nxt = next_serial_start(ws.job, f.id)
+            if used:
+                t = QLabel(f"Last program engraved {used['first']} to {used['last']}.")
+                t.setObjectName("muted")
+                lay.addWidget(t)
+            if nxt is not None:
+                b = QPushButton(f"Continue numbering (next run starts at {nxt})")
+                b.setProperty("inspectKey", "serial_continue")
+                b.clicked.connect(lambda: self.request.emit("serial_continue", f.id))
+                lay.addWidget(b)
         users = ws.job.users_of(f.id)
         text = ("Used by: " + ", ".join(o.name for o in users)) if users else \
             "Not used by any operation yet."

@@ -659,6 +659,16 @@ class MainWindow(QMainWindow):
             self._op_action("duplicate", ident)
         elif action == "delete_op":
             self._op_action("delete", ident)
+        elif action == "serial_continue":
+            self.ws.checkpoint()
+            try:
+                n = edits.continue_serials(self.ws.job, ident)
+            except ValueError as e:
+                QMessageBox.information(self, "Serial numbers", str(e))
+                return
+            self.edited()
+            self.inspector.show_feature(self.ws, self.ws.job.feature(ident))
+            self.statusBar().showMessage(f"Next run starts at {n}. Undo reverts it.", 6000)
         elif action in ("select_same_diameter", "select_chain"):
             fn = edits.same_diameter if action == "select_same_diameter" else edits.connected_chain
             self._boxed(fn(self.ws.job, ident))

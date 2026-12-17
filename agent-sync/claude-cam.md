@@ -200,6 +200,12 @@ foundation thread once this is agreed (vendor `convmill/link/`, a
 
 ## Change log
 
+- 2026-12-17: Selection helpers (A4): "Select same diameter" (circles)
+  and "Select connected chain" (contours touching end to end). Serial
+  carry-over (A5): generation records the serials engraved per text
+  (job.generated.serials); the text's inspector shows them and offers
+  "Continue numbering (next run starts at N)", an explicit, undoable
+  step, never automatic. Operator guide added (docs/operator-guide.md).
 - 2026-12-17: Viewport selection (A4): Ctrl+drag selects features in a
   box: left to right = window (wholly inside), right to left = crossing
   (any part inside). A click on stacked geometry (several features within

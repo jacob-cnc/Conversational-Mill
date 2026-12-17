@@ -64,7 +64,8 @@ Run `convmill doctor` on any machine to check its runtime.
 | DXF export (exact outlines, round trip tested) | Offline |
 | Contour edits: join, split, close, reverse, extend or trim an end, convert shape to contour | Offline |
 | Window/crossing selection (Ctrl+drag), stacked-hit chooser | Offline |
-| Trim against another entity, tangent-chain and same-diameter selection | Deferred |
+| Same-diameter and connected-chain selection | Offline |
+| Trim against another entity, tangent-only chains | Deferred |
 
 ## A5. Machining intent
 
@@ -78,7 +79,8 @@ Run `convmill doctor` on any machine to check its runtime.
 | Operation memory, templates (never dimensions), bulk edit (set, percent, shift) with one undo | Offline |
 | Finishing extraction (wall or floor finish into its own operation, shared geometry, allowances kept) | Offline |
 | Change All by same tool or type (through the bulk panel) | Offline |
-| A spreadsheet-style shared table, carrying serials over to the next run, outline (TrueType) fonts | Deferred |
+| Serial carry-over to the next run (explicit Continue numbering) | Offline |
+| A spreadsheet-style shared table, outline (TrueType) fonts | Deferred |
 | Rest machining (pocket, previous tool diameter) | Offline ([P1d note](p1d-adaptive-rest.md): GO) |
 | Adaptive clearing | Deferred ([P1d note](p1d-adaptive-rest.md): LGPL FreeCAD Adaptive2d as a separate optional engine after commissioning) |
 

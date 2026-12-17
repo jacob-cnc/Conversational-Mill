@@ -166,6 +166,29 @@ def use_as_stock_outline(job: Job, fid: str) -> None:
         raise
 
 
+def next_serial_start(job: Job, fid: str):
+    """The First number that continues after the last generated program, or
+    None when this text's serials were not in it (or have changed since)."""
+    used = (job.generated or {}).get("serials", {}).get(fid)
+    f = job.feature(fid)
+    if not used or f is None or f.kind != "text" or not f.params.serial.enabled:
+        return None
+    s = f.params.serial
+    if used.get("start") != s.start:
+        return None                      # already moved on, or edited by hand
+    return (s.start or 0) + (s.increment or 1) * int(used["blanks"])
+
+
+def continue_serials(job: Job, fid: str) -> int:
+    """Set the text's First number so the next run carries on (explicit,
+    never automatic: the operator decides when a run is done)."""
+    nxt = next_serial_start(job, fid)
+    if nxt is None:
+        raise ValueError("No generated program used these serial numbers yet")
+    job.feature(fid).params.serial.start = nxt
+    return nxt
+
+
 def same_diameter(job: Job, fid: str, tol: float = 1e-6) -> list:
     """Circle features with this circle's diameter (A4 selection)."""
     f = job.feature(fid)

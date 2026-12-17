@@ -199,6 +199,7 @@ class Workspace:
             "app_version": __version__, "output_digest": out_digest,
             "generated_at": _dt.datetime.now().astimezone().isoformat(timespec="seconds"),
             "line_map": result.line_map, "restart_candidates": result.restart_candidates,
+            "serials": _serials_used(plan),
         }
         return GenerationResult(path, out_digest, revision, units, plan, result.text)
 
@@ -209,3 +210,23 @@ class Workspace:
         ws = Workspace(job)
         ws.report = report
         return ws
+
+
+def _serials_used(plan) -> dict:
+    """feature id -> {start, blanks, first, last}: the serial numbers this
+    program engraves, so the next run can carry on from them (A5)."""
+    from convmill.geometry.text import text_for
+    from convmill.planning.pipeline import serial_features
+    out = {}
+    for oid, ctx in plan.contexts.items():
+        blanks = sorted({oc.placement_index for oc in plan.occurrences if oc.op_id == oid})
+        if not blanks:
+            continue
+        for f in serial_features(ctx):
+            fid = f.id.split("~")[0]
+            n = max(blanks) + 1
+            if fid in out and out[fid]["blanks"] >= n:
+                continue
+            out[fid] = {"start": f.params.serial.start, "blanks": n,
+                        "first": text_for(f.params, 0), "last": text_for(f.params, n - 1)}
+    return out
