@@ -70,6 +70,15 @@ file location. Ten explicit saves are kept. OK as the default?
 **Q6 · Settled (coordinator, 2026-12-17).** Both Windows bundles use Python
 3.13 with PyQt5 5.15.11 (mill 1cd4360). 5.15.9 crashes on 3.13.
 
+## Evidence
+
+- 2026-12-17, SIM thread: `bracket.ngc` from 39c3438 ran cleanly to PROGRAM_END
+  on the real LinuxCNC 2.9.10 interpreter (cycles, single-turn helices, G55,
+  MSG + M1, G53, T M6 G43 accepted). The mill's own subset at 5a48da7 still
+  rejects helical arcs, G53, M1 and G55 (mill-side work, routed to the GUI
+  foundation thread). The mill Tools tab does not yet know THREAD or CHAMFER
+  tags (Q1). Soft-limit travel was not checked (zero offsets).
+
 ## Change log
 
 - 2026-12-17: first implementation (headless core, LinuxCNC post, CLI, GUI,
