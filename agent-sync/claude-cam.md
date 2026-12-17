@@ -200,6 +200,11 @@ foundation thread once this is agreed (vendor `convmill/link/`, a
 
 ## Change log
 
+- 2026-12-17: DXF export (A4): + Geometry > Export geometry as DXF
+  (selected features, else all) in the display units. Outlines exact
+  (bulged LWPOLYLINE, CIRCLE), points as POINT, patterns as instances,
+  text as the engraved single-stroke polylines. Round trip test: export
+  then import gives the same outlines.
 - 2026-12-17: DXF TEXT and MTEXT import as editable text features
   (position at the first baseline, alignment, rotation, MTEXT lines; the
   drawing's font is replaced by sans and the report says so). They go

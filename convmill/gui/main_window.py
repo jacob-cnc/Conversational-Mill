@@ -117,6 +117,7 @@ class MainWindow(QMainWindow):
         geo_menu.addSeparator()
         geo_menu.addAction("Import DXF...", self.import_dxf)
         geo_menu.addAction("Import CSV points...", self.import_csv)
+        geo_menu.addAction("Export geometry as DXF...", self.export_dxf)
         self._menu_button(tb, "+ Geometry", geo_menu)
         op_menu = QMenu(self)
         op_menu.aboutToShow.connect(lambda m=op_menu: self._fill_op_menu(m))
@@ -833,6 +834,35 @@ class MainWindow(QMainWindow):
         lines = [f"Imported {rep.circles} circle(s), {rep.closed_chains} closed and "
                  f"{rep.open_chains} open contour(s)."] + rep.notes
         QMessageBox.information(self, "Import DXF", "\n".join(lines))
+
+    def export_dxf(self):
+        from convmill.exchange import dxf
+        if not dxf.available():
+            QMessageBox.information(self, "Export DXF", "DXF export needs the optional ezdxf "
+                                    "package, which is not installed.")
+            return
+        job = self.ws.job
+        chosen = [job.feature(i) for i in self.sel_features if job.feature(i)]
+        feats = chosen or list(job.features)
+        if not feats:
+            QMessageBox.information(self, "Export DXF", "There is no geometry to export.")
+            return
+        what = f"{len(chosen)} selected feature(s)" if chosen else "all geometry"
+        path, _ = QFileDialog.getSaveFileName(self, f"Export {what} as DXF", self._dir(),
+                                              "DXF drawing (*.dxf)")
+        if not path:
+            return
+        if not path.lower().endswith(".dxf"):
+            path += ".dxf"
+        try:
+            rep = dxf.export(job, feats, path, units=self.ws.job.display_units)
+        except (OSError, dxf.DxfUnavailable) as e:
+            QMessageBox.warning(self, "Export DXF", f"Could not write {path}:\n{e}")
+            return
+        msg = f"Wrote {rep.entities} entit{'y' if rep.entities == 1 else 'ies'} ({self.ws.job.display_units}) to {path}."
+        if rep.skipped:
+            msg += "\n\nLeft out (incomplete): " + ", ".join(rep.skipped)
+        QMessageBox.information(self, "Export DXF", msg)
 
     def import_csv(self):
         from convmill.exchange import csv_points

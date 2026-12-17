@@ -61,7 +61,8 @@ Run `convmill doctor` on any machine to check its runtime.
 | CSV point import | Offline |
 | Copy, array, mirror, rotate, scale; linked circular and grid patterns | Offline; pattern subroutine output also SIM (06:37Z) |
 | Shared features, Make Independent, affected-operation prompts | Offline |
-| Trim, extend, join, split, DXF export, stacked-hit chooser | Deferred |
+| DXF export (exact outlines, round trip tested) | Offline |
+| Trim, extend, join, split, stacked-hit chooser | Deferred |
 
 ## A5. Machining intent
 

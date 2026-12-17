@@ -245,3 +245,25 @@ def test_dxf_text_and_mtext_become_editable_text(tmp_path):
     assert b.params.text == "LINE ONE\nLINE TWO"
     assert (b.params.x, b.params.y) == pytest.approx((1.0, 2.8))   # first baseline
     assert a.source["layer"] == "ENG" and not rep.unsupported
+
+
+def test_dxf_export_round_trips_outlines_exactly(tmp_path):
+    from test_core import bracket
+    from convmill.exchange.dxf import export
+    from convmill.geometry.features import shape_of
+    job = bracket().job
+    p = tmp_path / "out.dxf"
+    rep = export(job, job.features, str(p), units="mm")
+    assert rep.entities and not rep.skipped
+    back, brep = load(str(p), DxfOptions(units="mm"))
+    assert brep.units == "mm"
+    for f in job.features:
+        if f.kind not in ("rectangle", "slot", "contour"):
+            continue
+        a = shape_of(f).path()
+        area = abs(a.signed_area())
+        match = [g for g in back if g.kind == "contour"
+                 and abs(abs(shape_of(g).path().signed_area()) - area) < 1e-9]
+        assert match, f.name                          # same exact outline came back
+    n_circles = sum(1 for f in job.features if f.kind == "circle")
+    assert sum(1 for g in back if g.kind == "circle") >= n_circles

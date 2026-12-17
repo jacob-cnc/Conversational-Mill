@@ -427,3 +427,70 @@ def _key(p):
 
 def _near(a, b) -> bool:
     return math.dist(a, b) <= JOIN_TOL
+
+
+# -- export (A4: "Export selected or complete geometry as DXF") ------------------
+@dataclass
+class DxfExportReport:
+    path: str = ""
+    entities: int = 0
+    skipped: list = field(default_factory=list)       # feature names left out (incomplete)
+
+
+def export(job, features, path: str, units: str = "inch") -> DxfExportReport:
+    """Write features as a DXF in ``units`` ("inch" or "mm"). Outlines are
+    exact (lines and arcs as bulged polylines, circles as circles); point
+    features become POINTs; text is written as the single-stroke polylines
+    that would be engraved, so the drawing matches the cut, not a font.
+    Patterns are written as their instances. Layers keep a DXF source
+    layer, else name the feature kind."""
+    from convmill.geometry import pattern
+    from convmill.geometry.features import GeometryIncomplete, points_of, shape_of
+    if ezdxf is None:
+        raise DxfUnavailable("DXF export needs the optional ezdxf package")
+    k = MM_PER_IN if units == "mm" else 1.0
+    doc = ezdxf.new(units=4 if units == "mm" else 1)
+    msp = doc.modelspace()
+    rep = DxfExportReport(path=path)
+
+    def layer_of(f):
+        src = f.source if isinstance(f.source, dict) else {}
+        name = src.get("layer") or f"CM_{f.kind.upper()}"
+        if name not in doc.layers:
+            doc.layers.add(name)
+        return {"layer": name}
+
+    for f in pattern.expand(job, features):
+        try:
+            if f.kind == "circle":
+                s = shape_of(f)
+                msp.add_circle((s.cx * k, s.cy * k), s.r * k, dxfattribs=layer_of(f))
+                rep.entities += 1
+            elif f.kind in ("rectangle", "slot", "contour"):
+                _bulged(msp, shape_of(f).path(), k, layer_of(f))
+                rep.entities += 1
+            elif f.kind == "text":
+                from convmill.geometry.text import strokes_of
+                for st in strokes_of(f.params):
+                    msp.add_lwpolyline([(x * k, y * k) for x, y in st], dxfattribs=layer_of(f))
+                    rep.entities += 1
+            elif f.kind in ("points", "bolt_circle", "grid"):
+                for x, y in points_of(f):
+                    msp.add_point((x * k, y * k), dxfattribs=layer_of(f))
+                    rep.entities += 1
+            else:
+                rep.skipped.append(f.name)
+        except GeometryIncomplete:
+            rep.skipped.append(f.name)
+    doc.saveas(path)
+    return rep
+
+
+def _bulged(msp, path, k, attribs) -> None:
+    pts = []
+    for seg in path.segments:
+        bulge = math.tan(seg.sweep / 4.0) if isinstance(seg, Arc) else 0.0
+        pts.append((seg.start[0] * k, seg.start[1] * k, bulge))
+    if not path.closed:
+        pts.append((path.end[0] * k, path.end[1] * k, 0.0))
+    msp.add_lwpolyline(pts, format="xyb", close=path.closed, dxfattribs=attribs)
