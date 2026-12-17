@@ -74,14 +74,14 @@ Run `convmill doctor` on any machine to check its runtime.
 | Facing, pockets (incl. irregular with islands), profiles and slots | Offline; bracket also SIM |
 | Drilling G81/G82/G83/G73 native and expanded | Offline; native cycles SIM in inch and mm |
 | Thread milling (required for first release), chamfer | Offline; bracket thread case SIM |
-| Engraving: 8 Hershey single-stroke fonts, multi-line, straight or arc text, mirror, serial numbers per blank listed before output | Offline; SIM pending |
+| Engraving: 8 Hershey single-stroke fonts, multi-line, straight or arc text, mirror, serial numbers per blank listed before output | Offline; SIM (inch and mm, 09:09Z) |
 | Comments, pauses, optional stops, custom blocks | Offline; M1 + MSG SIM |
 | Operation memory, templates (never dimensions), bulk edit (set, percent, shift) with one undo | Offline |
 | Finishing extraction (wall or floor finish into its own operation, shared geometry, allowances kept) | Offline |
 | Change All by same tool or type (through the bulk panel) | Offline |
 | Serial carry-over to the next run (explicit Continue numbering) | Offline |
 | A spreadsheet-style shared table, outline (TrueType) fonts | Deferred |
-| Rest machining (pocket, previous tool diameter) | Offline ([P1d note](p1d-adaptive-rest.md): GO) |
+| Rest machining (pocket, previous tool diameter) | Offline; SIM 09:09Z ([P1d note](p1d-adaptive-rest.md): GO) |
 | Adaptive clearing | Deferred ([P1d note](p1d-adaptive-rest.md): LGPL FreeCAD Adaptive2d as a separate optional engine after commissioning) |
 
 ## A6. Scheduling, output and review

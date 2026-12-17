@@ -181,6 +181,15 @@ foundation thread once this is agreed (vendor `convmill/link/`, a
 
 ## Evidence
 
+- 2026-12-17 09:09Z, SIM thread: engrave-rest-{inch,mm}.ngc (CAM c7eb97e:
+  bracket + multi-line serial text, arc text, T3 rest pocket) inside the
+  mill subset with 0 problems at mill c3615e1. Inch ran to PROGRAM_END on
+  LinuxCNC 2.9.10 (18 tool changes, 2 M1, serial comments per blank).
+  Mm stopped at `G53 G0 Z0` after T3: mill Z MAX_LIMIT is exactly 0.0
+  and G21 rounding with the T3 offset lands a hair above it (15-line
+  repro without CAM); with a 0.0001 in margin it runs to PROGRAM_END.
+  Mill config fix routed to the foundation thread; nothing for CAM.
+
 - 2026-12-17: bracket.ngc from ef66119 passes full LinuxCNC 2.9.10 SIM runs in inch and mm inside the widened mill subset (foundation 0e7bfe2): 12 tool changes, both M1 stops paused and resumed, no errors, same end position. Pattern subroutine SIM pending.
 
 - 2026-12-17 06:37Z, SIM thread: pattern subroutine sample passes LinuxCNC 2.9.10 SIM against mill 0d622b3. Full run ends where expected; Run from line at calls 299 and 720 ends at the same position as the full run; lines inside the sub are refused for restart; a one-argument call is refused by the gate. Subroutine output was switched on by default (46ea391), then back to opt-in (Codex Q8 note 001451c); Jacob confirmed opt-in, inline by default (07:15Z).
