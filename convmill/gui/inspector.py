@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 from PyQt5.QtCore import Qt, pyqtSignal
-from PyQt5.QtWidgets import (QComboBox, QFormLayout, QGroupBox, QHBoxLayout, QLabel,
-                             QListWidget, QListWidgetItem, QPushButton, QScrollArea,
+from PyQt5.QtWidgets import (QComboBox, QFormLayout, QGridLayout, QGroupBox, QHBoxLayout,
+                             QLabel, QListWidget, QListWidgetItem, QPushButton, QScrollArea,
                              QVBoxLayout, QWidget)
 
 from convmill.core import registry
@@ -401,12 +401,42 @@ class Inspector(QScrollArea):
             b.clicked.connect(lambda: self.request.emit(f"cedit:{action}:{value()}", f.id))
             return b
         row = QHBoxLayout()
-        row.addWidget(button("Reverse", "cedit_reverse", "reverse"))
+        rev = button("Reverse direction", "cedit_reverse", "reverse")
+        rev.setToolTip("Run the contour the other way: the green start and red end swap "
+                       "and the arrow turns round. The shape stays the same; use Flip arc "
+                       "or Edit segment to change an arc")
+        row.addWidget(rev)
         if not f.params.closed:
             row.addWidget(button("Close with a line", "cedit_close", "close"))
         row.addStretch(1)
         v.addLayout(row)
         n = len(f.params.segments or [])
+        if n:
+            row = QHBoxLayout()
+            seg = QSpinBox()
+            seg.setProperty("inspectKey", "cedit_segment")
+            seg.setRange(1, n)
+            seg.setToolTip("Segments count from the green start")
+            row.addWidget(QLabel("Segment"))
+            row.addWidget(seg)
+            row.addWidget(QLabel(f"of {n}"))
+            ed = QPushButton("Edit…")
+            ed.setProperty("inspectKey", "cedit_edit_segment")
+            ed.setToolTip("Redraw this line or arc by its numbers (arcs by centre or radius)")
+            ed.clicked.connect(lambda: self.request.emit(f"edit_segment:{seg.value() - 1}", f.id))
+            row.addWidget(ed)
+            flip = button("Flip arc", "cedit_flip", "flip", lambda: seg.value())
+            flip.setToolTip("Mirror this arc across the line between its ends: same ends and "
+                            "radius, bulging the other way")
+            row.addWidget(flip)
+
+            def arc_here(_v=None):
+                d = (f.params.segments or [{}])[seg.value() - 1]
+                flip.setEnabled(d.get("t") == "A")
+            seg.valueChanged.connect(arc_here)
+            arc_here()
+            row.addStretch(1)
+            v.addLayout(row)
         if n:
             row = QHBoxLayout()
             spin = QSpinBox()
@@ -514,7 +544,6 @@ class Inspector(QScrollArea):
         t.setWordWrap(True)
         t.setObjectName("muted")
         lay.addWidget(t)
-        row = QHBoxLayout()
         acts = (("Duplicate…", "duplicate_feature"), ("Delete", "delete_feature"))
         if f.kind in ("rectangle", "circle", "slot", "contour"):
             acts += (("Use as stock outline", "stock_outline"),)
@@ -529,11 +558,12 @@ class Inspector(QScrollArea):
         if f.kind == "contour":
             acts += (("Select connected chain", "select_chain"),
                      ("Select tangent chain", "select_tangent_chain"))
-        for label, act in acts:
+        grid = QGridLayout()                      # two a row: never wider than the panel
+        for i, (label, act) in enumerate(acts):
             b = QPushButton(label)
             b.setProperty("inspectKey", act)
             b.clicked.connect(lambda _=False, a=act: self.request.emit(a, f.id))
-            row.addWidget(b)
-        row.addStretch(1)
-        lay.addLayout(row)
+            grid.addWidget(b, i // 2, i % 2)
+        grid.setColumnStretch(2, 1)
+        lay.addLayout(grid)
         lay.addStretch(1)

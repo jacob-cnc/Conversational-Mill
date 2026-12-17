@@ -65,9 +65,6 @@ def line_side(side):
         p.drawLine(QPointF(10, y + off), QPointF(W - 10, y + off))
         _arrow(p, 10, y, W - 10)
         _tool(p, W / 2, y + off)
-        p.setPen(QColor(style.MUTED))
-        p.drawText(QRectF(0, y - 26, 12, 14), Qt.AlignCenter, "1")
-        p.drawText(QRectF(0, y + 10, 12, 14), Qt.AlignCenter, "2")
     return draw
 
 

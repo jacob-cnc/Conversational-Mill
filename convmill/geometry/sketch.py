@@ -242,3 +242,17 @@ def nearest(points, x: float, y: float, within: float) -> Optional[tuple]:
         if d <= bd:
             best, bd = (label, px, py), d
     return best
+
+
+def flip_arc(arc: Arc) -> Arc:
+    """The same arc mirrored across its chord: same ends, same radius and
+    size, bulging the other way. A full circle has no chord to flip over."""
+    s, e = arc.start, arc.end
+    dx, dy = e[0] - s[0], e[1] - s[1]
+    L2 = dx * dx + dy * dy
+    if L2 < MIN_LEN ** 2:
+        raise SketchError("A full circle can't be flipped")
+    t = ((arc.cx - s[0]) * dx + (arc.cy - s[1]) * dy) / L2
+    fx, fy = s[0] + t * dx, s[1] + t * dy            # foot of the centre on the chord
+    a0 = math.atan2(s[1] - (2 * fy - arc.cy), s[0] - (2 * fx - arc.cx))
+    return Arc(2 * fx - arc.cx, 2 * fy - arc.cy, arc.r, a0, -arc.sweep)

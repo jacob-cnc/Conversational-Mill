@@ -172,10 +172,13 @@ class ArcChooser(QWidget):
 
 
 class SketchDialog(QDialog):
-    """``host`` supplies: job, viewport, snap_points(), add_segment(seg, chain_to)."""
+    """``host`` supplies: job, viewport, snap_points(), add_segment(seg, chain_to)
+    and, for ``edit=(contour id, segment index)``, replace_segment(fid, i, seg):
+    the same entry then redraws one existing line or arc (Apply)."""
 
-    def __init__(self, host, kind: str = "line", parent=None):
+    def __init__(self, host, kind: str = "line", parent=None, edit=None):
         super().__init__(parent)
+        self.edit = edit
         self.setWindowTitle("Draw line or arc")
         self.setProperty("inspectKey", "sketch_dialog")
         self.setWindowFlags(self.windowFlags() | Qt.Tool)
@@ -244,7 +247,7 @@ class SketchDialog(QDialog):
         lay.addWidget(self.error)
         buttons = QHBoxLayout()
         buttons.addStretch(1)
-        self.add_btn = QPushButton("Add")
+        self.add_btn = QPushButton("Apply" if self.edit else "Add")
         self.add_btn.setObjectName("primary")
         self.add_btn.setDefault(True)
         self.add_btn.clicked.connect(self._add)
@@ -262,6 +265,34 @@ class SketchDialog(QDialog):
         self.refresh_job()
         self.kind.setCurrentIndex(1 if kind == "arc" else 0)
         self._kind_changed()
+        if self.edit:
+            self._load(*self.edit)
+
+    def _load(self, fid, index):
+        """Fill the boxes from an existing segment: arcs open by centre, with
+        the radius, way round and angles filled too, so switching
+        "Defined by" to radius or angles keeps the same arc."""
+        from convmill.geometry.contour import segment_from_dict
+        f = self.host.job.feature(fid)
+        seg = segment_from_dict(f.params.segments[index])
+        arc = isinstance(seg, Arc)
+        self.kind.setCurrentIndex(1 if arc else 0)
+        self.mode.setCurrentIndex(self.mode.findData("center" if arc else "ends"))
+        self.points["start"].set_point(*seg.start)
+        self.points["end"].set_point(*seg.end)
+        if arc:
+            self.points["centre"].set_point(seg.cx, seg.cy)
+            fmt = self.points["start"]._fmt
+            self.radius.setText(fmt(seg.r))
+            self.direction.setCurrentIndex(self.direction.findData("ccw" if seg.sweep > 0
+                                                                   else "cw"))
+            self.size.setCurrentIndex(self.size.findData(
+                "long" if abs(seg.sweep) > math.pi + 1e-9 else "short"))
+            a0 = math.degrees(seg.a0)
+            self.a_start.setText(f"{a0:.4f}")
+            self.a_end.setText(f"{a0 + math.degrees(seg.sweep):.4f}")
+        self.setWindowTitle(f"Edit segment {index + 1} of {f.name}")
+        self._update()
 
     # -- job and chain -------------------------------------------------------
     def refresh_job(self, keep_chain=None):
@@ -293,7 +324,7 @@ class SketchDialog(QDialog):
         last = self._last_segment()
         if last is not None:
             self.points["start"].set_point(*last.end)
-        self.points["start"].set_locked(last is not None)
+        self.points["start"].set_locked(last is not None and not self.edit)
         self._fill_modes()
 
     # -- modes and layout ----------------------------------------------------
@@ -315,7 +346,7 @@ class SketchDialog(QDialog):
 
     def _visible(self):
         kind, mode = self.kind.currentData(), self.mode.currentData()
-        base = {"kind", "chain", "mode"}
+        base = {"kind", "mode"} if self.edit else {"kind", "chain", "mode"}
         if kind == "line":
             return base | ({"start", "end"} if mode == "ends" else {"start", "length", "angle"})
         return base | {
@@ -331,7 +362,9 @@ class SketchDialog(QDialog):
         for key, (lab, w) in self.rows.items():
             lab.setVisible(key in show)
             w.setVisible(key in show)
-        self.setWindowTitle("Draw line" if self.kind.currentData() == "line" else "Draw arc")
+        if not self.edit:
+            self.setWindowTitle("Draw line" if self.kind.currentData() == "line"
+                                else "Draw arc")
         self.adjustSize()
         self._update()
 
@@ -440,6 +473,14 @@ class SketchDialog(QDialog):
 
     def _add(self):
         if self.seg is None:
+            return
+        if self.edit:
+            try:
+                self.host.replace_segment(*self.edit, self.seg)
+            except ValueError as e:
+                self.error.setText(str(e))
+                return
+            self.close()
             return
         chain = self._chain_feature()
         end = self.seg.end

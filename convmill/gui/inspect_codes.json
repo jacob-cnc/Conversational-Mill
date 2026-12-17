@@ -207,7 +207,10 @@
   "inspector.box_settings.b_pick_pocket": 191,
   "inspector.box_settings.field_boss_margin": 192,
   "inspector.box_settings.b_pick_left": 193,
-  "inspector.box_settings.b_pick_right": 194
+  "inspector.box_settings.b_pick_right": 194,
+  "inspector.box_contour.b_cedit_edit_segment": 195,
+  "inspector.box_contour.b_cedit_flip": 196,
+  "inspector.box_contour.spin_cedit_segment": 197
  },
  "P": {
   "program": 1,

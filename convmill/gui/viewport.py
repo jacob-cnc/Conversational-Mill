@@ -203,18 +203,24 @@ class Viewport(QWidget):
                 k = {"outside": 1, "inside": -1}.get(side, 0)
             else:
                 k = {"left": -1, "right": 1}.get(side, 0)   # screen normal points right
-            off = _offset_screen(q, k * band / 2 if k else 0.0, closed)
-            col = QColor(style.ACCENT)
-            col.setAlpha(90)
-            pen = QPen(col, band if k else band * 1.2, Qt.SolidLine, Qt.FlatCap, Qt.RoundJoin)
-            p.setPen(pen)
-            p.setBrush(Qt.NoBrush)
-            p.drawPolyline(QPolygonF(off + (off[:1] if closed else [])))
-            # drawn direction: an arrow at the middle of the first long stretch
-            i = max(range(len(q) - 1), key=lambda j: (q[j + 1] - q[j]).manhattanLength())
-            a, b = q[i], q[i + 1]
-            m = (a + b) / 2
-            d = b - a
+            if side is not None:                     # a toolpath's side: shaded band
+                off = _offset_screen(q, k * band / 2 if k else 0.0, closed)
+                col = QColor(style.ACCENT)
+                col.setAlpha(90)
+                pen = QPen(col, band if k else band * 1.2, Qt.SolidLine, Qt.FlatCap,
+                           Qt.RoundJoin)
+                p.setPen(pen)
+                p.setBrush(Qt.NoBrush)
+                p.drawPolyline(QPolygonF(off + (off[:1] if closed else [])))
+            else:                                    # a contour alone: start and end
+                p.setPen(Qt.NoPen)
+                for pt, colr in ((q[0], "#4caf50"), (q[-1], "#e05555")):
+                    if closed and colr == "#e05555":
+                        continue
+                    p.setBrush(QColor(colr))
+                    p.drawEllipse(pt, 5, 5)
+            # drawn direction: an arrow halfway along the path
+            m, d = _halfway(q)
             L = math.hypot(d.x(), d.y()) or 1.0
             ux, uy = d.x() / L, d.y() / L
             nx, ny = -uy, ux                         # screen right of travel (y down)
@@ -222,7 +228,7 @@ class Viewport(QWidget):
             tip = m + QPointF(ux * 8, uy * 8)
             for s_ in (1, -1):
                 p.drawLine(tip, tip + QPointF(-ux * 8 + s_ * nx * 5, -uy * 8 + s_ * ny * 5))
-            if not closed:
+            if not closed and side is not None:
                 f = QFont(self.font())
                 f.setBold(True)
                 p.setFont(f)
@@ -532,6 +538,18 @@ class Viewport(QWidget):
                 if fid not in out:
                     out.append(fid)
         return out
+
+
+def _halfway(q):
+    """The point halfway along a screen polyline and the travel there."""
+    lens = [math.hypot((b - a).x(), (b - a).y()) for a, b in zip(q, q[1:])]
+    goal, run = sum(lens) / 2, 0.0
+    for (a, b), L in zip(zip(q, q[1:]), lens):
+        if run + L >= goal and L > 0:
+            t = (goal - run) / L
+            return a + (b - a) * t, b - a
+        run += L
+    return q[-1], q[-1] - q[-2]
 
 
 def _offset_screen(q, d, closed):

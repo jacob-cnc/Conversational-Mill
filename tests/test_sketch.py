@@ -235,3 +235,26 @@ def test_boss_keeps_the_shape_and_clears_around_it():
     pts = _cuts(ws, op)
     assert min(math.hypot(x, y) for x, y in pts) >= 0.5 + rt - 1e-3
     assert max(max(abs(x), abs(y)) for x, y in pts) <= 1.5 - rt + 1e-3
+
+
+def test_flip_and_replace_segment():
+    """Jacob 21:16Z: an arc must be changeable after it is drawn (flip,
+    redraw by centre or radius); neighbouring lines follow a moved end."""
+    import math
+    from convmill.app import edits as E
+    from convmill.core.model import Job
+    from convmill.geometry.contour import segment_from_dict
+    job = Job.new("t")
+    f = E.add_segment(job, K.line((-1, 0), (1, 0)))
+    E.add_segment(job, K.arc_center((1, 0), (0, 1), (0, 0), True), f.id)
+    E.add_segment(job, K.line((0, 1), (-1, 1)), f.id)
+    E.contour_edit(job, f.id, "flip", 2)
+    a = segment_from_dict(f.params.segments[1])
+    assert (round(a.cx, 9), round(a.cy, 9), a.r) == (1.0, 1.0, 1.0)
+    assert math.dist(a.start, (1, 0)) < 1e-9 and math.dist(a.end, (0, 1)) < 1e-9
+    # the arc is redrawn ending higher up: the following line follows it
+    E.replace_segment(job, f.id, 1, K.arc_center((1, 0), (-1, 0 + 0.0), (0, 0), True))
+    nxt = segment_from_dict(f.params.segments[2])
+    assert math.dist(nxt.start, (-1, 0)) < 1e-9
+    with pytest.raises(ValueError):                 # can't move an end shared with an arc
+        E.replace_segment(job, f.id, 2, K.line((0, 5), (-1, 1)))

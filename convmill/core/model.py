@@ -65,7 +65,7 @@ def _feature_params(feature: "Feature"):
     return k.params if k else None
 
 
-def _op_params(op: "Toolpath"):
+def _op_params(op: "Operation"):
     k = registry.operation_kind(op.kind)
     return k.params if k else None
 
@@ -114,7 +114,7 @@ class Operation(Record):
         return bool(s and s.category == "event")
 
     @classmethod
-    def new(cls, kind: str, name: str = "", feature_ids=(), **values) -> "Toolpath":
+    def new(cls, kind: str, name: str = "", feature_ids=(), **values) -> "Operation":
         k = registry.operation_kind(kind)
         if k is None:
             raise KeyError(f"unknown toolpath kind {kind!r}")

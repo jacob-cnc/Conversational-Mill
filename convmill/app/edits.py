@@ -136,6 +136,43 @@ def _set_segments(f, segs, closed: bool) -> None:
     f.params.closed = closed
 
 
+def replace_segment(job: Job, fid: str, index: int, seg, tol: float = 0.0005) -> Feature:
+    """Swap one line or arc of a contour for a redrawn one (Edit segment).
+    Where an end moved, a neighbouring line follows it; a neighbouring arc
+    can't stretch, so that end must stay put. A one-segment contour whose
+    ends meet becomes closed, as when it was drawn."""
+    import math
+    from convmill.geometry.path import Line
+    f = job.feature(fid)
+    if f is None or f.kind != "contour":
+        raise ValueError("pick a contour")
+    segs, closed = list(_segments(f)), bool(f.params.closed)
+    n = len(segs)
+    if not 0 <= index < n:
+        raise ValueError(f"{f.name} has no segment {index + 1}")
+    old = segs[index]
+    segs[index] = seg
+    for at, nb in (("start", index - 1), ("end", index + 1)):
+        if n == 1 or (not closed and not 0 <= nb < n):
+            continue                               # a free end
+        nb %= n
+        was, now = (old.start, seg.start) if at == "start" else (old.end, seg.end)
+        if math.dist(was, now) <= tol:
+            continue
+        other = segs[nb]
+        if not isinstance(other, Line):
+            raise ValueError(f"segment {nb + 1} is an arc, so the {at} of segment "
+                             f"{index + 1} has to stay where it was")
+        segs[nb] = (Line(other.x0, other.y0, *now) if at == "start"
+                    else Line(*now, other.x1, other.y1))
+        if segs[nb].length <= tol:
+            raise ValueError(f"segment {nb + 1} would shrink to nothing")
+    if n == 1 and not closed and math.dist(seg.start, seg.end) <= tol:
+        closed = True
+    _set_segments(f, segs, closed)
+    return f
+
+
 def to_contour(job: Job, fid: str) -> Feature:
     """Turn a rectangle, circle or slot into an editable contour in place
     (same id, so operations keep it); the shape is unchanged."""
@@ -152,7 +189,8 @@ def to_contour(job: Job, fid: str) -> Feature:
 
 def contour_edit(job: Job, fid: str, action: str, value=None) -> list:
     """Apply a drawing edit to a contour feature (A4). Returns the features
-    created or changed. ``action``: reverse, close, split (value = vertex),
+    created or changed. ``action``: reverse, flip (value = arc number from
+    1: mirror it across its chord), close, split (value = vertex),
     extend_start / extend_end (value = inch, negative trims), join (value =
     the other contour's id; it is merged in and removed, its operations
     moved to the result)."""
@@ -165,6 +203,19 @@ def contour_edit(job: Job, fid: str, action: str, value=None) -> list:
         raise ValueError(f"{f.name} has no segments")
     if action == "reverse":
         _set_segments(f, E.reverse(segs), closed)
+        return [f]
+    if action == "flip":
+        from convmill.geometry.path import Arc
+        from convmill.geometry.sketch import SketchError, flip_arc
+        i = int(value) - 1
+        if not 0 <= i < len(segs) or not isinstance(segs[i], Arc):
+            raise ValueError(f"segment {int(value)} is not an arc")
+        try:
+            new = list(segs)
+            new[i] = flip_arc(segs[i])
+        except SketchError as e:
+            raise ValueError(str(e)) from None
+        _set_segments(f, new, closed)
         return [f]
     if action == "close":
         _set_segments(f, E.close(segs), True)

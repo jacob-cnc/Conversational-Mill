@@ -354,10 +354,22 @@ class MainWindow(QMainWindow):
         self._title()
 
     def _side_hint(self):
-        """The selected operation's cutting side, for the preview (only
-        while one profile or chamfer operation is selected)."""
+        """What the inspector is editing, drawn on the preview: the cutting
+        side of one profile or chamfer toolpath, or the drawn direction of
+        one contour (so Reverse shows). Nothing otherwise."""
         from convmill.geometry.features import GeometryIncomplete, outline_of, shape_of
-        op = self.ws.job.operation(self.sel_ops[0]) if len(self.sel_ops) == 1 else None
+        subject = self.inspector.subject or ("", "")
+        if subject[0] == "feature":
+            f = self.ws.job.feature(subject[1])
+            if f is None or f.kind != "contour":
+                return []
+            try:
+                from convmill.geometry.path import Path
+                shp = shape_of(f)
+                return [(Path(shp.segments, shp.closed).sample(0.002), bool(shp.closed), None)]
+            except (GeometryIncomplete, ArithmeticError, TypeError, ValueError):
+                return []
+        op = self.ws.job.operation(subject[1]) if subject[0] == "op" else None
         if op is None or op.is_event or not hasattr(op.params, "side"):
             return []
         out = []
@@ -424,6 +436,30 @@ class MainWindow(QMainWindow):
         self.edited()
         self._picked(f.id)
         return f
+
+    def replace_segment(self, fid, index, seg):
+        self.ws.checkpoint()
+        try:
+            edits.replace_segment(self.ws.job, fid, index, seg)
+        except ValueError:
+            self.ws.discard_checkpoint()
+            raise
+        self.edited()
+        self._fill_lists()
+        self.inspector.show_feature(self.ws, self.ws.job.feature(fid))
+        self._show_paths()
+
+    def edit_segment(self, fid, index):
+        """Redraw one line or arc of a contour in the Line / Arc entry."""
+        from convmill.gui.sketch_dialog import SketchDialog
+        if self._sketch is not None:
+            old, self._sketch = self._sketch, None
+            old.destroyed.disconnect()
+            old.close()
+        self._sketch = SketchDialog(self, "line", self, edit=(fid, index))
+        self._sketch.setAttribute(Qt.WA_DeleteOnClose)
+        self._sketch.destroyed.connect(lambda *_: setattr(self, "_sketch", None))
+        self._sketch.show()
 
     def draw(self, kind: str):
         from convmill.gui.sketch_dialog import SketchDialog
@@ -748,6 +784,8 @@ class MainWindow(QMainWindow):
                 ids = edits.connected_chain(self.ws.job, ident,
                                             tangent=action == "select_tangent_chain")
             self._boxed(ids)
+        elif action.startswith("edit_segment:"):
+            self.edit_segment(ident, int(action.split(":", 1)[1]))
         elif action == "to_contour" or action.startswith("cedit:"):
             self.ws.checkpoint()
             try:
@@ -766,6 +804,7 @@ class MainWindow(QMainWindow):
             self._fill_lists()
             if self.ws.job.feature(ident):
                 self.inspector.show_feature(self.ws, self.ws.job.feature(ident))
+            self._show_paths()                     # direction arrow follows at once
         elif action == "text_to_contours":
             self.ws.checkpoint()
             try:

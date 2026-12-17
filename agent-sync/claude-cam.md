@@ -448,3 +448,9 @@ No implementation until Jacob approves.
 - Profile/chamfer side pictures: lines read **Side 1 / Center / Side 2** (side 1 = left of the drawn direction); closed shapes **Outside / Center / Inside**. Stored values unchanged (left/on/right, outside/on/inside), so jobs load as before.
 - While exactly one profile/chamfer toolpath is selected, the viewport shades the chosen side, draws the travel direction and circled 1/2 markers (chosen one highlighted). Hidden otherwise.
 - User-facing "Operation" is now "Toolpath" everywhere (menus, table, findings, CLI text, guide). G-code section comments read `=== TOOLPATH 01 | ...` instead of `=== OP 01`. Internal names (Job.operations, JSON "operations" key, `convmill.operations`) are unchanged: no file format change.
+
+### 2026-12-17 21:35Z: arc edits after drawing, picker numerals removed (Jacob 21:16Z, 21:19Z)
+- Contour inspector: Segment n of N + **Edit…** (reopens the Line/Arc entry prefilled, Apply replaces that segment; `edits.replace_segment`, a neighbouring Line follows a moved end, a neighbouring Arc refuses) and **Flip arc** (`sketch.flip_arc`, contour_edit action "flip": mirror across the chord).
+- "Reverse" renamed "Reverse direction"; a selected contour now shows green start, red end and a direction arrow in the view, so the reversal is visible.
+- Feature action buttons laid out two per row (Select connected chain no longer runs off the panel).
+- Side pictures: the small 1/2 numerals inside the pictures are gone; captions only. The preview keeps its circled 1/2 markers beside the line.
