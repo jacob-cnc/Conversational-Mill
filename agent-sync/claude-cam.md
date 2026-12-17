@@ -43,8 +43,16 @@ A form angle, ROWS tooth rows, P pitch (multi form), PMIN/PMAX optional
 pitch range (single form), TL tooth length, OFS tip to lowest tooth, RCH
 usable reach, TD tip diameter. Inches and degrees, like the existing tags.
 Proposal: unknown keys or kinds make the whole tag invalid (not ignored).
-Is a version key (for example `V=1`) wanted for B1's "versioned fields", or
-is the fixed kind/key set the version?
+Version key (Codex, mill HANDOFF 0d559ae, recommends V=1). Adopted in the
+CAM contract as follows; the mill mirrors it in `machine/tool_shape.py`:
+
+- `V` is a common key on every kind, optional, and not a tool field.
+- If present it must be exactly `V=1`; any other value makes the whole tag
+  INVALID ("unsupported tag version").
+- A tag without `V` is read as version 1, so existing tags stay readable.
+- The mill tool editor writes `V=1` on new THREAD and CHAMFER tags (other
+  kinds may carry it too). Untagged comments stay UNTAGGED and are never
+  promoted: guessed values never drive motion.
 
 **Q2 · Tool change sequence.** The post writes `G53 G0 Z0`, `T<n> M6`,
 `G43 H<n>` (profile field `tool_change_z`). Does that match the mill's
@@ -106,6 +114,7 @@ finish ring for single-boundary pockets is next.
 
 ## Change log
 
+- 2026-12-17: Q1 tag version key V (optional, must be 1, absent = 1).
 - 2026-12-17: Q7 conditions check: analytic contour offsets (G2/G3), DXF
   handles in feature source, ezdxf/pyclipper default dependencies.
 - 2026-12-17: first implementation (headless core, LinuxCNC post, CLI, GUI,

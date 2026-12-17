@@ -36,8 +36,12 @@ LABELS = {FLAT: "Flat end mill", BALL: "Ball end mill", BULL: "Bull nose end mil
           TAP: "Tap", THREAD: "Thread mill", CHAMFER: "Chamfer mill"}
 KINDS = tuple(LABELS)
 
-# Allowed keys per kind; FL and N are common to all.
-_COMMON = {"FL", "N"}
+# Allowed keys per kind; FL, N and V are common to all.
+# V is the tag format version: optional, and when present it must be exactly 1.
+# A tag without V is read as version 1, so older tags stay readable. The mill's
+# tool editor writes V=1 on new THREAD and CHAMFER tags. V is not a tool field.
+TAG_VERSION = 1
+_COMMON = {"FL", "N", "V"}
 KEYS = {FLAT: set(), BALL: set(), BULL: {"CR"}, VBIT: {"A"}, SPOT: {"A"},
         DRILL: {"A"}, FACE: set(), TAP: set(),
         THREAD: {"A", "ROWS", "P", "PMIN", "PMAX", "TL", "OFS", "RCH"},
@@ -111,10 +115,17 @@ def parse_tag(comment: str) -> tuple:
         if key in values:
             return INVALID, None, note, f"{key} given twice"
         values[key] = float(raw)
+    version = values.pop("V", TAG_VERSION)
+    if version != TAG_VERSION:
+        return INVALID, None, note, f"unsupported tag version V={raw_version(version)}"
     problem = check_fields(kind, values)
     if problem:
         return INVALID, None, note, problem
     return EXPLICIT, ToolFields(kind, values), note, ""
+
+
+def raw_version(v: float) -> str:
+    return str(int(v)) if v == int(v) else str(v)
 
 
 def check_fields(kind: str, v: dict, diameter: Optional[float] = None) -> str:

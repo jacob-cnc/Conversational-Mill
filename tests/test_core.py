@@ -49,6 +49,8 @@ def test_newer_schema_opens_read_only():
     ("[THREAD A=60 ROWS=1 TL=0.03]", EXPLICIT),
     ("[THREAD A=60 ROWS=3 TL=0.15]", INVALID),   # multi-form needs its pitch
     ("[FLAT XX=1]", INVALID),
+    ("[CHAMFER V=1 A=90 TD=0.02]", EXPLICIT),    # tag version 1
+    ("[CHAMFER V=2 A=90]", INVALID),             # unknown version: whole tag invalid
     ("1/4 ball nose", UNTAGGED),
 ])
 def test_tool_tags_are_strict(comment, status):
