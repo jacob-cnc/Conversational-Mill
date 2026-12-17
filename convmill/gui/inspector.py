@@ -1,0 +1,235 @@
+"""Right-hand contextual parameters for the selected operation or feature."""
+
+from __future__ import annotations
+
+from PyQt5.QtCore import Qt, pyqtSignal
+from PyQt5.QtWidgets import (QComboBox, QFormLayout, QGroupBox, QHBoxLayout, QLabel,
+                             QListWidget, QListWidgetItem, QPushButton, QScrollArea,
+                             QVBoxLayout, QWidget)
+
+from convmill.core import registry
+from convmill.core.record import LENGTH
+from convmill.core.units import fmt
+from convmill.gui import style
+from convmill.gui.forms import RecordForm
+
+ROLE_ID = Qt.UserRole
+
+
+class Inspector(QScrollArea):
+    changing = pyqtSignal()
+    changed = pyqtSignal(bool)        # True when the panel must be rebuilt
+    request = pyqtSignal(str, str)    # (action, id)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWidgetResizable(True)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.ws = None
+        self.subject = None
+        self.show_empty()
+
+    def _host(self):
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.setContentsMargins(10, 10, 10, 10)
+        lay.setSpacing(10)
+        self.setWidget(w)
+        return lay
+
+    def show_empty(self):
+        lay = self._host()
+        t = QLabel("Select an operation or a feature")
+        t.setObjectName("muted")
+        lay.addWidget(t)
+        tip = QLabel("Add geometry from forms (Geometry menu), then add operations that use "
+                     "it. Every field can stay blank until you know it.")
+        tip.setWordWrap(True)
+        tip.setObjectName("muted")
+        lay.addWidget(tip)
+        lay.addStretch(1)
+        self.subject = None
+
+    def _title(self, lay, title, badge):
+        row = QHBoxLayout()
+        t = QLabel(title)
+        t.setObjectName("title")
+        row.addWidget(t, 1)
+        b = QLabel(badge)
+        b.setObjectName("badge")
+        row.addWidget(b)
+        lay.addLayout(row)
+
+    def _form(self, record, units, skip=()):
+        form = RecordForm(record, units, skip=skip)
+        form.changing.connect(self.changing)
+        form.changed.connect(lambda name: self.changed.emit(name in ("name", "kind")))
+        return form
+
+    def _group(self, lay, title, widget):
+        box = QGroupBox(title)
+        inner = QVBoxLayout(box)
+        inner.setContentsMargins(8, 6, 8, 8)
+        inner.addWidget(widget)
+        lay.addWidget(box)
+        return box
+
+    # -- operation -------------------------------------------------------
+    def show_operation(self, ws, op, ctx=None, findings=()):
+        self.ws, self.subject = ws, ("op", op.id)
+        units = ws.job.display_units
+        lay = self._host()
+        spec = op.spec
+        self._title(lay, op.name, spec.label if spec else op.kind)
+        if spec is None:
+            t = QLabel("This operation type is not supported by this version. It is kept "
+                       "unchanged and is not planned.")
+            t.setWordWrap(True)
+            lay.addWidget(t)
+            lay.addStretch(1)
+            return
+        lay.addWidget(self._form(op, units))
+        for f in findings:
+            msg = QLabel(f"{f.severity.upper()}: {f.message}")
+            msg.setWordWrap(True)
+            msg.setStyleSheet(f"color: {style.SEVERITY[f.severity]};")
+            lay.addWidget(msg)
+        if spec.category == "machining":
+            self._group(lay, "Geometry", self._geometry_picker(ws, op))
+            self._group(lay, "Tool", self._tool_picker(ws, op))
+            self._group(lay, "Heights", self._form(op.heights, units))
+            self._group(lay, "Feeds and speed", self._form(op.cutting, units))
+        self._group(lay, spec.label + " settings", self._form(op.params, units))
+        if ctx is not None:
+            self._group(lay, "Effective values", self._effective(ctx, units))
+        row = QHBoxLayout()
+        for label, act in (("Duplicate", "duplicate_op"), ("Delete", "delete_op")):
+            b = QPushButton(label)
+            b.clicked.connect(lambda _=False, a=act: self.request.emit(a, op.id))
+            row.addWidget(b)
+        row.addStretch(1)
+        lay.addLayout(row)
+        lay.addStretch(1)
+
+    def _geometry_picker(self, ws, op):
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lst = QListWidget()
+        lst.setFixedHeight(min(28 * max(len(ws.job.features), 2), 150))
+        allowed = op.spec.feature_kinds
+        for f in ws.job.features:
+            if allowed and f.kind not in allowed:
+                continue
+            it = QListWidgetItem(f.name)
+            it.setData(ROLE_ID, f.id)
+            it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
+            it.setCheckState(Qt.Checked if f.id in op.feature_ids else Qt.Unchecked)
+            shared = len(ws.job.users_of(f.id))
+            if shared > 1 and f.id in op.feature_ids:
+                it.setText(f"{f.name}   (shared by {shared} operations)")
+            lst.addItem(it)
+
+        def changed(_item):
+            ids = [lst.item(i).data(ROLE_ID) for i in range(lst.count())
+                   if lst.item(i).checkState() == Qt.Checked]
+            ordered = [x for x in op.feature_ids if x in ids] + \
+                      [x for x in ids if x not in op.feature_ids]
+            if ordered != op.feature_ids:
+                self.changing.emit()
+                op.feature_ids = ordered
+                self.changed.emit(False)
+        lst.itemChanged.connect(changed)
+        lay.addWidget(lst)
+        if not lst.count():
+            t = QLabel("No compatible geometry yet. Add some from the Geometry menu.")
+            t.setObjectName("muted")
+            t.setWordWrap(True)
+            lay.addWidget(t)
+        shared = [fid for fid in op.feature_ids if len(ws.job.users_of(fid)) > 1]
+        if shared:
+            b = QPushButton("Make geometry independent")
+            b.setToolTip("Give this operation its own copy of shared geometry")
+            b.clicked.connect(lambda: self.request.emit("independent", op.id))
+            lay.addWidget(b)
+        return w
+
+    def _tool_picker(self, ws, op):
+        w = QWidget()
+        lay = QFormLayout(w)
+        lay.setContentsMargins(0, 0, 0, 0)
+        combo = QComboBox()
+        combo.addItem("Not set", None)
+        tools = ws.tools.tools if ws.tools else {}
+        for n in sorted(tools):
+            combo.addItem(tools[n].label, n)
+        if op.tool is not None and op.tool not in tools:
+            seen = op.tool_seen or {}
+            d = seen.get("diameter")
+            combo.addItem(f"T{op.tool} (not in table{f', was D{d:.4f}' if d else ''})", op.tool)
+        combo.setCurrentIndex(max(combo.findData(op.tool), 0))
+
+        def pick(_i):
+            n = combo.currentData()
+            if n != op.tool:
+                self.changing.emit()
+                op.tool = n
+                ws.record_tool(op)
+                self.changed.emit(True)
+        combo.currentIndexChanged.connect(pick)
+        lay.addRow("Tool", combo)
+        rec = ws.tools.get(op.tool) if ws.tools and op.tool is not None else None
+        if rec is not None:
+            used = ", ".join(f"{k}={v:g}" for k, v in (rec.fields.values.items() if rec.fields else []))
+            state = {"explicit": "explicit fields", "untagged": "untagged (diameter only)",
+                     "invalid": f"invalid tag: {rec.problem}"}[rec.status]
+            info = QLabel(f"D {fmt(rec.diameter, LENGTH, ws.job.display_units)} · {state}"
+                          + (f"\n{used}" if used else ""))
+            info.setObjectName("muted")
+            info.setWordWrap(True)
+            lay.addRow("", info)
+        return w
+
+    def _effective(self, ctx, units):
+        w = QWidget()
+        lay = QFormLayout(w)
+        lay.setContentsMargins(0, 0, 0, 0)
+        for label, v in (("Surface Z", ctx.surface_z), ("Bottom Z", ctx.bottom_z),
+                         ("Feed start Z", ctx.feed_start_z), ("Retract Z", ctx.retract_z)):
+            lay.addRow(label, QLabel(fmt(v, LENGTH, units)))
+        if ctx.tool is not None:
+            lay.addRow("Tool diameter", QLabel(fmt(ctx.tool.diameter, LENGTH, units)))
+        for note in ctx.notes:
+            n = QLabel(note)
+            n.setWordWrap(True)
+            n.setObjectName("muted")
+            lay.addRow(n)
+        return w
+
+    # -- feature ---------------------------------------------------------
+    def show_feature(self, ws, f):
+        self.ws, self.subject = ws, ("feature", f.id)
+        units = ws.job.display_units
+        lay = self._host()
+        k = registry.feature_kind(f.kind)
+        self._title(lay, f.name, k.label if k else f.kind)
+        lay.addWidget(self._form(f, units))
+        if k is not None:
+            self._group(lay, "Dimensions", self._form(f.params, units))
+        users = ws.job.users_of(f.id)
+        text = ("Used by: " + ", ".join(o.name for o in users)) if users else \
+            "Not used by any operation yet."
+        if len(users) > 1:
+            text += "\nEditing this geometry updates every operation listed."
+        t = QLabel(text)
+        t.setWordWrap(True)
+        t.setObjectName("muted")
+        lay.addWidget(t)
+        row = QHBoxLayout()
+        for label, act in (("Duplicate", "duplicate_feature"), ("Delete", "delete_feature")):
+            b = QPushButton(label)
+            b.clicked.connect(lambda _=False, a=act: self.request.emit(a, f.id))
+            row.addWidget(b)
+        row.addStretch(1)
+        lay.addLayout(row)
+        lay.addStretch(1)

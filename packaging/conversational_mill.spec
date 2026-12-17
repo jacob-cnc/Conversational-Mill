@@ -1,0 +1,22 @@
+# PyInstaller spec: one-folder Windows bundle of Conversational Mill.
+# The bundle carries its own Python and Qt; it shares nothing with the mill
+# GUI's or the lathe's Python installations.
+import os
+
+ROOT = os.path.abspath(os.path.join(SPECPATH, ".."))
+
+a = Analysis(
+    [os.path.join(ROOT, "packaging", "launcher.py")],
+    pathex=[ROOT],
+    datas=[(os.path.join(ROOT, "examples"), "examples"),
+           (os.path.join(ROOT, "convmill", "profiles", "factory"),
+            os.path.join("convmill", "profiles", "factory"))],
+    hiddenimports=["convmill.operations", "convmill.geometry.features",
+                   "convmill.gui.app", "convmill.cli"],
+    excludes=["tkinter", "matplotlib", "scipy", "numpy", "IPython", "pytest", "linuxcnc", "hal"],
+    noarchive=False,
+)
+pyz = PYZ(a.pure)
+exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="Conversational Mill",
+          console=False, upx=False)
+coll = COLLECT(exe, a.binaries, a.datas, name="Conversational Mill", upx=False)

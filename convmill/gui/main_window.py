@@ -1,0 +1,690 @@
+"""The workspace window: program/geometry/setup | viewport | parameters,
+with findings, schedule and output below the viewport.
+
+Sized for the 15.6 inch 1920 x 1080 shop screens first (C5): the default
+layout shows the operation tree, viewport, parameters and primary actions
+without resizing.
+"""
+
+from __future__ import annotations
+
+import os
+
+from PyQt5.QtCore import QSettings, Qt, QTimer
+from PyQt5.QtGui import QKeySequence
+from PyQt5.QtWidgets import (QAction, QComboBox, QFileDialog, QLabel, QMainWindow, QMenu,
+                             QMessageBox, QPlainTextEdit, QSplitter, QTabWidget, QToolButton,
+                             QWidget, QVBoxLayout, QHBoxLayout, QPushButton)
+
+from convmill import APP_NAME, __version__
+from convmill.app import edits, storage
+from convmill.app.workspace import GenerationBlocked, OutputConflict, Workspace
+from convmill.core import registry
+from convmill.core.persistence import JobFileError
+from convmill.core.units import fmt
+from convmill.gui import style
+from convmill.gui.inspector import Inspector
+from convmill.gui.panels import FindingsPanel, GeometryPanel, ProgramPanel, SetupPanel
+from convmill.gui.viewport import Viewport
+from convmill.gui.worker import Planner
+from convmill.planning.schedule import describe
+
+AUTOSAVE_MS = 60_000
+SCOPES = (("selected", "Selected operations"), ("through", "Through selection"),
+          ("all", "Whole program"))
+
+
+class MainWindow(QMainWindow):
+    def __init__(self, ws: Workspace, from_mill: bool = False):
+        super().__init__()
+        self.ws = ws
+        self.from_mill = from_mill
+        self.plan = None
+        self.findings = []
+        self.strokes = {}
+        self.sel_ops: list = []
+        self.sel_features: list = []
+        self.settings = QSettings("ConversationalMill", "ConversationalMill")
+        self.planner = Planner(self)
+        self.planner.ready.connect(self._planned)
+        self._refresh_timer = QTimer(self, singleShot=True, interval=120)
+        self._refresh_timer.timeout.connect(self._replan)
+        self._autosave = QTimer(self, interval=AUTOSAVE_MS)
+        self._autosave.timeout.connect(self._write_recovery)
+        self._autosave.start()
+        self._build()
+        self.reload_all()
+
+    # -- construction ----------------------------------------------------
+    def _build(self) -> None:
+        self.setWindowTitle(APP_NAME)
+        tb = self.addToolBar("Main")
+        tb.setMovable(False)
+        tb.setToolButtonStyle(Qt.ToolButtonTextOnly)
+
+        def act(text, slot, shortcut=None, tip=""):
+            a = QAction(text, self)
+            a.triggered.connect(slot)
+            if shortcut:
+                a.setShortcut(QKeySequence(shortcut))
+            if tip:
+                a.setToolTip(tip)
+            return a
+
+        self.a_new = act("New", self.new_job, "Ctrl+N")
+        self.a_open = act("Open", self.open_job, "Ctrl+O")
+        self.a_save = act("Save", self.save_job, "Ctrl+S")
+        self.a_save_as = act("Save As", self.save_job_as, "Ctrl+Shift+S")
+        self.a_undo = act("Undo", self.undo, "Ctrl+Z")
+        self.a_redo = act("Redo", self.redo, "Ctrl+Y")
+        for a in (self.a_new, self.a_open, self.a_save, self.a_save_as):
+            tb.addAction(a)
+        tb.addSeparator()
+        tb.addAction(self.a_undo)
+        tb.addAction(self.a_redo)
+        tb.addSeparator()
+
+        geo_menu = QMenu(self)
+        for k in registry.feature_kinds():
+            geo_menu.addAction(k.label, lambda kind=k.kind: self.add_feature(kind))
+        self._menu_button(tb, "+ Geometry", geo_menu)
+        op_menu = QMenu(self)
+        for k in registry.operation_kinds():
+            if k.category == "machining":
+                op_menu.addAction(k.label, lambda kind=k.kind: self.add_operation(kind))
+        op_menu.addSeparator()
+        for k in registry.operation_kinds():
+            if k.category == "event":
+                op_menu.addAction(k.label, lambda kind=k.kind: self.add_operation(kind))
+        self._menu_button(tb, "+ Operation", op_menu)
+        tb.addSeparator()
+
+        tb.addWidget(QLabel(" Units "))
+        self.units_box = QComboBox()
+        self.units_box.addItem("inch", "inch")
+        self.units_box.addItem("mm", "mm")
+        self.units_box.currentIndexChanged.connect(self._units_changed)
+        tb.addWidget(self.units_box)
+        tb.addWidget(QLabel("  Machine "))
+        self.profile_box = QComboBox()
+        self.profile_box.setMinimumWidth(190)
+        self.profile_box.currentIndexChanged.connect(self._profile_changed)
+        tb.addWidget(self.profile_box)
+        self.a_tools = act("Load tool table", self.load_tools,
+                           tip="Read an offline copy of the mill's LinuxCNC tool table")
+        tb.addAction(self.a_tools)
+        tb.addSeparator()
+        tb.addWidget(QLabel(" Preview "))
+        self.scope_box = QComboBox()
+        for key, label in SCOPES:
+            self.scope_box.addItem(label, key)
+        self.scope_box.setCurrentIndex(2)
+        self.scope_box.currentIndexChanged.connect(self._show_paths)
+        tb.addWidget(self.scope_box)
+        spacer = QWidget()
+        spacer.setSizePolicy(spacer.sizePolicy().Expanding, spacer.sizePolicy().Preferred)
+        tb.addWidget(spacer)
+        self.a_send = act("Send to Edit", lambda: None,
+                          tip="Offline: not connected to the mill. Send to Edit asks the mill "
+                              "to review the program; it never loads or starts it.")
+        self.a_send.setEnabled(False)
+        tb.addAction(self.a_send)
+        self.a_generate = act("Generate program", self.generate, "Ctrl+G")
+        tb.addAction(self.a_generate)
+        btn = tb.widgetForAction(self.a_generate)
+        if isinstance(btn, QToolButton):
+            btn.setObjectName("primary")
+        if self.from_mill:
+            self.a_return = act("Return to Mill", self.showMinimized)
+            tb.addAction(self.a_return)
+
+        # left
+        self.left = QTabWidget()
+        self.program = ProgramPanel()
+        self.geometry = GeometryPanel()
+        self.setup = SetupPanel()
+        self.left.addTab(self.program, "Program")
+        self.left.addTab(self.geometry, "Geometry")
+        self.left.addTab(self.setup, "Setup")
+        self.program.selected.connect(self._ops_selected)
+        self.program.reordered.connect(self._reordered)
+        self.program.toggled.connect(self._toggled)
+        self.program.action.connect(self._op_action)
+        self.geometry.selected.connect(self._features_selected)
+        self.geometry.action.connect(self._feature_action)
+        self.setup.changing.connect(self.ws.checkpoint)
+        self.setup.changed.connect(self.edited)
+        self.setup.add_btn.clicked.connect(self._add_placement)
+        self.setup.del_btn.clicked.connect(self._remove_placement)
+
+        # centre
+        self.viewport = Viewport()
+        self.viewport.hovered.connect(self._hover)
+        self.viewport.pickedFeature.connect(self._picked)
+        views = QWidget()
+        vrow = QHBoxLayout(views)
+        vrow.setContentsMargins(6, 4, 6, 0)
+        for key, label in (("top", "Top"), ("front", "Front"), ("iso", "Iso")):
+            b = QPushButton(label)
+            b.clicked.connect(lambda _=False, k=key: self.viewport.set_view(k))
+            vrow.addWidget(b)
+        fit = QPushButton("Fit")
+        fit.clicked.connect(self.viewport.fit)
+        vrow.addWidget(fit)
+        vrow.addStretch(1)
+        self.summary = QLabel("")
+        self.summary.setObjectName("muted")
+        vrow.addWidget(self.summary)
+        centre_top = QWidget()
+        ct = QVBoxLayout(centre_top)
+        ct.setContentsMargins(0, 0, 0, 0)
+        ct.setSpacing(0)
+        ct.addWidget(views)
+        ct.addWidget(self.viewport, 1)
+
+        self.bottom = QTabWidget()
+        self.findings_panel = FindingsPanel()
+        self.findings_panel.activated.connect(self._select_subject)
+        self.findings_panel.accept.connect(self._accept)
+        self.findings_panel.accept_tool.connect(self._accept_tool)
+        self.schedule_view = QPlainTextEdit()
+        self.schedule_view.setReadOnly(True)
+        self.output_view = QPlainTextEdit()
+        self.output_view.setReadOnly(True)
+        self.output_view.setLineWrapMode(QPlainTextEdit.NoWrap)
+        self.bottom.addTab(self.findings_panel, "Findings")
+        self.bottom.addTab(self.schedule_view, "Sequence")
+        self.bottom.addTab(self.output_view, "Program output")
+
+        self.centre = QSplitter(Qt.Vertical)
+        self.centre.addWidget(centre_top)
+        self.centre.addWidget(self.bottom)
+        self.centre.setStretchFactor(0, 1)
+        self.centre.setSizes([700, 220])
+
+        self.inspector = Inspector()
+        self.inspector.changing.connect(self.ws_checkpoint)
+        self.inspector.changed.connect(self._inspector_changed)
+        self.inspector.request.connect(self._inspector_request)
+
+        self.split = QSplitter(Qt.Horizontal)
+        self.split.addWidget(self.left)
+        self.split.addWidget(self.centre)
+        self.split.addWidget(self.inspector)
+        self.split.setStretchFactor(1, 1)
+        self.split.setSizes([360, 1110, 450])
+        self.setCentralWidget(self.split)
+
+        self.status_units = QLabel()
+        self.status_hover = QLabel()
+        self.statusBar().addPermanentWidget(self.status_hover)
+        self.statusBar().addPermanentWidget(self.status_units)
+
+    def _menu_button(self, tb, text, menu):
+        b = QToolButton()
+        b.setText(text)
+        b.setMenu(menu)
+        b.setPopupMode(QToolButton.InstantPopup)
+        tb.addWidget(b)
+
+    # -- state -------------------------------------------------------------
+    def ws_checkpoint(self):
+        self.ws.checkpoint()
+
+    def reload_all(self) -> None:
+        job = self.ws.job
+        self.units_box.blockSignals(True)
+        self.units_box.setCurrentIndex(0 if job.display_units == "inch" else 1)
+        self.units_box.blockSignals(False)
+        self.profile_box.blockSignals(True)
+        self.profile_box.clear()
+        for p in self.ws.profiles.all():
+            self.profile_box.addItem(p.name + ("  (factory)" if p.protected else ""), p.id)
+        self.profile_box.setCurrentIndex(max(self.profile_box.findData(job.profile_id), 0))
+        self.profile_box.blockSignals(False)
+        self.viewport.units = job.display_units
+        self._fill_lists()
+        self._show_inspector()
+        self._title()
+        self.refresh()
+
+    def _fill_lists(self):
+        status = {}
+        rank = {"error": 0, "approval": 1, "warning": 2}
+        for f in self.findings:
+            if f.severity in rank and not f.accepted:
+                cur = status.get(f.subject)
+                if cur is None or rank[f.severity] < rank[cur]:
+                    status[f.subject] = f.severity
+        self.program.fill(self.ws.job, status, self.sel_ops)
+        self.geometry.fill(self.ws.job, self.sel_features)
+        self.setup.fill(self.ws.job, self.ws.job.display_units, self.ws.tools)
+
+    def _title(self):
+        name = os.path.basename(self.ws.path) if self.ws.path else "unsaved"
+        star = "*" if self.ws.dirty else ""
+        ro = " [read-only]" if self.ws.report.read_only else ""
+        self.setWindowTitle(f"{self.ws.job.name}{star} ({name}){ro} - {APP_NAME} {__version__}")
+        self.a_undo.setEnabled(self.ws.can_undo)
+        self.a_redo.setEnabled(self.ws.can_redo)
+        tools = self.ws.tools.source if self.ws.tools else "no tool table"
+        self.status_units.setText(f"  {self.ws.job.display_units}  |  tools: "
+                                  f"{os.path.basename(tools) if self.ws.tools else tools}  |  offline  ")
+
+    def refresh(self):
+        self._refresh_timer.start()
+
+    def _replan(self):
+        profile = self.ws.profile or self.ws.profiles.default()
+        self.planner.request(self.ws.job, profile, self.ws.tools)
+
+    def _planned(self, plan, findings, strokes, error):
+        if error:
+            self.statusBar().showMessage("Planning failed; see the Findings tab", 8000)
+            self.findings_panel.fill([])
+            self.schedule_view.setPlainText(error)
+            return
+        self.plan, self.findings, self.strokes = plan, findings, strokes
+        self.findings_panel.fill(findings)
+        n_err = sum(1 for f in findings if f.blocking)
+        self.bottom.setTabText(0, f"Findings ({n_err} to resolve)" if n_err else "Findings")
+        lines = describe(self.ws.job, plan.occurrences)
+        m, s = divmod(int(plan.seconds), 60)
+        head = [f"{len(plan.occurrences)} scheduled operations · order: "
+                f"{self.ws.job.order_mode.replace('_', ' ')} · estimated {m} min {s:02d} s", ""]
+        self.schedule_view.setPlainText("\n".join(head + lines))
+        state = "ready to generate" if plan.complete and not n_err else "incomplete"
+        self.summary.setText(f"{len(plan.occurrences)} ops · est. {m}:{s:02d} · {state}")
+        self.a_generate.setEnabled(not self.ws.report.read_only)
+        self._fill_lists()
+        self._show_paths()
+        if self.inspector.subject and self.inspector.subject[0] == "op":
+            ctx_changed = self.inspector.subject[1] in plan.contexts
+            if ctx_changed:
+                self._show_inspector(keep_scroll=True)
+        self._title()
+
+    def _show_paths(self):
+        scope = self.scope_box.currentData()
+        ids = [o.id for o in self.ws.job.operations]
+        if scope == "selected" and self.sel_ops:
+            shown = {k: v for k, v in self.strokes.items() if k in self.sel_ops}
+            label = "Selected operations (partial preview)"
+        elif scope == "through" and self.sel_ops:
+            last = max(ids.index(x) for x in self.sel_ops if x in ids)
+            keep = set(ids[: last + 1])
+            shown = {k: v for k, v in self.strokes.items() if k in keep}
+            label = "Through selection (earlier operations assumed complete)"
+        else:
+            shown, label = self.strokes, "Whole program"
+        self.viewport.set_content(self.ws.job.features, shown, self.sel_ops, self.sel_features,
+                                  label)
+
+    def edited(self, rebuild: bool = True):
+        if rebuild:
+            self._fill_lists()
+        self._title()
+        self.refresh()
+
+    # -- selection ---------------------------------------------------------
+    def _ops_selected(self, ids):
+        self.sel_ops = ids
+        if ids:
+            op = self.ws.job.operation(ids[0])
+            self.sel_features = list(op.feature_ids) if op else []
+        self._show_inspector()
+        self._show_paths()
+
+    def _features_selected(self, ids):
+        self.sel_features = ids
+        self.sel_ops = [o.id for o in self.ws.job.operations
+                        if any(f in o.feature_ids for f in ids)] if ids else []
+        if ids:
+            self.inspector.show_feature(self.ws, self.ws.job.feature(ids[0]))
+        self._show_paths()
+
+    def _picked(self, fid):
+        self.left.setCurrentWidget(self.geometry)
+        self.sel_features = [fid]
+        self.geometry.fill(self.ws.job, self.sel_features)
+        self._features_selected([fid])
+
+    def _select_subject(self, subject):
+        if self.ws.job.operation(subject):
+            self.left.setCurrentWidget(self.program)
+            self.sel_ops = [subject]
+            self.program.fill(self.ws.job, {}, self.sel_ops)
+            self._ops_selected([subject])
+            self._fill_lists()
+        elif self.ws.job.feature(subject):
+            self._picked(subject)
+
+    def _show_inspector(self, keep_scroll=False):
+        bar = self.inspector.verticalScrollBar()
+        pos = bar.value()
+        subject = self.inspector.subject
+        if self.sel_ops and self.ws.job.operation(self.sel_ops[0]):
+            op = self.ws.job.operation(self.sel_ops[0])
+            ctx = self.plan.contexts.get(op.id) if self.plan else None
+            fs = [f for f in self.findings if f.subject == op.id]
+            self.inspector.show_operation(self.ws, op, ctx, fs)
+        elif subject and subject[0] == "feature" and self.ws.job.feature(subject[1]):
+            self.inspector.show_feature(self.ws, self.ws.job.feature(subject[1]))
+        else:
+            self.inspector.show_empty()
+        if keep_scroll:
+            QTimer.singleShot(0, lambda: bar.setValue(pos))
+
+    def _inspector_changed(self, rebuild):
+        self.edited(rebuild=True)
+        if rebuild:
+            self._show_inspector(keep_scroll=True)
+
+    # -- edits -------------------------------------------------------------
+    def add_feature(self, kind):
+        self.ws.checkpoint()
+        f = edits.add_feature(self.ws.job, kind)
+        self.left.setCurrentWidget(self.geometry)
+        self.sel_features, self.sel_ops = [f.id], []
+        self._fill_lists()
+        self.inspector.show_feature(self.ws, f)
+        self.edited(rebuild=False)
+
+    def add_operation(self, kind):
+        self.ws.checkpoint()
+        after = self.sel_ops[-1] if self.sel_ops else None
+        op = edits.add_operation(self.ws.job, kind, self.sel_features, after=after)
+        if op.tool is not None and self.ws.tools:
+            self.ws.record_tool(op)
+        self.left.setCurrentWidget(self.program)
+        self.sel_ops = [op.id]
+        self._fill_lists()
+        self._show_inspector()
+        self.edited(rebuild=False)
+
+    def _op_action(self, action, oid):
+        job = self.ws.job
+        ids = [o.id for o in job.operations]
+        if oid not in ids:
+            return
+        self.ws.checkpoint()
+        if action == "up":
+            edits.move_operation(job, oid, ids.index(oid) - 1)
+        elif action == "down":
+            edits.move_operation(job, oid, ids.index(oid) + 1)
+        elif action == "duplicate":
+            self.sel_ops = [edits.duplicate_operation(job, oid).id]
+        elif action == "delete":
+            edits.delete_operation(job, oid)
+            self.sel_ops = []
+        self._show_inspector()
+        self.edited()
+
+    def _feature_action(self, action, fid):
+        job = self.ws.job
+        if action == "duplicate":
+            self.ws.checkpoint()
+            self.sel_features = [edits.duplicate_feature(job, fid).id]
+        elif action == "delete":
+            users = job.users_of(fid)
+            if users:
+                names = "\n".join(f"  {o.name}" for o in users)
+                ok = QMessageBox.question(
+                    self, "Delete geometry",
+                    f"{job.feature(fid).name} is used by:\n{names}\n\nThose operations will "
+                    "lose this geometry. Delete it?")
+                if ok != QMessageBox.Yes:
+                    return
+            self.ws.checkpoint()
+            edits.delete_feature(job, fid)
+            self.sel_features = []
+            self.inspector.show_empty()
+        self.edited()
+
+    def _inspector_request(self, action, ident):
+        if action == "duplicate_op":
+            self._op_action("duplicate", ident)
+        elif action == "delete_op":
+            self._op_action("delete", ident)
+        elif action == "duplicate_feature":
+            self._feature_action("duplicate", ident)
+        elif action == "delete_feature":
+            self._feature_action("delete", ident)
+        elif action == "independent":
+            op = self.ws.job.operation(ident)
+            self.ws.checkpoint()
+            for fid in list(op.feature_ids):
+                if len(self.ws.job.users_of(fid)) > 1:
+                    edits.make_independent(self.ws.job, ident, fid)
+            self._show_inspector()
+            self.edited()
+
+    def _reordered(self, ids):
+        self.ws.checkpoint()
+        lookup = {o.id: o for o in self.ws.job.operations}
+        self.ws.job.operations = [lookup[i] for i in ids if i in lookup]
+        self.edited()
+
+    def _toggled(self, oid, on):
+        op = self.ws.job.operation(oid)
+        if op and op.enabled != on:
+            self.ws.checkpoint()
+            op.enabled = on
+            self.edited()
+
+    def _add_placement(self):
+        self.ws.checkpoint()
+        edits.add_placement(self.ws.job)
+        self.edited()
+
+    def _remove_placement(self):
+        row = self.setup.selected_placement_row()
+        places = self.ws.job.placements
+        if len(places) <= 1:
+            return
+        self.ws.checkpoint()
+        del places[row if 0 <= row < len(places) else -1]
+        self.edited()
+
+    def _accept(self, finding):
+        self.ws.accept(finding)
+        self.edited()
+
+    def _accept_tool(self, oid):
+        op = self.ws.job.operation(oid)
+        if op:
+            self.ws.checkpoint()
+            self.ws.record_tool(op)
+            self.edited()
+
+    def undo(self):
+        if self.ws.undo():
+            self._show_inspector()
+            self.reload_all()
+
+    def redo(self):
+        if self.ws.redo():
+            self._show_inspector()
+            self.reload_all()
+
+    def _units_changed(self, _i):
+        units = self.units_box.currentData()
+        if units != self.ws.job.display_units:
+            self.ws.checkpoint()
+            self.ws.job.display_units = units
+            self.viewport.units = units
+            self.reload_all()
+
+    def _profile_changed(self, _i):
+        pid = self.profile_box.currentData()
+        if pid and pid != self.ws.job.profile_id:
+            self.ws.checkpoint()
+            self.ws.job.profile_id = pid
+            self.edited()
+
+    def _hover(self, x, y):
+        u = self.ws.job.display_units
+        self.status_hover.setText(f"X {fmt(x, 'length', u, False)}  Y {fmt(y, 'length', u, False)}  ")
+
+    # -- files ---------------------------------------------------------------
+    def _confirm_discard(self) -> bool:
+        if not self.ws.dirty:
+            return True
+        r = QMessageBox.question(self, "Unsaved changes", "Save changes to this job first?",
+                                 QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel)
+        if r == QMessageBox.Save:
+            return self.save_job()
+        return r == QMessageBox.Discard
+
+    def _adopt(self, ws):
+        tools = self.ws.tools
+        self.ws = ws
+        if ws.tools is None:
+            ws.tools = tools
+        self.setup.changing.disconnect()
+        self.setup.changing.connect(self.ws.checkpoint)
+        self.sel_ops, self.sel_features = [], []
+        self.viewport._fitted = False
+        self.inspector.show_empty()
+        self.output_view.clear()
+        self.reload_all()
+
+    def new_job(self):
+        if self._confirm_discard():
+            self._adopt(Workspace(profiles=self.ws.profiles))
+
+    def open_job(self, path=None):
+        if not self._confirm_discard():
+            return
+        if not path:
+            path, _ = QFileDialog.getOpenFileName(self, "Open job", self._dir(),
+                                                  "Conversational Mill job (*.json)")
+        if not path:
+            return
+        try:
+            ws = Workspace.open(path, self.ws.profiles)
+        except (JobFileError, OSError, ValueError, TypeError) as e:
+            QMessageBox.warning(self, "Open job", f"Could not open {path}:\n{e}")
+            return
+        self.settings.setValue("last_dir", os.path.dirname(path))
+        self._adopt(ws)
+        if ws.report.notes:
+            QMessageBox.information(self, "Opened", "\n".join(ws.report.notes))
+
+    def save_job(self) -> bool:
+        if not self.ws.path or self.ws.report.read_only:
+            return self.save_job_as()
+        try:
+            self.ws.save()
+        except OSError as e:
+            QMessageBox.warning(self, "Save", str(e))
+            return False
+        self.statusBar().showMessage(f"Saved {self.ws.path}", 4000)
+        self._title()
+        return True
+
+    def save_job_as(self) -> bool:
+        start = self.ws.path or os.path.join(self._dir(), f"{self.ws.job.name}.json")
+        path, _ = QFileDialog.getSaveFileName(self, "Save job as", start,
+                                              "Conversational Mill job (*.json)")
+        if not path:
+            return False
+        if not path.lower().endswith(".json"):
+            path += ".json"
+        try:
+            self.ws.save(path)
+        except OSError as e:
+            QMessageBox.warning(self, "Save", str(e))
+            return False
+        self.settings.setValue("last_dir", os.path.dirname(path))
+        self._title()
+        return True
+
+    def _dir(self) -> str:
+        return self.settings.value("last_dir", os.path.expanduser("~"))
+
+    def load_tools(self, path=None):
+        if not path:
+            path, _ = QFileDialog.getOpenFileName(self, "Load tool table", self._dir(),
+                                                  "LinuxCNC tool table (*.tbl);;All files (*)")
+        if not path:
+            return
+        try:
+            self.ws.load_tools(path)
+        except OSError as e:
+            QMessageBox.warning(self, "Tool table", str(e))
+            return
+        self.settings.setValue("tool_table", path)
+        self.edited()
+        if self.inspector.subject:
+            self._show_inspector(keep_scroll=True)
+
+    def generate(self):
+        if self.ws.dirty or not self.ws.path:
+            r = QMessageBox.question(
+                self, "Generate program",
+                "Save the job first so the program and job file stay a matching pair?",
+                QMessageBox.Save | QMessageBox.Cancel)
+            if r != QMessageBox.Save or not self.save_job():
+                return
+        units = self.ws.job.display_units
+        default = (self.ws.job.generated or {}).get("path") or \
+            os.path.splitext(self.ws.path)[0] + ".ngc"
+        path, _ = QFileDialog.getSaveFileName(self, f"Generate program ({units})", default,
+                                              "LinuxCNC program (*.ngc)",
+                                              options=QFileDialog.DontConfirmOverwrite)
+        if not path:
+            return
+        overwrite = False
+        while True:
+            try:
+                res = self.ws.generate(path, units, overwrite=overwrite)
+                break
+            except GenerationBlocked as e:
+                text = "\n".join(f"- {f.message}" for f in e.findings[:12]) or "No post available"
+                QMessageBox.warning(self, "Generate program",
+                                    f"Resolve or accept these first:\n\n{text}")
+                self.bottom.setCurrentWidget(self.findings_panel)
+                return
+            except OutputConflict as e:
+                box = QMessageBox(QMessageBox.Warning, "Program exists", str(e), parent=self)
+                save_as = box.addButton("Save As...", QMessageBox.AcceptRole)
+                over = box.addButton("Overwrite", QMessageBox.DestructiveRole)
+                box.addButton(QMessageBox.Cancel)
+                box.exec_()
+                if box.clickedButton() is over:
+                    overwrite = True
+                    continue
+                if box.clickedButton() is save_as:
+                    path, _ = QFileDialog.getSaveFileName(self, "Save program as", path,
+                                                          "LinuxCNC program (*.ngc)")
+                    if not path:
+                        return
+                    continue
+                return
+        self.ws.save()
+        self.output_view.setPlainText(res.text)
+        self.bottom.setCurrentWidget(self.output_view)
+        m, s = divmod(int(res.plan.seconds), 60)
+        self.statusBar().showMessage(
+            f"Wrote {res.path} · revision {res.revision} · {res.units} · est. {m}:{s:02d}", 10000)
+        self._title()
+
+    # -- recovery and close ------------------------------------------------
+    def _write_recovery(self):
+        if self.ws.dirty:
+            try:
+                storage.write_recovery(self.ws.job.id, self.ws.path, self.ws.recover_text())
+            except OSError:
+                pass
+
+    def closeEvent(self, e):
+        if not self._confirm_discard():
+            e.ignore()
+            return
+        storage.clear_recovery(self.ws.job.id, self.ws.path)
+        self.settings.setValue("geometry", self.saveGeometry())
+        self.settings.setValue("split", self.split.saveState())
+        self.settings.setValue("centre", self.centre.saveState())
+        self.planner.wait(2000)
+        e.accept()

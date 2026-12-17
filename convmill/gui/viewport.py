@@ -1,0 +1,300 @@
+"""The shared viewport: live geometry plus planned toolpaths.
+
+One orthographic camera with yaw and pitch covers top, front and isometric
+views. Left drag pans, right drag orbits, the wheel zooms about the cursor,
+double click fits. Drawing uses QPainter only (no OpenGL), which keeps the
+Windows bundle small and works on the Debian controller without GL drivers.
+"""
+
+from __future__ import annotations
+
+import math
+
+from PyQt5.QtCore import QPointF, QRectF, Qt, pyqtSignal
+from PyQt5.QtGui import QColor, QFont, QPainter, QPen, QPolygonF
+from PyQt5.QtWidgets import QWidget
+
+from convmill.geometry.features import GeometryIncomplete, points_of, shape_of
+from convmill.gui import style
+
+VIEWS = {"top": (0.0, 90.0), "front": (0.0, 0.0), "iso": (-35.0, 32.0)}
+LEGEND = (("rapid", "Rapid"), ("cut", "Cut"), ("plunge", "Plunge"), ("ramp", "Entry"),
+          ("lead", "Lead"), ("wall_finish", "Wall finish"), ("floor_finish", "Floor finish"))
+
+
+class Viewport(QWidget):
+    hovered = pyqtSignal(float, float)        # world X, Y (top view only)
+    pickedFeature = pyqtSignal(str)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setMouseTracking(True)
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.setMinimumSize(400, 300)
+        self.features = []
+        self.strokes = {}                # op id -> [Stroke]
+        self.selected_ops = set()
+        self.selected_features = set()
+        self.scope_label = ""
+        self.yaw, self.pitch = VIEWS["top"]
+        self.scale = 120.0
+        self.pan = (0.0, 0.0)
+        self._drag = None
+        self._fitted = False
+        self.units = "inch"
+        self.show_rapids = True
+
+    # -- data ------------------------------------------------------------
+    def set_content(self, features, strokes, selected_ops=(), selected_features=(), scope=""):
+        self.features = list(features)
+        self.strokes = dict(strokes)
+        self.selected_ops = set(selected_ops)
+        self.selected_features = set(selected_features)
+        self.scope_label = scope
+        if not self._fitted and (self.features or self.strokes):
+            self.fit()
+            self._fitted = True
+        self.update()
+
+    def set_view(self, name: str) -> None:
+        self.yaw, self.pitch = VIEWS[name]
+        self.fit()
+
+    @property
+    def view_name(self) -> str:
+        for k, v in VIEWS.items():
+            if (self.yaw, self.pitch) == v:
+                return k
+        return "orbit"
+
+    # -- projection ------------------------------------------------------
+    def project(self, x, y, z):
+        a, p = math.radians(self.yaw), math.radians(self.pitch)
+        xr = x * math.cos(a) - y * math.sin(a)
+        yr = x * math.sin(a) + y * math.cos(a)
+        return xr, yr * math.sin(p) + z * math.cos(p)
+
+    def to_screen(self, u, v) -> QPointF:
+        return QPointF(self.width() / 2 + (u - self.pan[0]) * self.scale,
+                       self.height() / 2 - (v - self.pan[1]) * self.scale)
+
+    def pt(self, x, y, z=0.0) -> QPointF:
+        return self.to_screen(*self.project(x, y, z))
+
+    def _all_points(self):
+        for f in self.features:
+            try:
+                if f.kind in ("rectangle", "circle", "slot"):
+                    for x, y in shape_of(f).path().sample(0.01):
+                        yield (x, y, 0.0)
+                else:
+                    for x, y in points_of(f):
+                        yield (x, y, 0.0)
+            except GeometryIncomplete:
+                continue
+        for strokes in self.strokes.values():
+            for s in strokes:
+                if s.kind == "rapid":
+                    continue
+                for p in s.points[:: max(1, len(s.points) // 16)] + s.points[-1:]:
+                    yield p
+
+    def fit(self) -> None:
+        pts = [self.project(*p) for p in self._all_points()]
+        if not pts:
+            self.pan, self.scale = (0.0, 0.0), 120.0
+            self.update()
+            return
+        us, vs = [p[0] for p in pts], [p[1] for p in pts]
+        w, h = max(max(us) - min(us), 0.2), max(max(vs) - min(vs), 0.2)
+        self.pan = ((max(us) + min(us)) / 2, (max(vs) + min(vs)) / 2)
+        self.scale = 0.82 * min(self.width() / w, self.height() / h)
+        self.update()
+
+    # -- painting --------------------------------------------------------
+    def paintEvent(self, _event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.fillRect(self.rect(), QColor(style.BG))
+        if self.view_name == "top":
+            self._grid(p)
+        self._axes(p)
+        self._geometry(p)
+        self._paths(p)
+        self._overlay(p)
+        p.end()
+
+    def _grid(self, p: QPainter) -> None:
+        step = _nice_step(60 / max(self.scale, 1e-6))
+        u0 = self.pan[0] - self.width() / 2 / self.scale
+        u1 = self.pan[0] + self.width() / 2 / self.scale
+        v0 = self.pan[1] - self.height() / 2 / self.scale
+        v1 = self.pan[1] + self.height() / 2 / self.scale
+        p.setPen(QPen(QColor(style.GRID), 1))
+        k = math.floor(u0 / step)
+        while k * step <= u1:
+            a = self.to_screen(k * step, v0)
+            p.drawLine(QPointF(a.x(), 0), QPointF(a.x(), self.height()))
+            k += 1
+        k = math.floor(v0 / step)
+        while k * step <= v1:
+            a = self.to_screen(u0, k * step)
+            p.drawLine(QPointF(0, a.y()), QPointF(self.width(), a.y()))
+            k += 1
+
+    def _axes(self, p: QPainter) -> None:
+        o = self.pt(0, 0, 0)
+        L = 50 / self.scale
+        for (x, y, z), col in (((L, 0, 0), style.AXIS_X), ((0, L, 0), style.AXIS_Y),
+                               ((0, 0, L), style.ACCENT)):
+            e = self.pt(x, y, z)
+            if (e - o).manhattanLength() < 2:
+                continue
+            p.setPen(QPen(QColor(col), 2))
+            p.drawLine(o, e)
+
+    def _geometry(self, p: QPainter) -> None:
+        for f in self.features:
+            sel = f.id in self.selected_features
+            pen = QPen(QColor(style.GEOMETRY_SEL if sel else style.GEOMETRY), 2 if sel else 1.2)
+            if not sel:
+                pen.setColor(QColor(207, 214, 221, 150))
+            p.setPen(pen)
+            try:
+                if f.kind in ("rectangle", "circle", "slot"):
+                    pts = shape_of(f).path().sample(0.002)
+                    p.drawPolyline(QPolygonF([self.pt(x, y) for x, y in pts]))
+                else:
+                    for x, y in points_of(f):
+                        c = self.pt(x, y)
+                        p.drawEllipse(c, 4, 4)
+                        p.drawLine(c + QPointF(-7, 0), c + QPointF(7, 0))
+                        p.drawLine(c + QPointF(0, -7), c + QPointF(0, 7))
+            except GeometryIncomplete:
+                continue
+
+    def _paths(self, p: QPainter) -> None:
+        any_sel = bool(self.selected_ops)
+        order = sorted(self.strokes, key=lambda k: k in self.selected_ops)
+        for oid in order:
+            focus = not any_sel or oid in self.selected_ops
+            for s in self.strokes[oid]:
+                if s.kind == "rapid" and not self.show_rapids:
+                    continue
+                col = QColor(style.PATH.get(s.kind, style.PATH["cut"]))
+                if not focus:
+                    col = _mix(col, QColor(style.BG), 0.28)
+                width = 1.0 if s.kind == "rapid" else (1.8 if focus else 1.0)
+                pen = QPen(col, width)
+                if s.kind == "rapid":
+                    pen.setStyle(Qt.DashLine)
+                p.setPen(pen)
+                p.drawPolyline(QPolygonF([self.pt(*q) for q in s.points]))
+
+    def _overlay(self, p: QPainter) -> None:
+        f = QFont(self.font())
+        f.setPointSizeF(9)
+        p.setFont(f)
+        p.setPen(QColor(style.MUTED))
+        view = {"top": "Top (XY)", "front": "Front (XZ)", "iso": "Isometric"}.get(
+            self.view_name, "Orbit")
+        p.drawText(QRectF(12, 8, 600, 18), Qt.AlignLeft,
+                   f"{view}   {self.scope_label}".rstrip())
+        p.drawText(QRectF(12, 26, 600, 18), Qt.AlignLeft,
+                   "Planned path. The mill's LinuxCNC review checks the posted program.")
+        x, y = 12, self.height() - 22
+        for key, label in LEGEND:
+            p.setPen(QPen(QColor(style.PATH[key]), 3, Qt.DashLine if key == "rapid" else Qt.SolidLine))
+            p.drawLine(QPointF(x, y + 7), QPointF(x + 18, y + 7))
+            p.setPen(QColor(style.MUTED))
+            p.drawText(QRectF(x + 22, y, 90, 16), Qt.AlignLeft | Qt.AlignVCenter, label)
+            x += 22 + p.fontMetrics().horizontalAdvance(label) + 16
+        # scale bar
+        step = _nice_step(100 / max(self.scale, 1e-6))
+        px = step * self.scale
+        bx, by = self.width() - 20 - px, self.height() - 16
+        p.setPen(QPen(QColor(style.MUTED), 2))
+        p.drawLine(QPointF(bx, by), QPointF(bx + px, by))
+        txt = f"{step * 25.4:g} mm" if self.units == "mm" else f"{step:g} in"
+        p.drawText(QRectF(bx, by - 18, px, 16), Qt.AlignCenter, txt)
+
+    # -- interaction -----------------------------------------------------
+    def wheelEvent(self, e):
+        factor = 1.0015 ** e.angleDelta().y()
+        pos = e.pos()
+        u = self.pan[0] + (pos.x() - self.width() / 2) / self.scale
+        v = self.pan[1] - (pos.y() - self.height() / 2) / self.scale
+        self.scale = max(2.0, min(self.scale * factor, 200000.0))
+        self.pan = (u - (pos.x() - self.width() / 2) / self.scale,
+                    v + (pos.y() - self.height() / 2) / self.scale)
+        self.update()
+
+    def mousePressEvent(self, e):
+        self._drag = (e.button(), e.pos(), self.pan, self.yaw, self.pitch)
+
+    def mouseMoveEvent(self, e):
+        if self._drag is None:
+            if self.view_name == "top":
+                u = self.pan[0] + (e.x() - self.width() / 2) / self.scale
+                v = self.pan[1] - (e.y() - self.height() / 2) / self.scale
+                self.hovered.emit(u, v)
+            return
+        button, start, pan, yaw, pitch = self._drag
+        d = e.pos() - start
+        if button == Qt.RightButton:
+            self.yaw = yaw - d.x() * 0.4
+            self.pitch = max(-5.0, min(90.0, pitch + d.y() * 0.4))
+        else:
+            self.pan = (pan[0] - d.x() / self.scale, pan[1] + d.y() / self.scale)
+        self.update()
+
+    def mouseReleaseEvent(self, e):
+        moved = self._drag and (e.pos() - self._drag[1]).manhattanLength() > 3
+        self._drag = None
+        if not moved and e.button() == Qt.LeftButton:
+            fid = self._pick(e.pos())
+            if fid:
+                self.pickedFeature.emit(fid)
+
+    def mouseDoubleClickEvent(self, _e):
+        self.fit()
+
+    def keyPressEvent(self, e):
+        key = {Qt.Key_T: "top", Qt.Key_F: "front", Qt.Key_I: "iso"}.get(e.key())
+        if key:
+            self.set_view(key)
+        else:
+            super().keyPressEvent(e)
+
+    def _pick(self, pos):
+        best, best_d = None, 9.0
+        for f in self.features:
+            try:
+                if f.kind in ("rectangle", "circle", "slot"):
+                    pts = shape_of(f).path().sample(0.01)
+                else:
+                    pts = points_of(f)
+            except GeometryIncomplete:
+                continue
+            for x, y in pts:
+                q = self.pt(x, y)
+                d = math.hypot(q.x() - pos.x(), q.y() - pos.y())
+                if d < best_d:
+                    best, best_d = f.id, d
+        return best
+
+
+def _nice_step(raw: float) -> float:
+    if raw <= 0:
+        return 1.0
+    mag = 10 ** math.floor(math.log10(raw))
+    for m in (1, 2, 5, 10):
+        if raw <= m * mag:
+            return m * mag
+    return 10 * mag
+
+
+def _mix(a: QColor, b: QColor, t: float) -> QColor:
+    """Opaque blend (overlapping passes must not add up to full brightness)."""
+    return QColor(int(a.red() * t + b.red() * (1 - t)), int(a.green() * t + b.green() * (1 - t)),
+                  int(a.blue() * t + b.blue() * (1 - t)))

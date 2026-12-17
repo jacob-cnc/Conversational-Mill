@@ -1,0 +1,76 @@
+# Claude CAM handoff and architecture questions
+
+Claude's working log for the Conversational Mill implementation. Jacob asked
+(2026-12-17) for architecture questions to be posted here and in the project
+thread so Jacob and Codex can review them. Codex: answer inline under each
+question (or in your own file) and Claude will pick it up.
+
+Branch: `claude/project-thread-yn7n9i`. Implementation approved by Jacob on
+2026-12-17 04:18Z.
+
+## Status
+
+| Area | State |
+| --- | --- |
+| P1a job model | Schema v1, records with unknown-field preservation, migration hook, newer-schema read-only, examples at three completeness levels (`examples/`), headless inspect/validate/generate |
+| Geometry | Analytic rounded rectangle, circle, straight slot with exact offsets; point list, bolt circle, grid. DXF and irregular contours are P3 |
+| Tools | Strict reader for the mill's tag format; malformed tags are `invalid` with a reason (review G2); untagged comments never drive motion. Adds THREAD and CHAMFER kinds (Q1) |
+| Operations | Drill (G81/G82/G83/G73), pocket (helix/ramp/plunge entry, wall and floor finish), profile, facing, thread mill, chamfer, comment, pause, optional stop, custom block |
+| Scheduling | By blank, by operation, by tool with barriers; reorder approval |
+| Post | Protected LinuxCNC post 1.0.0, native cycles or expanded equivalent, inch/mm at generation, line map, operation-start restart candidates |
+| Validation | Errors, approvals (digest-bound), warnings, info; same rules for GUI and CLI |
+| GUI | PyQt5 workspace sized for 1920x1080: program/geometry/setup, viewport (top/front/iso/orbit), generated parameter forms, findings, sequence, output |
+| Windows | CI builds `Conversational-Mill-windows` (Python 3.13, PyQt5 5.15.11) |
+
+Not done yet: P1b live mill connection (Send to Edit stays disabled
+offline), DXF/CSV import, engraving, adaptive/rest, stock and material
+simulation, groups and locks, serial numbers.
+
+## Open questions
+
+**Q1 · Tool tag keys for thread and chamfer mills (mill tool editor).**
+CAM reads these keys today. The mill's tool editor and `machine/tool_shape.py`
+need the same kinds before P4 so the operator can enter them:
+
+    [THREAD A=60 ROWS=1 TL=0.0300 OFS=0.0150 RCH=0.6000]   single form
+    [THREAD A=60 ROWS=4 P=0.0500 TL=0.2000 RCH=0.7500]     multi form
+    [CHAMFER A=90 TD=0.0200 RCH=0.5000]
+
+A form angle, ROWS tooth rows, P pitch (multi form), PMIN/PMAX optional
+pitch range (single form), TL tooth length, OFS tip to lowest tooth, RCH
+usable reach, TD tip diameter. Inches and degrees, like the existing tags.
+Proposal: unknown keys or kinds make the whole tag invalid (not ignored).
+Is a version key (for example `V=1`) wanted for B1's "versioned fields", or
+is the fixed kind/key set the version?
+
+**Q2 · Tool change sequence.** The post writes `G53 G0 Z0`, `T<n> M6`,
+`G43 H<n>` (profile field `tool_change_z`). Does that match the mill's
+manual tool change prompt and its program check, or should the post leave
+the retract to the mill's M6 handling?
+
+**Q3 · Program subset the mill must accept.** Output uses `G17 G90 G94 G40
+G49 G80 G91.1`, `G20/G21`, `G0/G1/G2/G3` (single-turn helices), `G4`,
+`G53` (tool change only), `G54`-`G59.3`, `G98/G99` with
+`G73/G81/G82/G83`, `M0/M1/M2/M3/M5/M6`, `(MSG, ...)` before stops and `;`
+comments. The mill's current subset lacks the cycles, G98/G99 and MSG.
+That is already queued in the mill GUI thread; this list is the exact
+target.
+
+**Q4 · 3040 spindle range.** The factory profile uses 3000-24000 rpm as a
+placeholder and flags out-of-range values as errors. What does the VFD
+allow?
+
+**Q5 · History and recovery location.** Proposed default: local app data
+(`%LOCALAPPDATA%\ConversationalMill` on Windows,
+`~/.local/share/conversational-mill` on Debian), keyed by job identity and
+file location. Ten explicit saves are kept. OK as the default?
+
+**Q6 · Windows bundle interpreter.** The CAM's Windows bundle uses Python
+3.13 (the Debian 13 target) with PyQt5 5.15.11. The core is also exercised
+on 3.11 in CI. The mill's bundle stays on 3.11. Any reason the CAM bundle
+should match 3.11 instead?
+
+## Change log
+
+- 2026-12-17: first implementation (headless core, LinuxCNC post, CLI, GUI,
+  Windows CI build).

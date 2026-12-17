@@ -1,0 +1,117 @@
+"""Light checks of the shared contracts (kept small on purpose)."""
+
+import json
+import os
+
+import pytest
+
+from conftest import EXAMPLES
+from convmill.app.workspace import OutputConflict, Workspace
+from convmill.core.model import Job, Operation, Placement
+from convmill.core.persistence import job_from_data
+from convmill.planning.schedule import schedule
+from convmill.tools.contract import EXPLICIT, INVALID, UNTAGGED, parse_tag
+
+
+def bracket():
+    ws = Workspace.open(os.path.join(EXAMPLES, "bracket.json"))
+    ws.load_tools(os.path.join(EXAMPLES, "tool.tbl"))
+    return ws
+
+
+def test_job_round_trip_keeps_unknown_data():
+    with open(os.path.join(EXAMPLES, "bracket-partial.json")) as fh:
+        data = json.load(fh)
+    data["future_field"] = {"x": 1}
+    data["operations"][0]["params"]["future_param"] = 3
+    data["operations"].append({"id": "op-x", "kind": "engrave_v9", "params": {"a": 1}})
+    job, report = job_from_data(data)
+    again = job.to_dict()
+    assert again["future_field"] == {"x": 1}
+    assert again["operations"][0]["params"]["future_param"] == 3
+    assert again["operations"][-1]["params"] == {"a": 1}
+    assert any("engrave_v9" in n for n in report.notes)
+    # incomplete values survive
+    assert again["operations"][1]["heights"]["bottom_z"] is None
+
+
+def test_newer_schema_opens_read_only():
+    job = Job.new().to_dict()
+    job["schema_version"] = 99
+    _, report = job_from_data(job)
+    assert report.read_only
+
+
+@pytest.mark.parametrize("comment,status", [
+    ("[BULL CR=0.0300 N=4] 3/8", EXPLICIT),
+    ("[BULL CR=1.2.3] bad", INVALID),            # review G2: never silently zeroed
+    ("[BULL] no radius", INVALID),
+    ("[THREAD A=60 ROWS=1 TL=0.03]", EXPLICIT),
+    ("[THREAD A=60 ROWS=3 TL=0.15]", INVALID),   # multi-form needs its pitch
+    ("[FLAT XX=1]", INVALID),
+    ("1/4 ball nose", UNTAGGED),
+])
+def test_tool_tags_are_strict(comment, status):
+    assert parse_tag(comment)[0] == status
+
+
+def test_bracket_generates_native_cycles_and_restart_map(tmp_path):
+    ws = bracket()
+    plan, findings = ws.check()
+    assert plan.complete and not [f for f in findings if f.blocking]
+    out = tmp_path / "b.ngc"
+    res = ws.generate(str(out), "inch")
+    text = out.read_text()
+    assert "G98 G83" in text and "G98 G82" in text and text.rstrip().endswith("M2")
+    assert "G3 " in text and "T5 M6" in text
+    assert res.text == text
+    gen = ws.job.generated
+    assert gen["output_digest"] and gen["line_map"] and gen["restart_candidates"]
+    lines = text.splitlines()
+    first = gen["line_map"][0]
+    assert "OP 01" in "\n".join(lines[first["first_line"] - 1:first["last_line"]])
+
+
+def test_expanded_drilling_when_cycles_are_off(tmp_path):
+    ws = bracket()
+    prof = ws.profile.duplicate("No cycles")
+    prof.output.native_cycles = False
+    ws.profiles.profiles[prof.id] = prof
+    ws.job.profile_id = prof.id
+    res = ws.generate(str(tmp_path / "x.ngc"), "mm")
+    code = "\n".join(l for l in res.text.splitlines() if not l.startswith(";"))
+    assert "G83" not in code and "G82" not in code and "G4 P0.2" in code
+    assert "G21" in res.text
+
+
+def test_modified_output_is_not_replaced(tmp_path):
+    ws = bracket()
+    out = tmp_path / "b.ngc"
+    ws.generate(str(out), "inch")
+    ws.generate(str(out), "inch")                 # unchanged file: fine
+    out.write_text(out.read_text() + "; hand edit\n")
+    with pytest.raises(OutputConflict):
+        ws.generate(str(out), "inch")
+
+
+def test_schedule_counts_and_by_tool_grouping():
+    job = Job.new()
+    job.placements = [Placement(id=f"p{i}", work_offset=w)
+                      for i, w in enumerate(("G54", "G55", "G56", "G57"))]
+    for name, tool in (("A", 1), ("B", 1), ("C", 2)):
+        o = Operation.new("drill", name)
+        o.id, o.tool = name, tool
+        job.operations.append(o)
+    for mode in ("by_blank", "by_operation", "by_tool"):
+        job.order_mode = mode
+        assert len(schedule(job)) == 12
+    job.operations.insert(1, Operation.new("profile", "D"))
+    job.operations[1].tool, job.operations[1].id = 2, "D"
+    pause = Operation.new("pause", "Inspect")
+    pause.id = "P"
+    job.operations.insert(3, pause)               # barrier between B and C
+    job.order_mode = "by_tool"
+    seq = [oc.op_id for oc in schedule(job)]
+    # A, B (T1) then D (T2) before the barrier; C after it
+    assert seq.index("P") > max(i for i, x in enumerate(seq) if x in ("A", "B", "D"))
+    assert min(i for i, x in enumerate(seq) if x == "C") > seq.index("P")

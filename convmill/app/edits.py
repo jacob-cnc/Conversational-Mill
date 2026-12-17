@@ -1,0 +1,121 @@
+"""Job edits shared by GUI and CLI-side tools. Callers checkpoint for undo.
+
+Operation memory (A5): a new operation copies the tool, cutting values,
+overrides, stepover, depth of cut, entry and allowances from the last
+operation of the same type in this job. Dimensions, geometry, XY start and
+Surface/Bottom Z are never inherited.
+"""
+
+from __future__ import annotations
+
+from typing import Optional
+
+from convmill.core import registry
+from convmill.core.ids import new_id
+from convmill.core.model import Feature, Heights, Job, Operation, Placement, WORK_OFFSETS
+
+NOT_INHERITED = {
+    "thread_mill": {"major_diameter", "pitch", "cut_diameter", "internal", "hand"},
+    "chamfer": {"width"},
+}
+
+
+def add_feature(job: Job, kind: str, **values) -> Feature:
+    k = registry.feature_kind(kind)
+    existing = {f.name for f in job.features}
+    n = 1
+    while f"{k.label} {n}" in existing:
+        n += 1
+    f = Feature.new(kind, f"{k.label} {n}", **values)
+    job.features.append(f)
+    return f
+
+
+def add_operation(job: Job, kind: str, feature_ids=(), after: Optional[str] = None) -> Operation:
+    spec = registry.operation_kind(kind)
+    compatible = [fid for fid in feature_ids
+                  if (f := job.feature(fid)) is not None
+                  and (not spec.feature_kinds or f.kind in spec.feature_kinds)]
+    op = Operation.new(kind, feature_ids=compatible)
+    source = next((o for o in reversed(job.operations) if o.kind == kind), None)
+    if source is not None and spec.category == "machining":
+        op.tool = source.tool
+        op.tool_seen = dict(source.tool_seen) if source.tool_seen else None
+        op.cutting = type(source.cutting).from_dict(source.cutting.to_dict())
+        h = source.heights
+        op.heights = Heights(feed_start=h.feed_start.clone(), retract=h.retract.clone())
+        skip = NOT_INHERITED.get(kind, set())
+        data = source.params.to_dict()
+        fresh = op.params.to_dict()
+        for key in skip:
+            data[key] = fresh.get(key)
+        op.params = type(op.params).from_dict(data)
+    names = {o.name for o in job.operations}
+    base = op.name
+    n = 2
+    while op.name in names:
+        op.name = f"{base} {n}"
+        n += 1
+    index = len(job.operations)
+    if after is not None:
+        index = next((i + 1 for i, o in enumerate(job.operations) if o.id == after), index)
+    job.operations.insert(index, op)
+    return op
+
+
+def duplicate_operation(job: Job, oid: str) -> Operation:
+    """Duplicate Operation reuses geometry (A4)."""
+    src = job.operation(oid)
+    copy = Operation.from_dict(src.to_dict())
+    copy.id = new_id("op")
+    copy.name = f"{src.name} copy"
+    job.operations.insert(job.operations.index(src) + 1, copy)
+    return copy
+
+
+def duplicate_feature(job: Job, fid: str) -> Feature:
+    src = job.feature(fid)
+    copy = Feature.from_dict(src.to_dict())
+    copy.id = new_id("f")
+    copy.name = f"{src.name} copy"
+    copy.source = {"from": "copy", "of": src.id}
+    job.features.insert(job.features.index(src) + 1, copy)
+    return copy
+
+
+def make_independent(job: Job, oid: str, fid: str) -> Feature:
+    """Give one operation its own copy of a shared feature."""
+    copy = duplicate_feature(job, fid)
+    op = job.operation(oid)
+    op.feature_ids = [copy.id if x == fid else x for x in op.feature_ids]
+    return copy
+
+
+def delete_operation(job: Job, oid: str) -> None:
+    """Deleting an operation keeps its geometry (A4)."""
+    job.operations = [o for o in job.operations if o.id != oid]
+    job.approvals = [a for a in job.approvals if a.subject != oid]
+
+
+def delete_feature(job: Job, fid: str) -> list:
+    """Remove a feature and its references. Returns the affected operations
+    (callers show them first and checkpoint before calling)."""
+    affected = job.users_of(fid)
+    for op in affected:
+        op.feature_ids = [x for x in op.feature_ids if x != fid]
+    job.features = [f for f in job.features if f.id != fid]
+    return affected
+
+
+def move_operation(job: Job, oid: str, new_index: int) -> None:
+    op = job.operation(oid)
+    job.operations.remove(op)
+    job.operations.insert(max(0, min(new_index, len(job.operations))), op)
+
+
+def add_placement(job: Job) -> Placement:
+    used = {p.work_offset for p in job.placements}
+    code = next((c for c in WORK_OFFSETS if c not in used), "G54")
+    p = Placement(id=new_id("pl"), work_offset=code, label=f"Blank {len(job.placements) + 1}")
+    job.placements.append(p)
+    return p

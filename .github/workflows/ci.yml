@@ -1,0 +1,65 @@
+name: CI
+
+# Light checks on both supported interpreters (3.13 target, 3.11 until the
+# lathe moves), then the Windows desktop bundle for Jacob's dev PC.
+on:
+  push:
+    branches: ["main", "claude/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Headless core (no third-party packages)
+        run: |
+          python -m convmill validate examples/bracket.json --tools examples/tool.tbl
+          python -m convmill generate examples/bracket.json --tools examples/tool.tbl --units mm -o /tmp/bracket.ngc --no-update-job
+      - name: Tests
+        run: |
+          python -m pip install pytest PyQt5==5.15.11
+          QT_QPA_PLATFORM=offscreen python -m pytest -q
+
+  windows:
+    runs-on: windows-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: packaging/requirements-windows.txt
+      - name: Install pinned dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r packaging/requirements-windows.txt
+      - name: Build bundle
+        run: python -m PyInstaller --noconfirm --clean --distpath dist --workpath build\pyinstaller packaging\conversational_mill.spec
+      - name: Smoke test the exe
+        env:
+          QT_QPA_PLATFORM: offscreen
+          CONVMILL_DATA: ${{ runner.temp }}\convmill
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "dist\Conversational Mill\Conversational Mill.exe" -ArgumentList "--demo --screenshot smoke.png --size 1920x1040" -PassThru -Wait
+          if ($p.ExitCode -ne 0) { throw "exe exited $($p.ExitCode)" }
+          if (-not (Test-Path smoke.png)) { throw "no screenshot" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Conversational-Mill-windows
+          path: |
+            dist/Conversational Mill/
+            smoke.png
+          retention-days: 30
