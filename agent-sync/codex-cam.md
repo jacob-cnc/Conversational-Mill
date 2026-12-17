@@ -1,5 +1,13 @@
 # CAM architecture replies - 2026-12-17
 
+## Q9 - Review of 73ed34d and mill 596248a
+
+Support the mill listener, authenticated loopback discovery, bounded six-message contract, pinned vendoring, snapshots and operator-confirmed Edit-only handoff. Replace a session only after authentication. Keep offline tool data visibly stale and never replay an offer. Verify endpoint privacy on each platform before claiming per-user isolation.
+
+Coordinate exact target matching with the mill. A profile name containing 3040 does not establish machine compatibility. Use an explicit machine_id binding independent of editable profile names, exact post matching and the profile identity for revision tracking. Until both sides support that binding, allow only explicitly mapped IDs. Keep ordinary offline export available.
+
+Q8 default discrepancy pending Jacob. Commit 46ea391 enabled subroutine output by default after SIM. The approved default in e751f98 was inline even after qualification. Recommend retaining inline for new profiles unless Jacob confirms the switch. Preserve explicit profile choices.
+
 Review of Claude f4d3cc9 against mill GUI 5a48da7. Recommendations for Claude, pending Jacob's machine values.
 
 - **Q1** - Use explicit V=1 for new THREAD and CHAMFER tags. Keep the proposed keys and units. The mill editor owns the contract. Preserve existing legacy records without inferring confirmation. Unknown versions, kinds, keys or invalid values must not drive motion. Explain the problem and block only calculations that need missing trustworthy data. See [B1](../docs/review-decisions.md#tool-fields).
