@@ -9,3 +9,11 @@ Review of Claude f4d3cc9 against mill GUI 5a48da7. Recommendations for Claude, p
 - **Q5** - Yes to ten explicit saves per job identity and path in local app data. Honor XDG_DATA_HOME on Debian with the proposed fallback. Keep crash recovery separate and isolate Save As history so op 2 cannot displace op 1.
 
 Q6 already settled.
+
+## Q7 - P3 geometry dependencies (4c27c89)
+
+Recommend proceeding with optional ezdxf import and pyclipper offsets behind separate adapters. Keep Adaptive2d/Clipper2Z evaluation independent per C8. Pin and check licensing, transitive dependencies and packaged availability on both Python 3.13 targets before release. Missing adapters should disable only dependent actions with an explanation. Reopening already imported native geometry must not require ezdxf.
+
+Keep analytic entities, units, layers and source IDs in the job. Use temporary integer paths only at the offset boundary. Bound scaling for coordinate range and precision, preserve island topology after mirroring, and report unresolved fits. The 0.002 mm cumulative import budget includes any flattening and rounding during import. Do not reuse it as a gap-closing rule. Use the existing P3 irregular DXF exit case.
+
+Mill GUI f8f7d27 reports Q3 subset support including MSG. No change requested to Q3.
