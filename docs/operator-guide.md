@@ -17,7 +17,7 @@ The status bar shows the units, the tool data source, and either **offline** or 
 - **Left:** **Program** (the operation list; drag to reorder, untick to suppress), **Geometry** and **Setup**.
 - **Middle:** the viewport. **Top**, **Front**, **Iso** and **Fit** change the view; mouse wheel zooms, drag pans, right-drag orbits.
 - **Right:** the inspector, which edits whatever is selected.
-- **Bottom:** **Findings** (what blocks output or needs your approval), **Sequence** and **Program output**.
+- **Bottom:** **Findings** (what blocks output or needs your approval), **Table** (all operations as a spreadsheet), **Sequence** and **Program output**.
 
 ## 3. A part from scratch
 
@@ -47,6 +47,7 @@ The mill's LinuxCNC tool table is the only tool list. On Windows use **Load tool
 
 | Task | How |
 | --- | --- |
+| Compare and change values side by side | Bottom tab **Table**: one row per operation (tool, Surface/Bottom Z, feeds, spindle, depth per pass, stepover, wall allowance). Select cells in one column and type: a value, `120%`, `+=0.01` or `-=0.01`; empty clears. One undo step |
 | Edit many at once | Select several operations (Ctrl or Shift-click), or use **Change all with same tool / same type**. Set feeds, RPM or Z to a value, a percentage or a shift. Undo reverts it in one step |
 | Separate finish pass | Tick a wall or floor finish, then **Extract wall finish** or **Extract floor finish** |
 | Corners a larger tool left | Pocket › **Rest: previous tool diameter** |

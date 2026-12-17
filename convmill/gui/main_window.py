@@ -223,7 +223,13 @@ class MainWindow(QMainWindow):
         self.output_view = QPlainTextEdit()
         self.output_view.setReadOnly(True)
         self.output_view.setLineWrapMode(QPlainTextEdit.NoWrap)
+        from convmill.gui.op_table import OperationTable
+        self.op_table = OperationTable()
+        self.op_table.edit.connect(self._table_edit)
+        self.op_table.toggled.connect(self._toggled)
+        self.op_table.activated.connect(self._select_subject)
         self.bottom.addTab(self.findings_panel, "Findings")
+        self.bottom.addTab(self.op_table, "Table")
         self.bottom.addTab(self.schedule_view, "Sequence")
         self.bottom.addTab(self.output_view, "Program output")
 
@@ -291,6 +297,7 @@ class MainWindow(QMainWindow):
         self.program.fill(self.ws.job, status, self.sel_ops)
         self.geometry.fill(self.ws.job, self.sel_features)
         self.setup.fill(self.ws.job, self.ws.job.display_units, self.ws.tools)
+        self.op_table.fill(self.ws.job, self.ws.job.display_units)
 
     def _title(self):
         name = os.path.basename(self.ws.path) if self.ws.path else "unsaved"
@@ -721,6 +728,32 @@ class MainWindow(QMainWindow):
         lookup = {o.id: o for o in self.ws.job.operations}
         self.ws.job.operations = [lookup[i] for i in ids if i in lookup]
         self.edited()
+
+    def _table_edit(self, cells, text):
+        """Typing in the operation table: every selected cell of that column."""
+        from convmill.app import op_table
+        if not cells:
+            return
+        job = self.ws.job
+        tools_before = {oid: job.operation(oid).tool for oid, _ in cells if job.operation(oid)}
+        try:
+            op_table.check(cells, text)       # refuse bad input before any undo step
+        except op_table.EntryError as e:
+            QMessageBox.information(self, "Operation table", str(e))
+            self._fill_lists()
+            return
+        self.ws.checkpoint()
+        changed, skipped = op_table.apply(job, cells, text, job.display_units)
+        for oid, before in tools_before.items():
+            op = job.operation(oid)
+            if op.tool != before and op.tool is not None:
+                self.ws.record_tool(op)
+        self.edited()
+        self._show_inspector(keep_scroll=True)
+        msg = f"Changed {changed} value(s)."
+        if skipped:
+            msg += " Skipped: " + "; ".join(skipped[:4]) + (" ..." if len(skipped) > 4 else "")
+        self.statusBar().showMessage(msg + " Undo reverts it.", 8000)
 
     def _toggled(self, oid, on):
         op = self.ws.job.operation(oid)

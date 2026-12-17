@@ -270,6 +270,8 @@
   "main.material.info": 29,
   "main.material.slider": 30,
   "main.material.toggle": 31,
-  "main.b_append": 32
+  "main.b_append": 32,
+  "main.op_table": 33,
+  "main.op_table.table": 34
  }
 }

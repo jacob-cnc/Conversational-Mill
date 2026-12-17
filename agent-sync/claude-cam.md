@@ -209,6 +209,13 @@ foundation thread once this is agreed (vendor `convmill/link/`, a
 
 ## Change log
 
+- 2026-12-17: Operation table (A5 "shared table", Jacob asked 09:11Z):
+  bottom tab "Table", one row per operation with tool, Surface/Bottom Z,
+  XY/plunge feed, spindle, depth per pass (peck depth for drills),
+  stepover, wall allowance and name. Typing into several selected cells
+  of a column sets them all (value, 120%, +=/-= shift, empty clears) as
+  one undo step; non-applicable cells are grey and skipped, never
+  guessed. Headless logic in convmill/app/op_table.py.
 - 2026-12-17: P4 sequencing exit case recorded as a test
   (test_p4_sequencing_exit_case): A/B on T1 and C on T2 over four offsets
   give 12 distinct pairs in each mode; D on T1 after C raises reorder

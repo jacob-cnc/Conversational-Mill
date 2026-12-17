@@ -492,3 +492,32 @@ def test_p4_sequencing_exit_case():
         seen.append(serial_assignments(plan)[e.id])
     assert seen[0] == seen[1] == seen[2]                  # same blank, same number
     assert [t for _, (t,) in seen[0]] == ["001", "002", "003", "004"]
+
+
+def test_operation_table_sets_scales_shifts_and_skips():
+    from convmill.app import op_table as T
+    ws = bracket()
+    job = ws.job
+    mach = [o for o in job.operations if not o.is_event]
+    event = next(o for o in job.operations if o.is_event)
+    feeds = {o.id: o.cutting.feed_xy for o in mach}
+    cells = [(o.id, "feed_xy") for o in mach] + [(event.id, "feed_xy")]
+    changed, skipped = T.apply(job, cells, "50%", "inch")
+    assert any(event.name in s for s in skipped)
+    for o in mach:
+        if feeds[o.id] is not None:
+            assert o.cutting.feed_xy == pytest.approx(feeds[o.id] * 0.5)
+    z = {o.id: o.heights.bottom_z for o in mach}
+    T.apply(job, [(o.id, "bottom_z") for o in mach], "-=1.27", "mm")       # 0.05 in deeper
+    for o in mach:
+        if z[o.id] is not None:
+            assert o.heights.bottom_z == pytest.approx(z[o.id] - 0.05)
+    T.apply(job, [(mach[0].id, "surface_z")], "2.54", "mm")
+    assert mach[0].heights.surface_z == pytest.approx(0.1)
+    assert T.text_of(T.BY_KEY["surface_z"], mach[0], "mm") == "2.5400"
+    with pytest.raises(T.EntryError):
+        T.apply(job, [(mach[0].id, "rpm")], "fast", "inch")
+    with pytest.raises(T.EntryError):
+        T.apply(job, [(mach[0].id, "name")], "  ", "inch")
+    _, skipped = T.apply(job, [(mach[0].id, "rpm")], "-5", "inch")
+    assert skipped                                         # never negative

@@ -80,7 +80,8 @@ Run `convmill doctor` on any machine to check its runtime.
 | Finishing extraction (wall or floor finish into its own operation, shared geometry, allowances kept) | Offline |
 | Change All by same tool or type (through the bulk panel) | Offline |
 | Serial carry-over to the next run (explicit Continue numbering) | Offline |
-| A spreadsheet-style shared table, outline (TrueType) fonts | Deferred |
+| Spreadsheet-style operation table (multi-cell set, percent, shift; one undo) | Offline |
+| Outline (TrueType) fonts | Deferred |
 | Rest machining (pocket, previous tool diameter) | Offline; SIM 09:09Z ([P1d note](p1d-adaptive-rest.md): GO) |
 | Adaptive clearing | Deferred ([P1d note](p1d-adaptive-rest.md): LGPL FreeCAD Adaptive2d as a separate optional engine after commissioning) |
 
