@@ -48,13 +48,15 @@ is the fixed kind/key set the version?
 manual tool change prompt and its program check, or should the post leave
 the retract to the mill's M6 handling?
 
-**Q3 · Program subset the mill must accept.** Output uses `G17 G90 G94 G40
+**Q3 · Handoff to the mill GUI: the program subset it must accept.** Output uses `G17 G90 G94 G40
 G49 G80 G91.1`, `G20/G21`, `G0/G1/G2/G3` (single-turn helices), `G4`,
 `G53` (tool change only), `G54`-`G59.3`, `G98/G99` with
 `G73/G81/G82/G83`, `M0/M1/M2/M3/M5/M6`, `(MSG, ...)` before stops and `;`
 comments. The mill's current subset lacks the cycles, G98/G99 and MSG.
-That is already queued in the mill GUI thread; this list is the exact
-target.
+Native-cycle support is next in the mill GUI foundation thread; this list
+is the exact target. Cycles are absolute mode only, no L repeats, Q > 0,
+P dwell in seconds for G82, and every cycle block group ends with `G80`.
+Arcs use incremental I/J (G91.1) and each helix block turns at most 360 deg.
 
 **Q4 · 3040 spindle range.** The factory profile uses 3000-24000 rpm as a
 placeholder and flags out-of-range values as errors. What does the VFD
@@ -65,10 +67,8 @@ allow?
 `~/.local/share/conversational-mill` on Debian), keyed by job identity and
 file location. Ten explicit saves are kept. OK as the default?
 
-**Q6 · Windows bundle interpreter.** The CAM's Windows bundle uses Python
-3.13 (the Debian 13 target) with PyQt5 5.15.11. The core is also exercised
-on 3.11 in CI. The mill's bundle stays on 3.11. Any reason the CAM bundle
-should match 3.11 instead?
+**Q6 · Settled (coordinator, 2026-12-17).** Both Windows bundles use Python
+3.13 with PyQt5 5.15.11 (mill 1cd4360). 5.15.9 crashes on 3.13.
 
 ## Change log
 
