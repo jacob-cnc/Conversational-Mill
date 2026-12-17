@@ -11,6 +11,7 @@
 #     --system-site-packages so Debian's PyQt5 5.15.11 and numpy are used
 #     (Debian 13 forbids pip into the system Python, PEP 668)
 #   - pip installs this checkout plus ezdxf and pyclipper into the venv
+#   - the adaptive C++ core from a CI wheel (built here only as a fallback)
 #   - ~/.local/bin/convmill, a menu entry and an icon
 #   - runs `convmill doctor` and prints the mill INI line
 set -eu
@@ -53,15 +54,24 @@ if ! "$VENV/bin/python" -m pip install --quiet --upgrade "$REPO"; then
     "$VENV/bin/python" -m pip install --quiet --upgrade --no-deps "$REPO"
 fi
 
-# Adaptive clearing's C++ core (optional): built here when a compiler is
-# present; otherwise the app uses the Python engine and doctor says so.
-if command -v c++ >/dev/null 2>&1 && command -v cmake >/dev/null 2>&1; then
+# Adaptive clearing's C++ core (optional). Normal route (Jacob, 2026-12-17):
+# the CI-built wheel, tested in CI, copied next to this script or into
+# native/wheels/ (CI artifact "convmill-adaptive-core-linux"). Fallback:
+# build it here when a compiler is present. Otherwise the app uses the
+# slower Python engine and `convmill doctor` says so.
+TAG=$("$VENV/bin/python" -c 'import sys; print(f"cp{sys.version_info[0]}{sys.version_info[1]}")')
+WHEEL=$(ls "$HERE"/convmill_adaptive_core-*-"$TAG"-*linux*.whl \
+           "$REPO"/native/wheels/convmill_adaptive_core-*-"$TAG"-*linux*.whl 2>/dev/null | sort | tail -n 1 || true)
+if [ -n "$WHEEL" ] && "$VENV/bin/python" -m pip install --quiet --no-index --force-reinstall --no-deps "$WHEEL"; then
+    echo "Adaptive core: installed $(basename "$WHEEL") (CI build)."
+elif command -v c++ >/dev/null 2>&1 && command -v cmake >/dev/null 2>&1; then
+    echo "No CI wheel for $TAG found: building the adaptive core here (fallback)." >&2
     if ! "$VENV/bin/python" -m pip install --quiet --upgrade "$REPO/native"; then
         echo "The adaptive C++ core did not build: adaptive clearing uses the Python engine." >&2
     fi
 else
-    echo "No C++ compiler/cmake: adaptive clearing uses the Python engine." >&2
-    echo "For the faster core: sudo apt install build-essential cmake python3-dev, then re-run." >&2
+    echo "No CI wheel for $TAG and no compiler: adaptive clearing uses the Python engine." >&2
+    echo "Copy the CI wheel (artifact convmill-adaptive-core-linux) into native/wheels/ and re-run." >&2
 fi
 
 ln -sf "$VENV/bin/convmill" "$BIN/convmill"

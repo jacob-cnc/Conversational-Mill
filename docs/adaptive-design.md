@@ -331,6 +331,10 @@ A person working alone would need about 2 to 4 weeks for phases 1 and 2.
   - **CI:** the Linux job runs the tests without the core, then builds it
     and runs the adaptive and parity tests again. The Windows job builds it
     with MSVC before PyInstaller (hidden import `convmill_adaptive_core`).
-  - **Debian:** `install.sh` builds the core when `c++` and `cmake` are
-    present. Otherwise it explains how to get them.
+  - **Debian (Jacob, 2026-12-17 17:17Z):** the CI-built wheel is the normal
+    route. CI job `linux-core` builds manylinux_2_28 wheels for cp313 (mill)
+    and cp311 (lathe), tests the cp313 one with the app, and uploads them as
+    `convmill-adaptive-core-linux`. `install.sh` installs the matching wheel
+    from next to itself or `native/wheels/`. It builds on the PC only as a
+    fallback.
   - **doctor:** `convmill doctor` reports the core.
