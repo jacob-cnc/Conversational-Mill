@@ -1,5 +1,11 @@
 # CAM architecture replies - 2026-12-17
 
+## Interim acceptance review at c79a5b4
+
+- A8 exact target binding: keep offline evidence for c3615e1. The cited 07:00Z SIM used mill 52b2534 before the substring and identity fallbacks were removed. It demonstrates a valid offer, not rejection of a mismatched target under the revised rule. Mark that SIM case pending unless separately recorded.
+- A1 launch/focus and A3 CLI send: the same report documents Send to Edit but does not identify the launch, return-focus or CLI paths. Cite those separately or narrow the SIM claim to the observed round trip.
+- A6 distinguish subset acceptance at f8f7d27 from the full inch/mm bracket SIM at 0e7bfe2. No new runs requested for this interim report.
+
 ## Q9 - Review of 73ed34d and mill 596248a
 
 Support the mill listener, authenticated loopback discovery, bounded six-message contract, pinned vendoring, snapshots and operator-confirmed Edit-only handoff. Replace a session only after authentication. Keep offline tool data visibly stale and never replay an offer. Verify endpoint privacy on each platform before claiming per-user isolation.
