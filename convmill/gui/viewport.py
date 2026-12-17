@@ -11,7 +11,7 @@ from __future__ import annotations
 import math
 
 from PyQt5.QtCore import QPointF, QRectF, Qt, pyqtSignal
-from PyQt5.QtGui import QColor, QFont, QPainter, QPen, QPolygonF
+from PyQt5.QtGui import QColor, QFont, QImage, QPainter, QPen, QPolygonF
 from PyQt5.QtWidgets import QWidget
 
 from convmill.geometry.features import GeometryIncomplete, outline_of, points_of
@@ -45,6 +45,7 @@ class Viewport(QWidget):
         self._fitted = False
         self.units = "inch"
         self.show_rapids = True
+        self.material = None              # (QImage, x0, y0, x1, y1) drawn under the top view
 
     # -- data ------------------------------------------------------------
     def set_content(self, features, strokes, selected_ops=(), selected_features=(), scope=""):
@@ -56,6 +57,10 @@ class Viewport(QWidget):
         if not self._fitted and (self.features or self.strokes):
             self.fit()
             self._fitted = True
+        self.update()
+
+    def set_material(self, image: "QImage | None", extent=None) -> None:
+        self.material = (image, *extent) if image is not None else None
         self.update()
 
     def set_view(self, name: str) -> None:
@@ -122,6 +127,10 @@ class Viewport(QWidget):
         p.fillRect(self.rect(), QColor(style.BG))
         if self.view_name == "top":
             self._grid(p)
+            if self.material is not None:
+                img, x0, y0, x1, y1 = self.material
+                a, b = self.pt(x0, y1), self.pt(x1, y0)
+                p.drawImage(QRectF(a, b), img)
         self._axes(p)
         self._geometry(p)
         self._paths(p)

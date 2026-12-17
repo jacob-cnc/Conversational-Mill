@@ -155,7 +155,16 @@
   "setup.table.field_unnamed_2": 20,
   "setup.table.field_unnamed_3": 21,
   "setup.table.field_unnamed_4": 22,
-  "setup.tools": 23
+  "setup.tools": 23,
+  "setup.form.box_stock": 24,
+  "setup.form.box_stock.b_enabled": 25,
+  "setup.form.box_stock.combo_shape": 26,
+  "setup.form.box_stock.field_bottom_z": 27,
+  "setup.form.box_stock.field_top_z": 28,
+  "setup.form.box_stock.field_x_max": 29,
+  "setup.form.box_stock.field_x_min": 30,
+  "setup.form.box_stock.field_y_max": 31,
+  "setup.form.box_stock.field_y_min": 32
  },
  "V": {
   "view": 1
@@ -186,6 +195,11 @@
   "main.status_hover": 23,
   "main.status_units": 24,
   "main.summary": 25,
-  "main.units_box": 26
+  "main.units_box": 26,
+  "main.material": 27,
+  "main.material.blank": 28,
+  "main.material.info": 29,
+  "main.material.slider": 30,
+  "main.material.toggle": 31
  }
 }

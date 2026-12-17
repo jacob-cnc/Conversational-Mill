@@ -27,6 +27,7 @@ from convmill.geometry.features import GeometryIncomplete
 from convmill.gui import inspect, style
 from convmill.gui.inspector import Inspector
 from convmill.gui.link_bridge import LinkBridge
+from convmill.gui.material_view import MaterialBar
 from convmill.gui.panels import FindingsPanel, GeometryPanel, ProgramPanel, SetupPanel
 from convmill.gui.viewport import Viewport
 from convmill.gui.worker import Planner
@@ -206,6 +207,9 @@ class MainWindow(QMainWindow):
         ct.setContentsMargins(0, 0, 0, 0)
         ct.setSpacing(0)
         ct.addWidget(views)
+        self.material = MaterialBar()
+        self.material.image.connect(self.viewport.set_material)
+        ct.addWidget(self.material)
         ct.addWidget(self.viewport, 1)
 
         self.bottom = QTabWidget()
@@ -328,6 +332,8 @@ class MainWindow(QMainWindow):
         self.a_generate.setEnabled(not self.ws.report.read_only)
         self._fill_lists()
         self._show_paths()
+        clear = self.ws.job.clearance_z if self.ws.job.clearance_z is not None else 0.5
+        self.material.plan_changed(plan, clear)
         if self.inspector.subject and self.inspector.subject[0] == "op":
             ctx_changed = self.inspector.subject[1] in plan.contexts
             if ctx_changed:
@@ -615,7 +621,10 @@ class MainWindow(QMainWindow):
 
     def _hover(self, x, y):
         u = self.ws.job.display_units
-        self.status_hover.setText(f"X {fmt(x, 'length', u, False)}  Y {fmt(y, 'length', u, False)}  ")
+        z = self.material.remaining(x, y)
+        stock = f"  stock Z {fmt(z, 'length', u, False)}" if z is not None else ""
+        self.status_hover.setText(f"X {fmt(x, 'length', u, False)}  Y {fmt(y, 'length', u, False)}"
+                                  f"{stock}  ")
 
     # -- files ---------------------------------------------------------------
     def _confirm_discard(self) -> bool:

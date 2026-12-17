@@ -135,6 +135,21 @@ class Placement(Record):
 
 
 @dataclass
+class Stock(Record):
+    """Optional blank for material simulation (A7/P5). Programming, preview
+    and output never need it. A cylinder is the round bar inscribed in the
+    X/Y box (diameter = the shorter side), axis vertical."""
+    enabled: bool = fld(False, label="Simulate material", unit=BOOL)
+    shape: str = fld("block", label="Stock shape", unit=CHOICE, choices=("block", "cylinder"))
+    x_min: Optional[float] = fld(-0.25, label="X min", unit=LENGTH)
+    y_min: Optional[float] = fld(-0.25, label="Y min", unit=LENGTH)
+    x_max: Optional[float] = fld(4.25, label="X max", unit=LENGTH)
+    y_max: Optional[float] = fld(3.25, label="Y max", unit=LENGTH)
+    top_z: Optional[float] = fld(0.0, label="Top Z", unit=LENGTH)
+    bottom_z: Optional[float] = fld(-0.5, label="Bottom Z", unit=LENGTH)
+
+
+@dataclass
 class Approval(Record):
     """An operator's acceptance of a finding, valid only while its inputs match."""
     code: str = fld("", form=False)
@@ -156,6 +171,7 @@ class Job(Record):
     order_mode: str = fld("by_blank", label="Order", unit=CHOICE, choices=ORDER_MODES)
     clearance_z: Optional[float] = fld(0.5, label="Clearance Z", unit=LENGTH,
                                        help="Absolute Z for travel between operations")
+    stock: Stock = fld(factory=Stock, record=Stock, form=True)
     placements: list = fld(factory=list, record=Placement, many=True, form=False)
     features: list = fld(factory=list, record=Feature, many=True, form=False)
     operations: list = fld(factory=list, record=Operation, many=True, form=False)

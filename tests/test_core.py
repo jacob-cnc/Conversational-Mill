@@ -206,3 +206,26 @@ def test_circular_pattern_size_puts_every_instance_on_the_circle():
     pat.params.size_as, pat.params.size, pat.params.start_angle = "radius", None, None
     first = pattern.instances(job, pat)[0].params       # blank: where the source is
     assert math.isclose(first.center_x, 1.0) and abs(first.center_y) < 1e-12
+
+
+def test_material_simulation_cuts_and_flags_rapids_through_stock():
+    import pytest
+    from convmill.simulation import material as M
+    if not M.available():
+        pytest.skip("numpy not installed")
+    ws = bracket()
+    plan, _ = ws.check()
+    assert not M.simulate(plan).blanks                          # no stock: unavailable
+    ws.job.stock.enabled = True
+    plan, _ = ws.check()
+    res = M.simulate(plan, ws.job.clearance_z)
+    assert len(res.blanks) == 2 and not res.not_simulated
+    pocket = next(o for o in ws.job.operations if o.name == "Bearing pocket")
+    step = 1 + [s.op_id for s in res.blanks[0].snapshots].index(pocket.id)
+    x, y = 2.0, 1.5 + 0.6                                       # inside the pocket, off the bore
+    assert res.remaining(0, 0, x, y) == 0.0
+    assert abs(res.remaining(0, step, x, y) - pocket.heights.bottom_z) < 1e-3
+    assert not any(b.rapids_in_material for b in res.blanks)
+    ws.job.clearance_z = -0.05                                  # travel inside the stock
+    plan, _ = ws.check()
+    assert any(b.rapids_in_material for b in M.simulate(plan, -0.05).blanks)

@@ -26,7 +26,7 @@ DXF import and irregular pockets with islands landed (Q7: ezdxf and
 pyclipper, bundled by default). Contour profiles post true G2/G3. Live
 link (Q9) done on the CAM side with a stand-in mill; the mill GUI side is
 next. CSV hole-centre import and engraving (Hershey single-stroke text,
-contour lines) done. Not done yet: engraving, adaptive/rest, stock and material
+contour lines) done. Material simulation first slice (P5) done. Not done yet: engraving, adaptive/rest, stock and material
 simulation, groups and locks, serial numbers.
 
 ## Open questions
@@ -199,6 +199,16 @@ foundation thread once this is agreed (vendor `convmill/link/`, a
   THREAD/CHAMFER tool kinds on the mill wait for Jacob's answer to Q1.
 
 ## Change log
+
+- 2026-12-17: Material simulation, first slice (P5, A7): optional job
+  stock (block or inscribed cylinder, Setup > Stock), per-blank height map
+  (numpy, cell size reported, at most 1M cells) cut by the planned path
+  with the cutter shape from explicit tool fields (flat assumed and listed
+  for untagged tools; ops without a diameter listed as not simulated).
+  Snapshot after every operation with a step slider, stock Z under the
+  cursor, rapids through material flagged. Labelled illustrative: it never
+  proves clearance. Not yet: fixtures, 3D view of the stock, region
+  queries beyond a point, adaptive/rest.
 
 - 2026-12-17: Engraving: text feature (four bundled Hershey fonts, notice
   in convmill/geometry/fonts/NOTICE.txt), Engrave operation on text and
