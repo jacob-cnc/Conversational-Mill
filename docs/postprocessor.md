@@ -33,6 +33,24 @@ Illustrative comments only, with no motion commands.
 
 Include generation date, post and profile versions, operation summary and optional estimated time in the full header. Group effective feeds and RPM by move purpose. Label surface, feed start, retract and target separately. Include the resolved serial when applicable. Omit irrelevant fields. Keep stable operation and placement IDs in the revision's line map even when comments are disabled. Unlike the lathe's [header reader](https://github.com/jacob-cnc/Industry-CAM-Engine/blob/ff97050/outputs/program_header.py), keep the JSON authoritative for editable stock and setup data.
 
-## Next discussion - custom blocks and preview continuity
+## Agreed manual events and reusable templates
 
-Proposal: keep each block named, visible, suppressible and included in review. Distinguish a one-time event from one repeated per blank. Show the resolved occurrence count in the sequence preview. When the interpreter cannot establish the resulting state, label downstream preview incomplete and identify the first affected operation. Never assume the incoming state survived unchanged. Preserve the existing controller review process.
+Support comments, mandatory pauses, optional stops and custom G-code blocks as named operations. Provide an inline syntax-highlighted editor for custom blocks. Allow renaming, reordering, duplication, suppression and grouping. Preserve authored text separately from generated sections.
+
+Let the operator choose once per program, once per work offset or once per tool group. Show the resolved count and each occurrence in the sequence preview. Mandatory pauses and custom blocks are sequencing barriers by default. Tool grouping must not move operations across a barrier. Allow explicit movable status while respecting locked groups. An inspection between roughing and finishing must stay between them.
+
+Export named custom blocks as reusable templates through the existing conversational JSON format. Retain the event name, type, content, frequency and barrier setting. Import an independent editable copy into the operation tree. Recompute occurrences for the destination job. Never import approvals or execute content on import.
+
+## Agreed preview coverage
+
+| Interpreter result | Review behavior |
+| --- | --- |
+| Fully interpreted | Include modeled effects in preview and simulation |
+| Partially interpreted | Identify which checks or effects are unavailable |
+| Unresolved state | Mark downstream results incomplete from the first affected operation. Never assume the incoming state survived unchanged |
+
+Keep editing and inspection available in every case. Preserve the controller's independent program review.
+
+## Next discussion - units in reusable blocks
+
+The GUI unit toggle selects output units at generation. Typed conversational dimensions can convert automatically. Arbitrary custom text may contain dimensional values, counters and references that look alike. Proposed policy: preserve the text verbatim, record whether it expects inches, millimeters or is unit-independent, and flag conflicting or unknown assumptions before generation. Apply this check to existing jobs after a unit switch as well as imported templates.
