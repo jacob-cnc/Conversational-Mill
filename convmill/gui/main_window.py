@@ -79,6 +79,13 @@ class MainWindow(QMainWindow):
         self.a_redo = act("Redo", self.redo, "Ctrl+Y")
         for a in (self.a_new, self.a_open, self.a_save, self.a_save_as):
             tb.addAction(a)
+        ex_menu = QMenu(self)
+        ex_menu.addAction("Bracket (fully programmed)", lambda: self.open_example("bracket.json"))
+        ex_menu.addAction("Bracket (partly programmed)",
+                          lambda: self.open_example("bracket-partial.json"))
+        ex_menu.addAction("Bracket (geometry only)",
+                          lambda: self.open_example("bracket-geometry.json"))
+        self._menu_button(tb, "Examples", ex_menu)
         tb.addSeparator()
         tb.addAction(self.a_undo)
         tb.addAction(self.a_redo)
@@ -570,6 +577,17 @@ class MainWindow(QMainWindow):
         self._adopt(ws)
         if ws.report.notes:
             QMessageBox.information(self, "Opened", "\n".join(ws.report.notes))
+
+    def open_example(self, name):
+        """Open a bundled example as an unsaved draft with its tool table."""
+        if not self._confirm_discard():
+            return
+        from convmill.gui.app import resource
+        with open(resource("examples", name), encoding="utf-8") as fh:
+            ws = Workspace.from_text(fh.read())
+        ws.profiles = self.ws.profiles
+        ws.load_tools(resource("examples", "tool.tbl"))
+        self._adopt(ws)
 
     def save_job(self) -> bool:
         if not self.ws.path or self.ws.report.read_only:

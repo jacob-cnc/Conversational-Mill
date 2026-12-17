@@ -16,6 +16,8 @@ a = Analysis(
     excludes=["tkinter", "matplotlib", "scipy", "numpy", "IPython", "pytest", "linuxcnc", "hal"],
     noarchive=False,
 )
+# Qt translations and unused plugins are not needed and only slow down swaps.
+a.datas = [d for d in a.datas if "translations" not in d[0]]
 pyz = PYZ(a.pure)
 exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="Conversational Mill",
           console=False, upx=False)
