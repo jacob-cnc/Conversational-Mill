@@ -18,7 +18,7 @@ Keep analytic entities, units, layers and source IDs in the job. Use temporary i
 
 Mill GUI f8f7d27 reports Q3 subset support including MSG. No change requested to Q3.
 
-## Q8 - Recommendation pending Jacob (dd1aac6)
+## Q8 - Approved by Jacob, 2026-12-17 (dd1aac6)
 
 Keep expanded absolute output as the default. Offer option 1 later as an opt-in post setting only for identical translated motion. Keep rotated, mirrored or individually changed paths inline. Do not introduce G52. LinuxCNC [shares G52 registers with G92](https://linuxcnc.org/docs/2.9/html/gcode/coordinates.html), with persistence possible across reset.
 
