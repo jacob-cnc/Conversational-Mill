@@ -146,7 +146,7 @@ def test_linked_pattern_edits_as_one_and_posts_a_parameter_subroutine(tmp_path):
     src = pocket.feature_ids[0]
     pat = edits.make_pattern(job, src, layout="linear", count=3, spacing_x=0.0, spacing_y=-3.0)
     assert pocket.feature_ids == [pat.id]
-    ws.profile.output.subroutines = True
+    assert ws.profile.output.subroutines            # on by default since the SIM pass
     plan, findings = ws.check()
     assert not plan.errors
     for f in findings:
@@ -160,7 +160,7 @@ def test_linked_pattern_edits_as_one_and_posts_a_parameter_subroutine(tmp_path):
     plan2, _ = ws.check()
     ids = {f.id for f in plan2.contexts[pocket.id].features}
     assert {f"{pat.id}~1", f"{pat.id}~3"} <= ids
-    ws.profile.output.subroutines = False          # default: inline instances
+    ws.profile.output.subroutines = False          # option off: inline instances
     plan3, _ = ws.check()
     from convmill.posts.linuxcnc import LinuxCNCPost
     inline = LinuxCNCPost().encode(plan3, "inch").text

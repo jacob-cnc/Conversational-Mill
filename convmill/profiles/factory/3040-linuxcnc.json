@@ -18,7 +18,7 @@
                    "work_offsets_g54_g59_3"],
   "work_offsets": ["G54", "G55", "G56", "G57", "G58", "G59", "G59.1", "G59.2", "G59.3"],
   "output": {"header": true, "tool_list": true, "operation_comments": true,
-             "runtime_estimate": true, "line_numbers": false, "native_cycles": true,
+             "runtime_estimate": true, "line_numbers": false, "native_cycles": true, "subroutines": true,
              "decimals_inch": 4, "decimals_mm": 3},
   "notes": "Travel and velocity from the mill's SIM config (config/sim/industry-mill-sim.ini). Spindle range is a placeholder until the VFD is commissioned."
 }

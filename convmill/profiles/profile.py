@@ -37,9 +37,10 @@ class OutputPrefs(Record):
     runtime_estimate: bool = fld(True, label="Runtime estimate", unit=BOOL)
     line_numbers: bool = fld(False, label="Line numbers (N10, N20...)", unit=BOOL)
     native_cycles: bool = fld(True, label="Use native drilling cycles", unit=BOOL)
-    subroutines: bool = fld(False, label="Linear/grid patterns as subroutines", unit=BOOL,
+    subroutines: bool = fld(True, label="Linear/grid patterns as subroutines", unit=BOOL,
                             help="o-word sub called once per instance with its X/Y shift "
-                                 "(#1, #2). Off until the mill GUI accepts o-word calls.")
+                                 "(#1, #2). Passes LinuxCNC 2.9.10 SIM with the mill GUI "
+                                 "(0d622b3). Off: every instance written out in full.")
     decimals_inch: int = fld(4, label="Inch decimals", unit=COUNT, minimum=4)   # LinuxCNC: fewer risks arc radius errors
     decimals_mm: int = fld(3, label="Metric decimals", unit=COUNT, minimum=3)
 

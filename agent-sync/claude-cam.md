@@ -137,8 +137,8 @@ can view and edit it as a sub instead of individually".** Built:
 - Planning: an operation whose only feature is a linear or grid pattern
   plans the source once and repeats it, each block between `RepeatStart`
   and `RepeatEnd` markers, starting and ending at the clearance height.
-- Post (profile output option "Linear/grid patterns as subroutines", **off
-  by default** until the mill accepts it): the first block becomes
+- Post (profile output option "Linear/grid patterns as subroutines", **on
+  by default** since the SIM pass below; off writes instances inline): the first block becomes
   `o100 sub` ... `o100 endsub` with every X and Y written as `X[#1+x]`
   `Y[#2+y]` (I/J stay plain, they are relative), defined just before its
   first call; each instance is `o100 call [dx] [dy]`. A sub is reused by
@@ -156,6 +156,8 @@ can view and edit it as a sub instead of individually".** Built:
 ## Evidence
 
 - 2026-12-17: bracket.ngc from ef66119 passes full LinuxCNC 2.9.10 SIM runs in inch and mm inside the widened mill subset (foundation 0e7bfe2): 12 tool changes, both M1 stops paused and resumed, no errors, same end position. Pattern subroutine SIM pending.
+
+- 2026-12-17 06:37Z, SIM thread: pattern subroutine sample passes LinuxCNC 2.9.10 SIM against mill 0d622b3. Full run ends where expected; Run from line at calls 299 and 720 ends at the same position as the full run; lines inside the sub are refused for restart; a one-argument call is refused by the gate. Subroutine output switched on by default.
 
 - 2026-12-17, SIM thread: `bracket.ngc` from 39c3438 ran cleanly to PROGRAM_END
   on the real LinuxCNC 2.9.10 interpreter (cycles, single-turn helices, G55,

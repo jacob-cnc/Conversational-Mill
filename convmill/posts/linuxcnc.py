@@ -77,7 +77,7 @@ class _Writer:
         self.line_map, self.restarts = [], []
         self.op_number = {o.id: i + 1 for i, o in enumerate(self.job.operations)}
         self.state = {"tool": None, "wcs": None, "rpm": None}
-        self.subs = bool(getattr(self.prefs, "subroutines", False))
+        self.subs = bool(getattr(self.prefs, "subroutines", True))
         self.param = False            # writing a subroutine body: X/Y as [#1+x] [#2+y]
         self.skip = False             # a repeated instance already covered by a call
         self.sub_numbers: dict = {}   # repeat key -> o-word number
