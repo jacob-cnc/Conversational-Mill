@@ -200,6 +200,12 @@ foundation thread once this is agreed (vendor `convmill/link/`, a
 
 ## Change log
 
+- 2026-12-17: Drawing edits (A4) on contours, exact (no tessellation):
+  reverse, close with a line, open/split at a vertex, extend or trim an
+  open end along its line or arc, join two open chains (either way round;
+  the second's operations move to the result). "Convert to contour" turns
+  a rectangle, circle or slot into an editable contour in place.
+  Window/crossing selection and a stacked-hit chooser are still open.
 - 2026-12-17: Stock outline (A7): Stock shape "outline" = a closed
   geometry feature (rectangle, circle, slot or contour, e.g. from DXF)
   extruded from Bottom Z to Top Z. "Use as stock outline" on the feature

@@ -328,7 +328,74 @@ class Inspector(QScrollArea):
         src = f.source or {}
         if src.get("from") == "dxf":
             lay.addRow("Source", QLabel(f"DXF layer {src.get('layer', '?')}"))
+        lay.addRow(self._contour_edits(f, units))
         return w
+
+    def _contour_edits(self, f, units):
+        """Drawing edits (A4): each applies at once and is one undo step."""
+        from PyQt5.QtWidgets import QLineEdit, QSpinBox
+        from convmill.core.units import from_display
+        box = QWidget()
+        v = QVBoxLayout(box)
+        v.setContentsMargins(0, 4, 0, 0)
+
+        def button(text, key, action, value=lambda: ""):
+            b = QPushButton(text)
+            b.setProperty("inspectKey", key)
+            b.clicked.connect(lambda: self.request.emit(f"cedit:{action}:{value()}", f.id))
+            return b
+        row = QHBoxLayout()
+        row.addWidget(button("Reverse", "cedit_reverse", "reverse"))
+        if not f.params.closed:
+            row.addWidget(button("Close with a line", "cedit_close", "close"))
+        row.addStretch(1)
+        v.addLayout(row)
+        n = len(f.params.segments or [])
+        if n:
+            row = QHBoxLayout()
+            spin = QSpinBox()
+            spin.setProperty("inspectKey", "cedit_vertex")
+            lo = 0 if f.params.closed else 1
+            spin.setRange(lo, max(lo, n - 1))
+            row.addWidget(QLabel("At vertex"))
+            row.addWidget(spin)
+            row.addWidget(button("Open here" if f.params.closed else "Split here",
+                                 "cedit_split", "split", lambda: spin.value()))
+            row.addStretch(1)
+            v.addLayout(row)
+        if not f.params.closed:
+            row = QHBoxLayout()
+            dist = QLineEdit()
+            dist.setProperty("inspectKey", "cedit_distance")
+            dist.setPlaceholderText("± distance")
+            dist.setToolTip("Positive extends the chosen end along its line or arc, "
+                            "negative trims it")
+            dist.setMaximumWidth(110)
+
+            def inch():
+                try:
+                    return from_display(float(dist.text()), LENGTH, units)
+                except ValueError:
+                    return ""
+            row.addWidget(dist)
+            row.addWidget(QLabel("mm" if units == "mm" else "in"))
+            row.addWidget(button("Start", "cedit_extend_start", "extend_start", inch))
+            row.addWidget(button("End", "cedit_extend_end", "extend_end", inch))
+            row.addStretch(1)
+            v.addLayout(row)
+            others = [g for g in self.ws.job.features
+                      if g.kind == "contour" and g.id != f.id and not g.params.closed]
+            if others:
+                row = QHBoxLayout()
+                pick = QComboBox()
+                pick.setProperty("inspectKey", "cedit_join_pick")
+                for g in others:
+                    pick.addItem(g.name, g.id)
+                row.addWidget(QLabel("Join with"))
+                row.addWidget(pick, 1)
+                row.addWidget(button("Join", "cedit_join", "join", lambda: pick.currentData()))
+                v.addLayout(row)
+        return box
 
     # -- feature ---------------------------------------------------------
     def show_feature(self, ws, f):
@@ -365,6 +432,8 @@ class Inspector(QScrollArea):
         acts = (("Duplicate…", "duplicate_feature"), ("Delete", "delete_feature"))
         if f.kind in ("rectangle", "circle", "slot", "contour"):
             acts += (("Use as stock outline", "stock_outline"),)
+        if f.kind in ("rectangle", "circle", "slot"):
+            acts += (("Convert to contour", "to_contour"),)
         for label, act in acts:
             b = QPushButton(label)
             b.setProperty("inspectKey", act)

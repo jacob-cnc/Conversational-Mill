@@ -646,6 +646,23 @@ class MainWindow(QMainWindow):
             self._op_action("duplicate", ident)
         elif action == "delete_op":
             self._op_action("delete", ident)
+        elif action == "to_contour" or action.startswith("cedit:"):
+            self.ws.checkpoint()
+            try:
+                if action == "to_contour":
+                    edits.to_contour(self.ws.job, ident)
+                else:
+                    _, what, value = action.split(":", 2)
+                    if what in ("extend_start", "extend_end") and value == "":
+                        raise ValueError("Enter a distance: positive extends, negative trims.")
+                    edits.contour_edit(self.ws.job, ident, what, value or None)
+            except ValueError as e:
+                QMessageBox.information(self, "Edit contour", str(e))
+                return
+            self.edited()
+            self._fill_lists()
+            if self.ws.job.feature(ident):
+                self.inspector.show_feature(self.ws, self.ws.job.feature(ident))
         elif action == "stock_outline":
             self.ws.checkpoint()
             try:

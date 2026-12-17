@@ -450,6 +450,10 @@ def _update_codes_main() -> int:
         names.update(assign_names(win))
     text = edits.add_feature(job, "text")         # kinds the demo job lacks
     edits.add_operation(job, "engrave", [text.id])
+    for k in range(2):                            # open contours: every drawing-edit control
+        edits.add_feature(job, "contour", closed=False, segments=[
+            {"t": "L", "x0": k, "y0": 0.0, "x1": k + 1.0, "y1": 0.0},
+            {"t": "L", "x0": k + 1.0, "y0": 0.0, "x1": k + 1.0, "y1": 1.0}])
     edits.make_group(job, [o.id for o in job.operations[:2]], "Codes group")
     win.reload_all()
     subjects = [("op", o.id) for o in job.operations] + [("f", f.id) for f in job.features]

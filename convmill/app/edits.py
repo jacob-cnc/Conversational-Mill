@@ -73,6 +73,85 @@ def duplicate_operation(job: Job, oid: str) -> Operation:
     return copy
 
 
+def _segments(f):
+    from convmill.geometry.contour import segment_from_dict
+    return tuple(segment_from_dict(d) for d in f.params.segments or [])
+
+
+def _set_segments(f, segs, closed: bool) -> None:
+    from convmill.geometry.contour import segment_to_dict
+    f.params.segments = [segment_to_dict(s) for s in segs]
+    f.params.closed = closed
+
+
+def to_contour(job: Job, fid: str) -> Feature:
+    """Turn a rectangle, circle or slot into an editable contour in place
+    (same id, so operations keep it); the shape is unchanged."""
+    from convmill.geometry.features import shape_of
+    f = job.feature(fid)
+    if f.kind not in ("rectangle", "circle", "slot"):
+        raise ValueError(f"{f.name} is not a rectangle, circle or slot")
+    path = shape_of(f).path()
+    cls = registry.feature_kind("contour").params
+    f.kind, f.params = "contour", cls()
+    _set_segments(f, path.segments, True)
+    return f
+
+
+def contour_edit(job: Job, fid: str, action: str, value=None) -> list:
+    """Apply a drawing edit to a contour feature (A4). Returns the features
+    created or changed. ``action``: reverse, close, split (value = vertex),
+    extend_start / extend_end (value = inch, negative trims), join (value =
+    the other contour's id; it is merged in and removed, its operations
+    moved to the result)."""
+    from convmill.geometry import edit as E
+    f = job.feature(fid)
+    if f is None or f.kind != "contour":
+        raise ValueError("pick a contour")
+    segs, closed = _segments(f), bool(f.params.closed)
+    if not segs:
+        raise ValueError(f"{f.name} has no segments")
+    if action == "reverse":
+        _set_segments(f, E.reverse(segs), closed)
+        return [f]
+    if action == "close":
+        _set_segments(f, E.close(segs), True)
+        return [f]
+    if action in ("extend_start", "extend_end"):
+        if closed:
+            raise ValueError("open the contour first (split it at a vertex)")
+        _set_segments(f, E.extend(segs, action.split("_")[1], float(value)), False)
+        return [f]
+    if action == "split":
+        parts = E.split(segs, closed, int(value))
+        _set_segments(f, parts[0], False)
+        out = [f]
+        if len(parts) > 1:
+            g = Feature.from_dict(f.to_dict())
+            g.id, g.name = new_id("f"), f"{f.name} (split)"
+            _set_segments(g, parts[1], False)
+            job.features.insert(job.features.index(f) + 1, g)
+            out.append(g)
+        return out
+    if action == "join":
+        other = job.feature(value)
+        if other is None or other.kind != "contour" or other.id == f.id:
+            raise ValueError("pick another contour to join")
+        if closed or other.params.closed:
+            raise ValueError("only open chains can be joined")
+        if any(g.kind == "pattern" and g.params.source == other.id for g in job.features):
+            raise ValueError(f"{other.name} is repeated by a pattern; join it the other way round")
+        joined, now_closed = E.join(segs, _segments(other))
+        _set_segments(f, joined, now_closed)
+        for o in job.operations:
+            if other.id in o.feature_ids:
+                o.feature_ids = [f.id if i == other.id else i for i in o.feature_ids]
+                o.feature_ids = list(dict.fromkeys(o.feature_ids))
+        job.features.remove(other)
+        return [f]
+    raise ValueError(f"unknown edit {action}")
+
+
 def use_as_stock_outline(job: Job, fid: str) -> None:
     """Make a closed geometry feature the stock outline (A7) and fit the
     stock X/Y box around it; Z top and bottom are kept."""

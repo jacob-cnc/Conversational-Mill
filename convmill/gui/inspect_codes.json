@@ -168,7 +168,18 @@
   "inspector.box_dimensions.field_line_spacing": 152,
   "inspector.b_delete_feature": 153,
   "inspector.b_duplicate_feature": 154,
-  "inspector.b_stock_outline": 155
+  "inspector.b_stock_outline": 155,
+  "inspector.b_to_contour": 156,
+  "inspector.box_contour": 157,
+  "inspector.box_contour.b_cedit_close": 158,
+  "inspector.box_contour.b_cedit_extend_end": 159,
+  "inspector.box_contour.b_cedit_extend_start": 160,
+  "inspector.box_contour.b_cedit_join": 161,
+  "inspector.box_contour.b_cedit_reverse": 162,
+  "inspector.box_contour.b_cedit_split": 163,
+  "inspector.box_contour.combo_cedit_join_pick": 164,
+  "inspector.box_contour.field_cedit_distance": 165,
+  "inspector.box_contour.spin_cedit_vertex": 166
  },
  "P": {
   "program": 1,

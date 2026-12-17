@@ -267,3 +267,35 @@ def test_dxf_export_round_trips_outlines_exactly(tmp_path):
         assert match, f.name                          # same exact outline came back
     n_circles = sum(1 for f in job.features if f.kind == "circle")
     assert sum(1 for g in back if g.kind == "circle") >= n_circles
+
+
+def test_contour_drawing_edits_stay_exact():
+    import math
+    from convmill.geometry.features import shape_of
+    ws = Workspace()
+    job = ws.job
+    rect = edits.add_feature(job, "rectangle", center_x=1.0, center_y=1.0, width=2.0,
+                             height=1.0, corner_radius=0.25)
+    area = abs(shape_of(rect).path().signed_area())
+    edits.to_contour(job, rect.id)
+    assert rect.kind == "contour" and abs(abs(shape_of(rect).path().signed_area()) - area) < 1e-12
+    n = len(rect.params.segments)
+    edits.contour_edit(job, rect.id, "split", 2)               # open the loop at vertex 2
+    assert not rect.params.closed and len(rect.params.segments) == n
+    a, b = edits.contour_edit(job, rect.id, "split", 3)        # now two open chains
+    assert len(a.params.segments) + len(b.params.segments) == n
+    edits.contour_edit(job, b.id, "reverse")
+    edits.contour_edit(job, a.id, "join", b.id)                 # either way round
+    assert job.feature(b.id) is None and rect.params.closed
+    assert abs(abs(shape_of(rect).path().signed_area()) - area) < 1e-12
+    line = edits.add_feature(job, "contour", closed=False,
+                             segments=[{"t": "L", "x0": 0, "y0": 0, "x1": 1, "y1": 0}])
+    edits.contour_edit(job, line.id, "extend_end", 0.5)
+    edits.contour_edit(job, line.id, "extend_start", -0.25)
+    s = line.params.segments[0]
+    assert (s["x0"], s["x1"]) == (0.25, 1.5)
+    arc = edits.add_feature(job, "contour", closed=False,
+                            segments=[{"t": "A", "cx": 0, "cy": 0, "r": 1.0, "a0": 0.0,
+                                       "sweep": math.pi / 2}])
+    edits.contour_edit(job, arc.id, "extend_end", -math.pi / 4)  # trim half the arc length
+    assert abs(arc.params.segments[0]["sweep"] - math.pi / 4) < 1e-12
