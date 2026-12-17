@@ -9,7 +9,7 @@
 | B1 tool fields drive motion | **Agreed** |
 | B2 first output inside today's SIM subset | **Rejected.** Expand the SIM check as needed for the CAM scope. B2 is rewritten below as required mill-side work |
 | B3 no native canned cycles | **Under discussion.** Jacob asked whether the preview can handle LinuxCNC cycles. Answer added under B3 |
-| B4 pinned runtime | **Under discussion.** Jacob proposes upgrading the lathe stack so neither machine lags. Options added under B4 |
+| B4 pinned runtime | **Decided 03:37Z: Debian 13 on both PCs, mill first.** Mill commissions on Debian 13, Python 3.13, LinuxCNC 2.9.10, PyQt5. The lathe follows later from a rollback disk image. CAM targets Python 3.13 and still runs on 3.11 until the lathe moves |
 | C3 smaller P2 demo | **Rejected.** P2 keeps its full scope. C3 is withdrawn |
 
 Compared commits:
@@ -54,7 +54,7 @@ Review only. No code, no machine changes.
 
 **Tradeoff.** Native cycles give short, readable programs that an operator can adjust at the machine, such as changing Q. Expanded drilling avoids the three rows above. Both are workable. Native cycles are about one focused mill-side change set plus the equivalence test. My earlier reservation was the cost of those three pieces, not a LinuxCNC limitation.
 
-### B4 · Runtime stack (A2, P1a, P6) · under discussion
+### B4 · Runtime stack (A2, P1a, P6) · decided: option 1
 
 **Evidence.** The mill's `runtime/` agreement matches the lathe: Debian 12, `/usr/bin/python3` 3.11.2, LinuxCNC 2.9.6 with its own `linuxcnc` and `hal` modules, Debian PyQt5 5.15.9, NumPy 2.4.5, PyQtGraph 0.14.0. The lathe's constraint list already pins Shapely 2.1.2 and ezdxf 1.4.4, which CAM can use. The architecture doesn't mention runtime pins. The backend matrix links Qt 6 docs for local sockets, and `pyclipper` wraps Clipper 1, not Clipper2.
 
@@ -102,7 +102,6 @@ Review only. No code, no machine changes.
 ## Open questions for Jacob
 
 1. **B3.** Native cycles with the mill-side work above, or expanded drilling only? Both are workable.
-2. **B4.** Upgrade both PCs to Debian 13 (recommended, mill first, lathe after with a disk image for rollback), stay on Debian 12 for now, or port to PyQt6?
 
 ## Overlap to avoid
 
