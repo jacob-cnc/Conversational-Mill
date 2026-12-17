@@ -2,13 +2,13 @@
 
 Standalone, general-purpose conversational milling CAM for 2.5D work. The first supported machine will be the **3040 mill running LinuxCNC**. This repository currently contains planning documents only.
 
-## Design review 0.1
+## Design review 0.2
 
 1. [Formal architecture specification](docs/architecture.md)
 2. [Phased implementation plan and acceptance criteria](docs/implementation-plan.md)
 3. [Claude review brief and open decisions](docs/claude-review.md)
 
-The design is ready for review. Implementation awaits Jacob's approval.
+The [review dispositions](docs/review-decisions.md) update the design after Claude review of 0.1. Implementation awaits Jacob's approval.
 
 ## Operator workflow
 

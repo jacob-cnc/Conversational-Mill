@@ -1,4 +1,4 @@
-# Conversational Mill | Architecture specification 0.1
+# Conversational Mill | Architecture specification 0.2
 
 **Design baseline for review · 2026-12-16**
 
@@ -92,7 +92,7 @@ Adaptive clearing and rest machining are high-priority, independently deferrable
 
 Program a part once. Repeat it over ordered work offsets by complete blank, operation or tool. Preserve authored order by default. Show the exact move across intervening tools and require explicit approval before reordering. Group locks keep enabled members together. Default groups are organizational. Honor [manual events, barrier rules, frequencies, block units and post conventions](postprocessor.md). Display the resolved schedule including repeated operations, serials and intervening events before posting.
 
-One common pipeline serves all clients. Resolve inputs and dependencies, schedule occurrences, plan movements, encode a candidate, interpret its actual bytes and map results to source records. Distinguish intended geometry from the interpreted result. Native cycles require equivalent behavior across the post, interpreter, preview, validation and restart. Otherwise use a verified expanded equivalent or identify the unsupported case.
+One common pipeline serves all clients. Resolve inputs and dependencies, schedule occurrences, plan movements, encode a candidate, interpret its actual bytes and map results to source records. Distinguish intended geometry from the interpreted result. Native G73/G81/G82/G83 are first-release requirements for the 3040. Preserve expanded equivalents for unsupported targets. Native cycles require equivalent behavior across the post, interpreter, preview, validation and restart. Otherwise use a verified expanded equivalent or identify the unsupported case.
 
 Live Geometry responds to edits. Toolpath and Simulation run on demand for selected operation, through selection or entire program. Partial scopes stay in memory, label missing predecessor assumptions and never replace production output. Show rapid and cutting motion, direction, centerline, highlighted operations, placements and estimated time. Review and playback belong to the precise revision displayed.
 
@@ -111,10 +111,10 @@ Stock is optional. Without it allow programming, path preview and output, and st
 
 Plan for playback, queryable remaining material and later optional stock-aware planning. Use interpreted moves, per-operation snapshots and playback seek. Keep stock representation replaceable. Expose resolution, coverage, uncertainty and unknown states. A coarse height map or illustrative cutter cannot establish clearance or justify skipping cuts. Evaluate tiled heights first and compare polygon sections independently.
 
-LinuxCNC's tool table is the only editable tooling source. Reference native fields through the connected GUI or a clearly marked offline snapshot. Type dropdowns and tagged comments can illustrate shape. They cannot change motion, approvals, feeds or eligibility indirectly through stock queries. Request missing operation dimensions locally. Do not require a complete assembly.
+LinuxCNC's tool table remains the only editable tooling source. Use the [validated tool contract](review-decisions.md#tool-fields) for native dimensions and explicit versioned fields. Guessed types, drawing defaults and malformed tags cannot drive motion or qualify stock. Keep operation overrides visible and flag conflicts. Do not require a complete assembly.
 
 ## A8. Deployment and review boundary
 
 Follow [machine profiles](machine-profiles.md) for target selection and protected defaults. Keep a common read-only data contract across processes. CAM offers an output path, digest, job revision and target identity to Edit. The mill rechecks freshness and preserves unsaved edits. Return the actual accepted identity or explicit rejection. Never auto-load, auto-start, replay stale requests or silently replace the active program. Offline work remains available after disconnection.
 
-The [research index](../README.md#planning-record) preserves source reviews and earlier examples. This specification and the three linked topic documents govern current product scope. Review proposals separately before treating them as requirements.
+The [0.2 integration decisions](review-decisions.md) govern runtime, window placement, shared code, SIM coverage and restart candidates. The [research index](../README.md#planning-record) preserves source reviews and earlier examples. This specification and the linked topic documents govern current product scope. Review proposals separately before treating them as requirements.

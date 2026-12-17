@@ -19,7 +19,7 @@ Ship a protected, read-only 3040 factory profile. Operators can create, duplicat
 
 Include machine name, model, revision, axes, travel, maximum feeds and rapids, spindle limits and directions, tool-change method, tool-table interface, controller family, supported capabilities, post selection and output preferences. Keep controller-specific posting rules separate so several machines can share one post. A custom profile does not confer verified machine support.
 
-A capability needs support from the machine, the post and the receiving application's review path. LinuxCNC interpreter support alone does not establish readiness. The current 3040 SIM review subset needs work for thread helices, multiple offsets and native cycles.
+A capability needs support from the machine, the post and the receiving application's review path. LinuxCNC interpreter support alone does not establish readiness. The [0.2 runtime and display requirements](review-decisions.md) apply to the 3040. The current 3040 SIM review subset needs work for thread helices, multiple offsets and native cycles.
 
 ## Target selection and offline use
 

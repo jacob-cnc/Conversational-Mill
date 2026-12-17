@@ -1,6 +1,6 @@
-# Claude review brief | Conversational Mill 0.1
+# Claude review brief | Conversational Mill 0.2
 
-**Requested action: architecture review only.** Please return findings before implementation. Do not start a feature branch, modify machine controls, run hardware or treat this as release authorization. Jacob will approve the implementation handoff separately.
+**Follow-up review only.** Compare the [0.2 dispositions](review-decisions.md) against [Claude review 0.1](https://github.com/jacob-cnc/Conversational-Mill/blob/5a54ba1/docs/reviews/claude-review-0.1.md). Only report remaining gaps or regressions. Please return findings before implementation. Do not start a feature branch, modify machine controls, run hardware or treat this as release authorization. Jacob will approve the implementation handoff separately.
 
 ## Reading order
 
@@ -15,7 +15,7 @@
 | R1 | What belongs in the shared package? | Versioned data records and validation only. One user-local connection for snapshots and Edit review, no controller commands | P1b |
 | R2 | How does a headless caller resolve missing display context? | Require explicit output units, target and destination. Return approval-required and conflict findings without unattended acceptance | P1a |
 | R3 | How should profile or post changes affect existing results? | Preserve drafts, identify stale output by digest and relevant input revisions, recheck before handoff | P1a |
-| R4 | Can the 3040 review thread milling, offsets and cycles? | Prioritize helical arc review. Identify interpreter, preview, subset and restart gaps separately. Scope initial cutter and thread families explicitly | P1c |
+| R4 | Can the 3040 review thread milling, offsets and cycles? | Verify P1c includes native cycles, repeat holes, restart candidates and the expanded fallback. Identify unverified cases | P1c |
 | R5 | Can a local retract override a shared plane? | Distinguish a job default from a minimum for transfers. Review in the relevant coordinate frames. Escalate confirmed fixture conflicts separately from intentional stock overlap | P2 |
 | R6 | How do locked groups, events and serials interact? | Treat a lock as one unit per blank, bind serials before ordering, expose ambiguous event counts and keep preview/regeneration from consuming numbers | P4 |
 | R7 | Can optional geometry engines stay isolated? | Assess C++20 and Clipper2Z packaging, reuse rights, actual tolerance semantics and fit with optional stock. Keep a nonadaptive baseline | P1d |

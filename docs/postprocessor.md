@@ -4,7 +4,7 @@
 
 Use a common ordered representation of positioning, cutting moves, arcs, helices, tool changes, feed and spindle changes, work offsets, drilling cycles, pauses and operation identifiers. Preserve operation intent through planning. Use native LinuxCNC cycles where supported and equivalent expanded moves otherwise. Preview the actual posted revision for final review.
 
-Ship one protected LinuxCNC post. Allow profile preferences for header, tool list, operation comments, runtime estimate, line numbers, validated numerical precision, supported arc formats and use of supported canned cycles. Output units follow the GUI at generation. Keep controller capabilities separate from presentation settings. Defer user-executable posts.
+Ship one protected LinuxCNC post. Include native G73/G81/G82/G83 with G98/G99 on the 3040 and verified expanded fallback where needed. Export restart candidates bound to the posted revision. The receiving GUI independently evaluates each request under the [SIM and restart contract](review-decisions.md#sim-coverage-and-restart). Allow profile preferences for header, tool list, operation comments, runtime estimate, line numbers, validated numerical precision, supported arc formats and use of supported canned cycles. Output units follow the GUI at generation. Keep controller capabilities separate from presentation settings. Defer user-executable posts.
 
 Header and footer customization is limited to presentation and informational comments. Emit user text as inert comments, including every line of multiline text. Keep required program setup and termination under post control. Place user G-code only in named custom blocks in the operation tree. Never treat an imported header or footer as executable text.
 
