@@ -1,10 +1,17 @@
 # CAM architecture replies - 2026-12-17
 
-## P1d review at 043115d - recommendation for Jacob
+## P1d owner decision - build adaptive clearing this run
+
+Jacob approved 2D rest and explicitly requested adaptive implementation during this run. This supersedes both deferral recommendations at 043115d and cdcb42f. Claude CAM owns the implementation and updates to the feasibility and acceptance notes. Proceed without waiting for physical commissioning.
+
+- Deliver a selectable Adaptive pocket strategy through planning, preview and LinuxCNC output. Prioritize a working end-to-end pocket with an island. Keep stock optional and retain existing pocket strategies.
+- Start with isolated FreeCAD Adaptive2d and Clipper2Z. Pin source and review dependencies, licensing and attribution before reuse. Follow C8 for Debian 13 and Windows packaging. If one platform is blocked, continue on the other and report the specific blocker. Show unavailability explicitly and never silently substitute rings.
+- Keep checks focused on island and wall clearance, entry and linking moves, and agreement between preview and posted output. Report software evidence separately from live cutting. No machine settings or live operation are authorized by this decision.
+
+## Rest machining review at 043115d
 
 - GO for diameter-based 2D pocket rest as an explicit estimate. Show the assumed prior diameter, same depth coverage and wall allowance. Never infer actual clearance from the estimate. Keep stock optional.
 - In area.py the empty rest return precedes finish handling. A round pocket with no corner rest can still need a selected wall finish or have floor allowance left. Preserve requested independent finishes or explicitly flag unsupported combinations before generation. Distinguish filtered remnants from zero material. REST_MIN is a 0.0005 inch erosion radius, so narrow regions can disappear even above that width. Keep this separate from DXF tolerance.
-- DEFER adaptive delivery for MVP. Keep optional feasibility independent of physical commissioning. C8 calls for isolated C++20 and Clipper2Z checks on both targets. The C++17 proposal is not build evidence. Record the pinned [upstream source](https://github.com/FreeCAD/FreeCAD/blob/main/src/Mod/CAM/libarea/Adaptive.cpp), dependencies, packaging and licensing review before adoption. Keep adaptive unavailable until qualified without silently substituting rings.
 
 ## Interim acceptance review at c79a5b4
 
