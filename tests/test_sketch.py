@@ -228,7 +228,7 @@ def test_boss_keeps_the_shape_and_clears_around_it():
     ws, (c,), op = _pocket_job(circ, mode="boss", boss_margin=0.5)
     rt = ws.check()[0].contexts[op.id].tool_radius
     d = [math.hypot(x, y) for x, y in _cuts(ws, op)]
-    assert min(d) >= 0.5 + rt - 1e-3 and max(d) <= 0.5 + 0.5 + rt + 1e-3
+    assert min(d) >= 0.5 + rt - 1e-3 and max(d) <= 0.5 + 0.5 - rt + 1e-3   # band = margin
     box = ("rectangle", dict(center_x=0, center_y=0, width=3, height=3))
     ws, (c, bx), op = _pocket_job(circ, box, mode="boss")
     op.params.roles = {bx.id: "boundary"}

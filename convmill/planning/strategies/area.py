@@ -84,9 +84,11 @@ def pocket_region(ctx):
             outer = poly.region(bounds, [])
         else:
             margin = p.boss_margin if p.boss_margin else 2 * ctx.tool_radius
-            if margin <= 0:
-                raise PlanError("incomplete", "a boss needs a boundary shape or a margin")
-            outer = poly.offset(kept, margin + ctx.tool_radius)
+            if margin < 2 * ctx.tool_radius - 1e-9:
+                raise PlanError("tool_too_large",
+                                f"the boss margin ({margin:.4f} in) is narrower than the "
+                                f"tool ({2 * ctx.tool_radius:.4f} in)")
+            outer = poly.offset(kept, margin)      # cleared band is exactly the margin
         region = poly.boolean(outer, kept, "minus")
         if region.empty:
             raise PlanError("incomplete", "the boundary does not reach around the kept shapes")

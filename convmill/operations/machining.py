@@ -70,8 +70,9 @@ class PocketParams(Record):
                          "boundary shape or by the Boss margin")
     boss_margin: Optional[float] = fld(None, label="Boss margin (blank = tool diameter)",
                                        unit=LENGTH, minimum=0,
-                                       help="Boss without a boundary shape: how far around "
-                                            "the kept shapes to clear")
+                                       help="Boss without a boundary shape: the width of the "
+                                            "band cleared around the kept shapes (at least "
+                                            "the tool diameter)")
     roles: dict = fld({}, unit=NONE, form=False,
                       help="feature id -> boundary or keep; others decided by containment")
     strategy: str = fld("offset", label="Clearing", unit=CHOICE, choices=("offset", "adaptive"),
