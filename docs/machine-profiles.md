@@ -4,7 +4,7 @@
 
 Run CAM in a separate process. Support a direct desktop launch and a launcher in the 3040 GUI. Keep the job model independent of the controller. Share versioned data definitions. Use read-only machine snapshots and an explicit program handoff. The mill GUI retains exclusive control of machine actions. No secondary editable tool library.
 
-## Proposed ownership for discussion
+## Agreed ownership
 
 | Owner | Examples | Lifetime |
 | --- | --- | --- |
@@ -13,10 +13,20 @@ Run CAM in a separate process. Support a direct desktop launch and a launcher in
 | Connected session | Current tool dimensions, active offsets, availability, machine identity and freshness | Refresh on connection and changes |
 | Controller GUI | Tool and offset edits, program acceptance, loading, execution and live state checks | Never delegated to CAM |
 
-Start with a single curated 3040 profile. Keep profile data separate from controller-specific posting rules. A capability needs support from the machine, the post and the receiving application's review path. LinuxCNC interpreter support alone does not establish readiness. The current 3040 SIM review subset needs work for thread helices, multiple offsets and native cycles.
+## First-release profile management
 
-## Decision to discuss
+Ship a protected, read-only 3040 factory profile. Operators can create, duplicate, customize and export profiles from the first release. Duplicating the factory profile creates an independent editable identity. A later factory update must leave custom profiles intact. Support JSON import and export for offline workstations. An import must never overwrite the factory definition.
 
-Should an operator be able to create a job without picking a machine? Proposed default: allow untargeted geometry and operation drafts. Choose a profile before controller-specific output. Use the connected 3040 automatically for a new job launched at the mill. Offline, permit generation for an explicitly selected saved profile, label unverified data and repeat reconciliation on connection.
+Include machine name, model, revision, axes, travel, maximum feeds and rapids, spindle limits and directions, tool-change method, tool-table interface, controller family, supported capabilities, post selection and output preferences. Keep controller-specific posting rules separate so several machines can share one post. A custom profile does not confer verified machine support.
+
+A capability needs support from the machine, the post and the receiving application's review path. LinuxCNC interpreter support alone does not establish readiness. The current 3040 SIM review subset needs work for thread helices, multiple offsets and native cycles.
+
+## Target selection and offline use
+
+Allow geometry and operation drafts without a machine. Require a selected profile to generate controller-specific output. Select the connected 3040 automatically for a new job launched at the mill. Offline, permit programming, simulation and generation with a selected saved profile. Mark tool snapshots and setup data as offline, disable Send to Edit while disconnected and reconcile on connection.
 
 Example: a saved project references T5 at 6 mm. The connected machine reports T5 at 10 mm. Keep the draft and existing output intact, highlight dependent operations and offer an explicit tool reassignment. Never silently rewrite the tool table or carry a previous approval across a target change.
+
+## Next discussion - postprocessor customization
+
+Proposal: ship a versioned LinuxCNC post. Let operators configure output preferences through validated data. Keep executable post logic separate from imported machine profiles. If the saved post is missing or incompatible, allow draft editing and explain what must be resolved before generation. Record the post version and effective settings with each output revision.
