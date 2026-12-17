@@ -2,6 +2,16 @@
 
 **Verdict: ready with changes.** The architecture is sound: a separate CAM process, a headless core, the mill GUI as the only machine client, JSON as the source of truth and one post with an interpreted-bytes review. Four findings should be settled before P1 starts. None of them reverses the standalone decision.
 
+## Jacob's disposition (2026-12-17 03:31Z)
+
+| Item | Disposition |
+| --- | --- |
+| B1 tool fields drive motion | **Agreed** |
+| B2 first output inside today's SIM subset | **Rejected.** Expand the SIM check as needed for the CAM scope. B2 is rewritten below as required mill-side work |
+| B3 no native canned cycles | **Under discussion.** Jacob asked whether the preview can handle LinuxCNC cycles. Answer added under B3 |
+| B4 pinned runtime | **Under discussion.** Jacob proposes upgrading the lathe stack so neither machine lags. Options added under B4 |
+| C3 smaller P2 demo | **Rejected.** P2 keeps its full scope. C3 is withdrawn |
+
 Compared commits:
 
 - Conversational-Mill `1521fc1` (architecture, plan, topic docs, review brief)
@@ -22,27 +32,41 @@ Review only. No code, no machine changes.
 
 **Smallest revision.** Make the tool tag a versioned record in the shared contract, owned by the mill's tool editor. CAM may use a field for motion only when the tool is **explicitly tagged**, never when the type was guessed from keywords. Show the resolved value in the operation, and invalidate dependent results when it changes, just like diameter. An operation-local override stays available and is flagged. Add `thread` (form, pitch or pitch range, tooth length, single or multi-form) and `chamfer` (angle, tip diameter) types in the mill repo before P4.
 
-### B2 · First output must pass today's SIM gate (A6, R4, P1c, P2)
+### B2 · Mill-side SIM work the CAM scope requires (A6, R4, P1c) · revised
 
-**Evidence.** `program_subset.py` at `1633f1f` rejects more than the brief lists. Beyond G55–G59.3, helices, multi-turn arcs and cycles, it also rejects **M0 and M1** (pauses and optional stops are not in `ALLOWED_M`), **G4 dwell** outside a restart preamble, R-format arcs, cutter compensation and anything else outside the whitelist. A5 lists pauses and optional stops as first-release events, and spot drilling and chip breaking normally dwell.
+**Evidence.** `program_subset.py` at `1633f1f` rejects more than the brief lists. Beyond G55–G59.3, helices, multi-turn arcs and cycles, it also rejects **M0 and M1** (pauses and optional stops are not in `ALLOWED_M`), **G4 dwell** outside a restart preamble, R-format arcs and cutter compensation. A5 lists pauses and optional stops as first-release events, and spot drilling and chip breaking normally dwell.
 
-**Job that exposes it.** The P2 bracket, programmed with a helical ramp into the pocket and an inspection pause. It fails the SIM check, so it can never be Started in SIM, and P2's exit criteria can't be met through the real gate.
+**Disposition.** Jacob: expand the SIM check as needed for the new scope. The P2 post is not restricted to today's subset.
 
-**Smallest revision.** Have the P2 post emit only the current subset: linear or zigzag ramp entry, expanded drilling, G54 only, no pauses. Then extend the subset in the mill repo in this order, each with SIM tests: single-turn helices (Z on G2/G3, which unlocks helical entry, helical interpolation and thread milling), M0/M1, G4, then G55–G59.3. The CAM repo runs a vendored copy of `program_subset.scan` over every example job's posted output, so drift between the two repos fails a test instead of surfacing at the machine.
+**Revision.** P1c becomes a concrete mill-repo work list, each item with SIM tests against real LinuxCNC: single-turn helices (Z on G2/G3: helical entry, helical interpolation, thread milling), M0/M1, G4, G55–G59.3, and canned cycles if B3 keeps them. Items needed by the P2 bracket land before the P2 exit. The CAM repo runs a vendored copy of `program_subset.scan` over every example job's posted output, so drift between the two repos fails a test instead of surfacing at the machine.
 
-### B3 · No native canned cycles in the first release (A6, P1c, P4)
+### B3 · Native canned cycles: what the mill needs (A6, P1c, P4) · under discussion
 
-**Evidence.** A6 requires native cycles to behave the same across post, interpreter, preview, validation and restart. Today none of the three mill-side pieces accepts them (subset rejects R/Q/L and G80-series cycles, guided resume has no cycle state, and the Edit preview draws G0/G1/G2/G3).
+**The question.** Can the mill GUI handle LinuxCNC canned cycles? LinuxCNC itself can. The SIM check's interpreter step (`machine/program_check.py`) runs the real `rs274` interpreter, which accepts G73/G81/G82/G83 and expands them into canonical moves. Three pieces of our own mill code can't handle them yet:
 
-**Operator consequence.** Supporting G81/G82/G83/G73 natively means cycle-aware restart (resuming mid-peck), cycle preview and subset rules, for no visible benefit in a CAM-generated program. Expanded pecks read clearly with the agreed comment style.
+| Piece | Today at `1633f1f` | Work to support cycles |
+| --- | --- | --- |
+| Subset scan (`program_subset.py`) | Rejects G73/G8x, R, Q, L, and P outside a restart preamble | Small. Allow G73/G81/G82/G83, G98/G99, R, Q, P (G82 dwell) in absolute mode. Keep L repeats and G91 cycles out |
+| Preview and backplot (`gcode_sim.py`, used by Edit and Run, and by the Windows offline mock) | Draws G0–G3 and helices (Z is already interpolated along arcs). Reports G73/G8x as unsupported and draws no drilling moves for them | Medium. Expand each cycle into its retract, rapid-to-R, feed and peck moves following G98/G99 and the modal R/Q/P. Estimate: about 150 lines plus tests |
+| Run from line (`resume.py`) | Refuses when a cycle is active at the chosen line | Medium. Restore the cycle's modal state in the preamble so the program can restart at any hole. A restart mid-peck is not possible (one line is the whole hole), so the unit is the hole |
 
-**Smallest revision.** Expanded drilling only for the first release. Native cycles become a post preference added later, behind the same equivalence test. This removes most of P1c and leaves the thread helix as the single essential gap.
+**Equivalence test.** In SIM, compare our `gcode_sim` expansion with `rs274`'s canonical output for every cycle, both units, G98 and G99. That proves the preview matches LinuxCNC rather than our reading of the manual.
 
-### B4 · Runtime dependencies are not pinned (A2, P1a, P6)
+**Tradeoff.** Native cycles give short, readable programs that an operator can adjust at the machine, such as changing Q. Expanded drilling avoids the three rows above. Both are workable. Native cycles are about one focused mill-side change set plus the equivalence test. My earlier reservation was the cost of those three pieces, not a LinuxCNC limitation.
 
-**Evidence.** Jacob requires mill runtime dependencies to match the lathe project (Industry-CAM-Engine): Python 3.11, PyQt5 5.15.9, pyqtgraph 0.14.0, numpy 2.4.5, as pinned in the mill's `runtime/` profiles. The architecture doesn't mention this. "The two applications can ship together" implies one environment. The backend matrix links Qt 6 docs for local sockets, and candidate libraries add Clipper2 with USINGZ, Shapely and GEOS, a DXF reader, a C++20 extension and bundled fonts. Note that `pyclipper` wraps Clipper 1, not Clipper2.
+### B4 · Runtime stack (A2, P1a, P6) · under discussion
 
-**Smallest revision.** P1a starts with a runtime profile entry: every new package with a pinned version, cp311 wheels for Windows x64 and Debian bookworm, licence, and a check that the lathe environment still resolves. PyQt5 only. A dependency without a cp311 wheel for both platforms is deferred along with the feature that needs it.
+**Evidence.** The mill's `runtime/` agreement matches the lathe: Debian 12, `/usr/bin/python3` 3.11.2, LinuxCNC 2.9.6 with its own `linuxcnc` and `hal` modules, Debian PyQt5 5.15.9, NumPy 2.4.5, PyQtGraph 0.14.0. The lathe's constraint list already pins Shapely 2.1.2 and ezdxf 1.4.4, which CAM can use. The architecture doesn't mention runtime pins. The backend matrix links Qt 6 docs for local sockets, and `pyclipper` wraps Clipper 1, not Clipper2.
+
+**Where the lag comes from.** Python 3.11 is the Debian 12 system Python, and LinuxCNC's `linuxcnc` and `hal` modules are built against it. The GUI must use the same interpreter as those modules, so the Python version follows the OS and LinuxCNC packages, not a choice of ours.
+
+**Options for Jacob.**
+
+1. **Upgrade both PCs to Debian 13.** Debian 13 ships Python 3.13, Qt 5.15.15 and Qt 6.8. LinuxCNC 2.9.10 (July 2026) has Debian 13 packages. PyQt5 can stay, so the GUIs need no Qt port. Pros: current OS security support, LinuxCNC fixes since 2.9.6, newer Python for CAM. Cons: the lathe is in production and has to be recommissioned (RT kernel, latency test, its own GUI and tests), and its heavier pins (cadquery-ocp, build123d, vtk) need checking for Python 3.13 builds.
+2. **Stay on Debian 12 for now.** Lowest risk. Write CAM for Python 3.11+ and test on 3.13 too, so a later upgrade costs nothing.
+3. **Port to PyQt6.** Largest job across both GUIs, and not needed while Debian 13 still ships Qt 5. Treat it as a separate later project.
+
+**Revision.** Whatever the choice, P1a starts with a runtime profile entry: every new package with a pinned version, wheels for Windows x64 and the chosen Debian release, licence, and a check that the lathe environment still resolves. PyQt5 only.
 
 ## Recommended changes
 
@@ -50,7 +74,7 @@ Review only. No code, no machine changes.
 
 **C2 · Contract home (R1).** Put the shared records in this repo as a small pure-Python package (stdlib dataclasses plus JSON Schema, no Qt or numpy). The mill vendors a pinned copy and has a test that checks the version. A pip dependency between the two repos would couple their release cycles and their PyInstaller builds.
 
-**C3 · Smaller first demonstration (P2).** P2 currently includes profile management, recovery, approval-aware validation, full preview, CLI parity and Send to Edit. Proposed P2 slice: rectangular and circular pocket, expanded drilling, outside profile, G54 only, the protected 3040 profile and post, GUI and CLI generate, Send to Edit through the real `EditTab._request_open` guard, and the output passing the real SIM gate. Move custom profile create/duplicate/import, ten-save history and crash recovery to P3. Keep schema version and migration in P1a, because they cost little at the start and a lot later.
+**C3 · Smaller first demonstration.** Withdrawn. Jacob keeps the full P2 scope.
 
 **C4 · Safe restart points (A6, P4).** The mill's guided resume lets the operator pick any line. Restarting in the middle of a thread helix or a multi-pass ramp is unsafe. The generated revision's line map already knows where operations and passes start. Export those as restart-safe lines in the revision record. The mill's Run-from-line then offers them first for CAM programs and warns on any other line. This is the most useful component to share and needs a small mill-side change.
 
@@ -75,12 +99,10 @@ Review only. No code, no machine changes.
 | R7 | Covered by C8 |
 | R8 | Agree. Key recovery data on a project UUID stored in the JSON, with Save As issuing a new UUID, so a copied file doesn't share history with its source |
 
-## Questions for Jacob
+## Open questions for Jacob
 
-1. **B1.** Should explicit tool fields (thread form, chamfer angle, corner radius) drive toolpaths when the tool is tagged? Recommended: yes.
-2. **B3.** Expanded drilling only for the first release, native cycles later? Recommended: yes.
-3. **C3.** Smaller P2 demo with profile management and history moved to P3? Recommended: yes.
-4. **B4.** Ship CAM in the same pinned Python environment as the mill GUI? Recommended: yes, one installer and one environment matched to the lathe.
+1. **B3.** Native cycles with the mill-side work above, or expanded drilling only? Both are workable.
+2. **B4.** Upgrade both PCs to Debian 13 (recommended, mill first, lathe after with a disk image for rollback), stay on Debian 12 for now, or port to PyQt6?
 
 ## Overlap to avoid
 
