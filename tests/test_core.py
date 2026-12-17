@@ -165,3 +165,25 @@ def test_linked_pattern_edits_as_one_and_posts_a_parameter_subroutine(tmp_path):
     from convmill.posts.linuxcnc import LinuxCNCPost
     inline = LinuxCNCPost().encode(plan3, "inch").text
     assert " sub" not in inline and inline.count("pattern instance") == 6
+
+
+def test_scaled_duplicate_scales_every_size():
+    import math
+    from convmill.core.model import Feature
+    from convmill.geometry import transform as T
+    from convmill.geometry.contour import segment_from_dict
+    r = Feature.new("rectangle", "R", center_x=1, center_y=1, width=2, height=4,
+                    corner_radius=0.25)
+    g = T.transform_feature(r, T.scaled(1.5, 1, 1))           # about its own centre
+    p = g.params
+    assert (p.center_x, p.center_y, p.width, p.height, p.corner_radius) == \
+        (1, 1, 3.0, 6.0, 0.375)
+    segs = [{"t": "L", "x0": 0, "y0": 0, "x1": 2, "y1": 0},
+            {"t": "A", "cx": 2, "cy": 1, "r": 1, "a0": -math.pi / 2, "sweep": math.pi},
+            {"t": "L", "x0": 2, "y0": 2, "x1": 0, "y1": 2},
+            {"t": "L", "x0": 0, "y0": 2, "x1": 0, "y1": 0}]
+    c = Feature.new("contour", "C", closed=True, segments=segs)
+    t = T.scaled(0.5).then(T.Xform(3, 0, 30, True))
+    ss = [segment_from_dict(d) for d in T.transform_feature(c, t).params.segments]
+    assert ss[1].r == 0.5
+    assert max(math.dist(ss[i].end, ss[(i + 1) % 4].start) for i in range(4)) < 1e-12

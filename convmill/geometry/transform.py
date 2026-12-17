@@ -1,7 +1,8 @@
 """Copy, array, pattern and mirror features (Duplicate with options).
 
-A ``Xform`` is a 2D rigid motion, optionally mirrored:
-``p' = R(angle) * (mirror ? (x, -y) : (x, y)) + (dx, dy)``. Every feature kind
+A ``Xform`` is a 2D similarity: uniform scale, optional mirror, rotation,
+then shift: ``p' = R(angle) * (mirror ? (x, -y) : (x, y)) * scale + (dx, dy)``.
+Scaling multiplies every size (widths, diameters, radii, spacing). Every feature kind
 maps exactly: centres and endpoints move, arcs keep their radius (sweep
 flips under a mirror), rotations add to a rectangle's angle or a bolt
 circle's start angle. A hole grid stays a grid under translation;
@@ -26,8 +27,10 @@ class Xform:
     dy: float = 0.0
     angle: float = 0.0        # degrees, CCW, applied after the mirror
     mirror: bool = False      # reflect across the X axis (y -> -y) first
+    scale: float = 1.0        # uniform, about the origin, applied first
 
     def point(self, x: float, y: float) -> tuple:
+        x, y = x * self.scale, y * self.scale
         if self.mirror:
             y = -y
         a = math.radians(self.angle)
@@ -44,15 +47,23 @@ class Xform:
         ox, oy = other.point(self.dx, self.dy)
         mirror = self.mirror != other.mirror
         angle = (-self.angle if other.mirror else self.angle) + other.angle
-        return Xform(ox, oy, angle, mirror)
+        return Xform(ox, oy, angle, mirror, self.scale * other.scale)
 
     def to_dict(self) -> dict:
-        return {"dx": self.dx, "dy": self.dy, "angle": self.angle, "mirror": self.mirror}
+        return {"dx": self.dx, "dy": self.dy, "angle": self.angle, "mirror": self.mirror,
+                "scale": self.scale}
 
 
 def about(cx: float, cy: float, inner: Xform) -> Xform:
     """``inner`` (rotation and/or mirror) about the point (cx, cy)."""
     return Xform(-cx, -cy).then(inner).then(Xform(cx, cy))
+
+
+def scaled(factor: float, cx: float = 0.0, cy: float = 0.0) -> Xform:
+    """Uniform scale about the point (cx, cy)."""
+    if not factor > 0:
+        raise ValueError("scale must be greater than zero")
+    return about(cx, cy, Xform(scale=factor))
 
 
 def mirror_about_x(y0: float = 0.0) -> Xform:
@@ -93,6 +104,14 @@ def transform_feature(f: Feature, t: Xform) -> Feature:
     g.id = new_id("f")
     p, k = g.params, g.kind
 
+    k_s = t.scale
+
+    def size(*names):
+        for n in names:
+            v = getattr(p, n)
+            if v is not None:
+                setattr(p, n, v * k_s)
+
     def pt(xn, yn):
         x, y = getattr(p, xn), getattr(p, yn)
         if x is None or y is None:
@@ -105,21 +124,27 @@ def transform_feature(f: Feature, t: Xform) -> Feature:
         p.points = [list(t.point(float(q[0]), float(q[1]))) + list(q[2:]) for q in p.points]
     elif k == "bolt_circle":
         pt("center_x", "center_y")
+        size("diameter")
         p.start_angle = _norm(t.direction(p.start_angle or 0.0))
     elif k == "grid":
         if not t.mirror and abs(math.remainder(t.angle, 360.0)) < 1e-9:
-            pt("origin_x", "origin_y")             # a translated grid stays a grid
+            pt("origin_x", "origin_y")             # a moved or scaled grid stays a grid
+            size("pitch_x", "pitch_y")
         else:
             from convmill.geometry.features import points_of
             g.kind = "points"
             g.params = _points_params([t.point(*q) for q in points_of(f)])
     elif k in ("rectangle", "circle"):
         pt("center_x", "center_y")
+        if k == "circle":
+            size("diameter")
         if k == "rectangle":
+            size("width", "height", "corner_radius")
             p.angle = _norm(t.direction(p.angle or 0.0)) % 180.0   # a rectangle repeats every 180
     elif k == "slot":
         pt("x1", "y1")
         pt("x2", "y2")
+        size("width")
     elif k == "contour":
         segs = []
         for s in p.segments:
@@ -127,7 +152,8 @@ def transform_feature(f: Feature, t: Xform) -> Feature:
                 cx, cy = t.point(s["cx"], s["cy"])
                 a0 = math.radians(t.direction(math.degrees(s["a0"])))
                 sweep = -s["sweep"] if t.mirror else s["sweep"]
-                segs.append({**s, "cx": cx, "cy": cy, "a0": a0, "sweep": sweep})
+                segs.append({**s, "cx": cx, "cy": cy, "r": s["r"] * k_s, "a0": a0,
+                             "sweep": sweep})
             else:
                 x0, y0 = t.point(s["x0"], s["y0"])
                 x1, y1 = t.point(s["x1"], s["y1"])

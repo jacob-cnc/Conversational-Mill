@@ -441,7 +441,13 @@ def _update_codes_main() -> int:
     names: dict = {}
     job = win.ws.job
     from convmill.app import edits                # so the pattern editor gets codes too
-    edits.make_pattern(job, job.features[0].id, use_in_ops=False)
+    pat = edits.make_pattern(job, job.features[0].id, use_in_ops=False)
+    from convmill.geometry.pattern import LAYOUTS
+    for layout in LAYOUTS:                        # every layout's fields
+        pat.params.layout = layout
+        win._features_selected([pat.id])
+        app.processEvents()
+        names.update(assign_names(win))
     subjects = [("op", o.id) for o in job.operations] + [("f", f.id) for f in job.features]
     for kind, ident in subjects:              # every inspector form
         if kind == "op":

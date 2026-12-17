@@ -11,11 +11,11 @@ from PyQt5.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QD
                              QFormLayout, QLabel, QSpinBox, QStackedWidget, QVBoxLayout,
                              QWidget)
 
-from convmill.core.units import LENGTH, from_display, suffix
+from convmill.core.units import LENGTH, from_display, suffix, to_display
 from convmill.geometry import transform as T
 
 MODES = (("copy", "Copy with offset"), ("linear", "Linear array"), ("grid", "Grid array"),
-         ("circular", "Circular pattern"), ("mirror", "Mirror"))
+         ("circular", "Circular pattern"), ("mirror", "Mirror"), ("scale", "Scale"))
 
 
 class PatternDialog(QDialog):
@@ -82,6 +82,16 @@ class PatternDialog(QDialog):
         self.mir_at = length()
         self.mir_axis.currentIndexChanged.connect(self._summary)
         page((("Mirror", self.mir_axis), ("Axis at", self.mir_at)))
+        self.sc_pct = QDoubleSpinBox()
+        self.sc_pct.setRange(0.1, 10000)
+        self.sc_pct.setDecimals(2)
+        self.sc_pct.setSuffix(" %")
+        self.sc_pct.setValue(200)
+        self.sc_pct.valueChanged.connect(self._summary)
+        cx, cy = _centre(feature)
+        self.sc_cx, self.sc_cy = length(to_display(cx, LENGTH, units)), \
+            length(to_display(cy, LENGTH, units))
+        page((("Scale", self.sc_pct), ("About X", self.sc_cx), ("About Y", self.sc_cy)))
 
         self.linked = QCheckBox("Linked pattern: edit as one, post as a subroutine "
                                 "(linear and grid)")
@@ -123,6 +133,9 @@ class PatternDialog(QDialog):
             n, total = self.cir_n.value(), self.cir_total.value()
             step = total / n if abs(abs(total) - 360) < 1e-9 else total / (n - 1)
             return T.circular(n, self._len(self.cir_cx), self._len(self.cir_cy), step)
+        if m == "scale":
+            return [T.scaled(self.sc_pct.value() / 100.0, self._len(self.sc_cx),
+                             self._len(self.sc_cy))]
         at = self._len(self.mir_at)
         return [T.mirror_about_x(at) if self.mir_axis.currentData() == "x" else T.mirror_about_y(at)]
 
@@ -142,6 +155,9 @@ class PatternDialog(QDialog):
             return {"layout": "circular", "count": self.cir_n.value(),
                     "center_x": self._len(self.cir_cx), "center_y": self._len(self.cir_cy),
                     "total_angle": self.cir_total.value()}
+        if m == "scale":
+            return {"layout": "scale", "scale_percent": self.sc_pct.value(),
+                    "center_x": self._len(self.sc_cx), "center_y": self._len(self.sc_cy)}
         return {"layout": "mirror", "axis": self.mir_axis.currentData(),
                 "axis_at": self._len(self.mir_at)}
 
@@ -155,3 +171,16 @@ class PatternDialog(QDialog):
         else:
             self.info.setText(f"Creates {n} separate cop{'y' if n == 1 else 'ies'}. Undo "
                               "removes them all at once.")
+
+
+def _centre(feature) -> tuple:
+    """The feature's centre (inch), or the origin if it has none yet."""
+    from convmill.geometry.features import GeometryIncomplete, points_of, shape_of
+    try:
+        if feature.kind in ("rectangle", "circle", "slot", "contour"):
+            return shape_of(feature).center
+        pts = points_of(feature)
+        xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+        return ((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2)
+    except (GeometryIncomplete, ValueError, AttributeError):
+        return (0.0, 0.0)

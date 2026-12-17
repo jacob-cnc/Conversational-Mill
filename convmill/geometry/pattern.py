@@ -17,11 +17,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Optional
 
-from convmill.core.record import ANGLE, CHOICE, COUNT, LENGTH, NONE, Record, fld
+from convmill.core.record import ANGLE, CHOICE, COUNT, LENGTH, NONE, PERCENT, Record, fld
 from convmill.core.registry import register_feature
 from convmill.geometry import transform as T
 
-LAYOUTS = ("linear", "grid", "circular", "mirror")
+LAYOUTS = ("linear", "grid", "circular", "mirror", "scale")
 
 # Fields the inspector shows for each layout (the rest are kept but hidden).
 LAYOUT_FIELDS = {
@@ -29,6 +29,7 @@ LAYOUT_FIELDS = {
     "grid": ("columns", "rows", "spacing_x", "spacing_y"),
     "circular": ("count", "center_x", "center_y", "total_angle"),
     "mirror": ("axis", "axis_at"),
+    "scale": ("scale_percent", "center_x", "center_y"),
 }
 
 
@@ -49,6 +50,9 @@ class PatternParams(Record):
     axis: str = fld("y", label="Mirror about", unit=CHOICE, choices=("x", "y"),
                     help="x: flip Y across a horizontal line; y: flip X across a vertical line")
     axis_at: Optional[float] = fld(0.0, label="Axis at", unit=LENGTH)
+    scale_percent: Optional[float] = fld(100.0, label="Scale", unit=PERCENT, minimum=0.1,
+                                         help="Size of the copy: 200 % = twice as large, "
+                                              "50 % = half. Scaled about the centre point.")
 
 
 register_feature("pattern", PatternParams, "Pattern", "pattern")
@@ -80,6 +84,11 @@ def xforms(p: PatternParams) -> list:
         _need(p, "axis_at")
         return ident + [T.mirror_about_x(p.axis_at) if p.axis == "x"
                         else T.mirror_about_y(p.axis_at)]
+    if p.layout == "scale":
+        _need(p, "scale_percent", "center_x", "center_y")
+        if not p.scale_percent > 0:
+            raise GeometryIncomplete(["scale above 0 %"])
+        return ident + [T.scaled(p.scale_percent / 100.0, p.center_x, p.center_y)]
     raise GeometryIncomplete(["layout"])
 
 

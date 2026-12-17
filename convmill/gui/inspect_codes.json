@@ -111,7 +111,15 @@
   "inspector.box_pattern.combo_source": 95,
   "inspector.box_pattern.field_count": 96,
   "inspector.box_pattern.field_spacing_x": 97,
-  "inspector.box_pattern.field_spacing_y": 98
+  "inspector.box_pattern.field_spacing_y": 98,
+  "inspector.box_pattern.combo_axis": 99,
+  "inspector.box_pattern.field_axis_at": 100,
+  "inspector.box_pattern.field_center_x": 101,
+  "inspector.box_pattern.field_center_y": 102,
+  "inspector.box_pattern.field_columns": 103,
+  "inspector.box_pattern.field_rows": 104,
+  "inspector.box_pattern.field_scale_percent": 105,
+  "inspector.box_pattern.field_total_angle": 106
  },
  "P": {
   "program": 1,
