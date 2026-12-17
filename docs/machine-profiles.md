@@ -27,6 +27,6 @@ Allow geometry and operation drafts without a machine. Require a selected profil
 
 Example: a saved project references T5 at 6 mm. The connected machine reports T5 at 10 mm. Keep the draft and existing output intact, highlight dependent operations and offer an explicit tool reassignment. Never silently rewrite the tool table or carry a previous approval across a target change.
 
-## Next discussion - postprocessor customization
+## Agreed postprocessor boundary
 
-Proposal: ship a versioned LinuxCNC post. Let operators configure output preferences through validated data. Keep executable post logic separate from imported machine profiles. If the saved post is missing or incompatible, allow draft editing and explain what must be resolved before generation. Record the post version and effective settings with each output revision.
+Ship a protected, versioned LinuxCNC post. Store validated output preferences in the machine profile. Keep executable logic outside imported profiles. Allow draft editing if the post is unavailable or incompatible and explain what must change before generation. Record the post version and effective settings with each output revision. See [output and comment conventions](postprocessor.md).

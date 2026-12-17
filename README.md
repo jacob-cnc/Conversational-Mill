@@ -19,5 +19,6 @@ The agreed requirements and research below are pinned to the original review for
 - [DXF reuse](https://github.com/jacob-cnc/Mach3-to-LinuxCNC/blob/d2f2af8/docs/cam/dxf-reuse.md)
 - [Stock research](https://github.com/jacob-cnc/Mach3-to-LinuxCNC/blob/d2f2af8/docs/cam/stock-research.md)
 - [Machine profiles and integration boundary](docs/machine-profiles.md)
+- [Postprocessor and program readability](docs/postprocessor.md)
 
 Implementation, library adoption and release readiness remain subject to review. Thread milling is required for the first release. Adaptive clearing and rest machining are high-priority candidates, assessed independently.
