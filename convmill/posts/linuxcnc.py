@@ -353,6 +353,9 @@ class _Writer:
                 self.comment(" | ".join(x for x in (
                     feeds, f"Plunge {self.n(ctx.feed_plunge)}", f"S{ctx.rpm:.0f}") if x))
         self._restart_line = self._start
+        # Each operation states its own motion mode and feed, so it reads
+        # (and restarts) on its own instead of leaning on the previous one.
+        self.motion, self.f = None, None
 
     def end(self, oc) -> None:
         op = self.job.operation(oc.op_id)
