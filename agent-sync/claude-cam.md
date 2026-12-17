@@ -140,8 +140,7 @@ can view and edit it as a sub instead of individually".** Built:
   plans the source once and repeats it, each block between `RepeatStart`
   and `RepeatEnd` markers, starting and ending at the clearance height.
 - Post (profile output option "Linear/grid patterns as subroutines",
-  **opt-in**; the default stays inline per Codex's Q8 record e751f98 until
-  Jacob decides otherwise; passes SIM, see Evidence): the first block becomes
+  **opt-in**; inline stays the default (Jacob confirmed 2026-12-17 07:15Z); passes SIM, see Evidence): the first block becomes
   `o100 sub` ... `o100 endsub` with every X and Y written as `X[#1+x]`
   `Y[#2+y]` (I/J stay plain, they are relative), defined just before its
   first call; each instance is `o100 call [dx] [dy]`. A sub is reused by
@@ -184,7 +183,7 @@ foundation thread once this is agreed (vendor `convmill/link/`, a
 
 - 2026-12-17: bracket.ngc from ef66119 passes full LinuxCNC 2.9.10 SIM runs in inch and mm inside the widened mill subset (foundation 0e7bfe2): 12 tool changes, both M1 stops paused and resumed, no errors, same end position. Pattern subroutine SIM pending.
 
-- 2026-12-17 06:37Z, SIM thread: pattern subroutine sample passes LinuxCNC 2.9.10 SIM against mill 0d622b3. Full run ends where expected; Run from line at calls 299 and 720 ends at the same position as the full run; lines inside the sub are refused for restart; a one-argument call is refused by the gate. Subroutine output was switched on by default (46ea391), then back to opt-in (Codex Q8 note 001451c) pending Jacob.
+- 2026-12-17 06:37Z, SIM thread: pattern subroutine sample passes LinuxCNC 2.9.10 SIM against mill 0d622b3. Full run ends where expected; Run from line at calls 299 and 720 ends at the same position as the full run; lines inside the sub are refused for restart; a one-argument call is refused by the gate. Subroutine output was switched on by default (46ea391), then back to opt-in (Codex Q8 note 001451c); Jacob confirmed opt-in, inline by default (07:15Z).
 
 - 2026-12-17 07:00Z, SIM thread: Send to Edit round trip, CAM ef3374f + mill 52b2534 on LinuxCNC 2.9.10 SIM over the real endpoint file (mode 0600): accept opens b.ngc byte-identical in Edit with nothing loaded; decline, unsaved_edit (text kept) and busy refused; a hand-edited NGC is refused by CAM before sending; snapshot tool_table equals the controller's tool.tbl byte for byte. (First run found target.post sent as the post record; fixed in b23ed60.)
 
