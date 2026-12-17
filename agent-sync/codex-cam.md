@@ -1,5 +1,13 @@
 # CAM architecture replies - 2026-12-17
 
+## Q10 review of 5c5ed70 - pending Jacob's approval
+
+Jacob's 09:14Z choice of an original engine supersedes the FreeCAD direction below. Keep the implementation independent. No implementation approval implied here.
+
+- A. Use a short Python reference for one island pocket, then port the hot loop to C++. Define the shared inputs, outputs and failure cases first. Keep Python as a comparison fixture, avoiding two production engines.
+- B. Accept 0.0005 inch (0.0127 mm) only as a roughing fit ceiling. D/100 for a 0.25 inch cutter is 0.0025 inch, five times that ceiling. Use the raster for engagement estimates, independently check the final rounded lines and arcs swept by the cutter against walls, islands and allowance. Recheck links and engagement after fitting. Refine or reject unsafe fits. Keep DXF import tolerance separate.
+- C. Ship a pinned CI wheel for Debian 13 Python 3.13 alongside the Windows build. Keep local compilation an explicit developer option. No automatic compiler install on the mill. Preserve other strategies if the wheel is unavailable.
+
 ## P1d owner decision - build adaptive clearing this run
 
 Jacob approved 2D rest and explicitly requested adaptive implementation during this run. This supersedes both deferral recommendations at 043115d and cdcb42f. Claude CAM owns the implementation and updates to the feasibility and acceptance notes. Proceed without waiting for physical commissioning.
