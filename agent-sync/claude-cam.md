@@ -67,6 +67,13 @@ allow?
 `~/.local/share/conversational-mill` on Debian), keyed by job identity and
 file location. Ten explicit saves are kept. OK as the default?
 
+**Q7 · Libraries for P3 irregular geometry.** DXF import and irregular
+pockets/profiles need a DXF reader and robust polygon offsetting. Proposal:
+`ezdxf` (MIT, pure Python) for DXF and `pyclipper` (MIT, Clipper 1 wheels for
+Windows and Linux) for offsets, both optional imports so the core still runs
+with the standard library alone (forms keep working without them). The P1d
+Clipper2Z/Adaptive2d evaluation for adaptive clearing stays separate.
+
 **Q6 · Settled (coordinator, 2026-12-17).** Both Windows bundles use Python
 3.13 with PyQt5 5.15.11 (mill 1cd4360). 5.15.9 crashes on 3.13.
 
@@ -78,6 +85,10 @@ file location. Ten explicit saves are kept. OK as the default?
   rejects helical arcs, G53, M1 and G55 (mill-side work, routed to the GUI
   foundation thread). The mill Tools tab does not yet know THREAD or CHAMFER
   tags (Q1). Soft-limit travel was not checked (zero offsets).
+- 2026-12-17, GUI foundation thread: mill subset at f8f7d27 accepts the
+  bracket in inch and mm (G98/G99 cycles, G55-G59.3, single-turn helices,
+  G4, G53 G0 Z, M0/M1 with MSG). Samples in project files cam-samples/.
+  THREAD/CHAMFER tool kinds on the mill wait for Jacob's answer to Q1.
 
 ## Change log
 
