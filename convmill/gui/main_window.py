@@ -17,7 +17,7 @@ from PyQt5.QtWidgets import (QAction, QApplication, QComboBox, QFileDialog, QLab
                              QWidget, QVBoxLayout, QHBoxLayout, QPushButton)
 
 from convmill import APP_NAME, __version__
-from convmill.app import edits, storage
+from convmill.app import edits, handoff, storage
 from convmill.app.workspace import GenerationBlocked, OutputConflict, Workspace
 from convmill.core import registry
 from convmill.core.persistence import JobFileError
@@ -26,6 +26,7 @@ from convmill.geometry import pattern
 from convmill.geometry.features import GeometryIncomplete
 from convmill.gui import inspect, style
 from convmill.gui.inspector import Inspector
+from convmill.gui.link_bridge import LinkBridge
 from convmill.gui.panels import FindingsPanel, GeometryPanel, ProgramPanel, SetupPanel
 from convmill.gui.viewport import Viewport
 from convmill.gui.worker import Planner
@@ -37,8 +38,12 @@ SCOPES = (("selected", "Selected operations"), ("through", "Through selection"),
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, ws: Workspace, from_mill: bool = False):
+    def __init__(self, ws: Workspace, from_mill: bool = False, link: bool = False,
+                 link_endpoint=None):
         super().__init__()
+        self.link = None                        # LinkBridge when connected to the mill
+        self.link_state = ("offline", "link off")
+        self._pending_review = None             # request id awaiting review_result
         self.ws = ws
         self.from_mill = from_mill
         self.plan = None
@@ -58,6 +63,11 @@ class MainWindow(QMainWindow):
         inspect.install(self)                 # F12 codes, Shift+F12 legend
         self._inspector_stale = False
         QApplication.instance().focusChanged.connect(self._focus_changed)
+        if link:
+            self.link = LinkBridge(self, link_endpoint)
+            self.link.message.connect(self._link_message)
+            self.link.state.connect(self._link_state)
+            self.link.start()
         self.reload_all()
 
     # -- construction ----------------------------------------------------
@@ -139,7 +149,7 @@ class MainWindow(QMainWindow):
         spacer = QWidget()
         spacer.setSizePolicy(spacer.sizePolicy().Expanding, spacer.sizePolicy().Preferred)
         tb.addWidget(spacer)
-        self.a_send = act("Send to Edit", lambda: None,
+        self.a_send = act("Send to Edit", self.send_to_edit,
                           tip="Offline: not connected to the mill. Send to Edit asks the mill "
                               "to review the program; it never loads or starts it.")
         self.a_send.setEnabled(False)
@@ -150,7 +160,7 @@ class MainWindow(QMainWindow):
         if isinstance(btn, QToolButton):
             btn.setObjectName("primary")
         if self.from_mill:
-            self.a_return = act("Return to Mill", self.showMinimized)
+            self.a_return = act("Return to Mill", self.return_to_mill)
             tb.addAction(self.a_return)
 
         # left
@@ -283,8 +293,12 @@ class MainWindow(QMainWindow):
         self.a_undo.setEnabled(self.ws.can_undo)
         self.a_redo.setEnabled(self.ws.can_redo)
         tools = self.ws.tools.source if self.ws.tools else "no tool table"
+        live = " (live)" if self.ws.tools and self.ws.tools.connected else ""
+        mill = "mill connected" if self.link_state[0] == "connected" else "offline"
         self.status_units.setText(f"  {self.ws.job.display_units}  |  tools: "
-                                  f"{os.path.basename(tools) if self.ws.tools else tools}  |  offline  ")
+                                  f"{os.path.basename(tools) if self.ws.tools else tools}{live}"
+                                  f"  |  {mill}  ")
+        self._send_enabled()
 
     def refresh(self):
         self._refresh_timer.start()
@@ -790,6 +804,77 @@ class MainWindow(QMainWindow):
             f"Wrote {res.path} · revision {res.revision} · {res.units} · est. {m}:{s:02d}", 10000)
         self._title()
 
+    # -- live link to the mill (Send to Edit) ----------------------------------
+    def _link_state(self, state: str, detail: str):
+        self.link_state = (state, detail)
+        if state == "offline" and self.ws.tools is not None:
+            self.ws.tools.connected = False     # keep the last table as an offline copy
+        if state == "offline" and self._pending_review:
+            self.statusBar().showMessage("Lost the mill before it answered; nothing was "
+                                         "resent. Send again when it is back.", 10000)
+            self._pending_review = None
+        self._title()
+
+    def _send_enabled(self):
+        on = self.link is not None and self.link_state[0] == "connected" \
+            and self._pending_review is None
+        self.a_send.setEnabled(on)
+        self.a_send.setToolTip(
+            "Ask the mill's Edit tab to open the last generated program for review. "
+            "It never loads or starts it." if on else
+            f"Not available: {self.link_state[1] if self.link_state[0] != 'connected' else 'waiting for the mill'}.")
+
+    def _link_message(self, msg: dict):
+        kind, body = msg["kind"], msg["body"]
+        if kind == "snapshot":
+            if handoff.apply_snapshot(self.ws, body):
+                self.edited()
+                if self.inspector.subject:
+                    self._show_inspector(keep_scroll=True)
+            self._title()
+        elif kind == "focus":
+            self.showNormal()
+            self.raise_()
+            self.activateWindow()
+        elif kind == "review_result":
+            if self._pending_review != body["request"]:
+                return                                  # an answer to nothing we wait for
+            self._pending_review = None
+            self._send_enabled()
+            if body["outcome"] == "accepted":
+                self.statusBar().showMessage(
+                    f"Mill, {os.path.basename(body['accepted']['path'])}: {body['message']}",
+                    12000)
+            else:
+                QMessageBox.information(self, "Send to Edit",
+                                        f"The mill did not open the program "
+                                        f"({body['reason']}).\n\n{body['message']}")
+
+    def send_to_edit(self):
+        if self.link is None or not self.link.connected:
+            return
+        try:
+            body = handoff.review_request(self.ws)
+        except handoff.NotSendable as e:
+            QMessageBox.information(self, "Send to Edit", str(e))
+            return
+        try:
+            self.link.send("open_for_review", body)
+        except ConnectionError as e:
+            QMessageBox.warning(self, "Send to Edit", f"Lost the mill: {e}")
+            return
+        self._pending_review = body["request"]
+        self._send_enabled()
+        self.statusBar().showMessage("Sent to the mill; waiting for Edit to answer...", 8000)
+
+    def return_to_mill(self):
+        if self.link is not None and self.link.connected:
+            try:
+                self.link.send("focus", {})
+            except ConnectionError:
+                pass
+        self.showMinimized()
+
     def showEvent(self, e):
         super().showEvent(e)
         if not getattr(self, "_sized", False) and self.settings.value("split") is None:
@@ -815,4 +900,6 @@ class MainWindow(QMainWindow):
         self.settings.setValue("split", self.split.saveState())
         self.settings.setValue("centre", self.centre.saveState())
         self.planner.wait(2000)
+        if self.link is not None:
+            self.link.stop()
         e.accept()

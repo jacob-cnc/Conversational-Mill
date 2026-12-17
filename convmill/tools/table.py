@@ -25,6 +25,7 @@ class ToolSnapshot:
     read_at: str = ""
     connected: bool = False
     problems: list = field(default_factory=list)  # unreadable lines
+    digest: str = ""                              # of the mill's table text (live link)
 
     def get(self, number: Optional[int]) -> Optional[ToolRecord]:
         return self.tools.get(number) if number is not None else None

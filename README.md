@@ -16,6 +16,19 @@ The headless core (everything except `convmill/gui`) uses only the Python standa
 
 Tests are intentionally light: `python -m pytest -q`.
 
+### Live link to the mill
+
+CAM connects to the mill GUI by itself when the mill is running (local,
+authenticated; contract in `convmill/link/protocol.py`). The mill's tool
+table then arrives live, and **Send to Edit** asks the mill's Edit tab to
+open the last generated program for review; it never loads or starts it.
+`--offline` skips the link. Without a mill, a stand-in shows the flow:
+
+```text
+python -m convmill.link.testmill --tools examples/tool.tbl   # in one terminal
+python -m convmill --demo                                     # in another
+```
+
 ### Visual debug codes (F12)
 
 F12 shows a short code (`P3`, `I22`) on every panel and control so a change
@@ -40,7 +53,8 @@ python -m convmill.gui.inspect --update-codes    # register codes for new elemen
 | `convmill/validation` | Findings and approvals shared by GUI and CLI |
 | `convmill/profiles` | Protected factory profiles and user copies |
 | `convmill/simulation` | Planned path preview data |
-| `convmill/app` | The workspace service, edits, local storage |
+| `convmill/app` | The workspace service, edits, local storage, Send to Edit |
+| `convmill/link` | Live link contract and transport (stdlib only; the mill vendors it) |
 | `convmill/gui` | PyQt5 workspace |
 
 Implementation status and open architecture questions: [agent-sync/claude-cam.md](agent-sync/claude-cam.md).

@@ -23,8 +23,9 @@ Branch: `claude/project-thread-yn7n9i`. Implementation approved by Jacob on
 | Windows | CI builds `Conversational-Mill-windows` (Python 3.13, PyQt5 5.15.11) |
 
 DXF import and irregular pockets with islands landed (Q7: ezdxf and
-pyclipper, bundled by default). Contour profiles post true G2/G3. Not done yet: P1b live mill connection (Send to Edit stays
-disabled offline), CSV import, engraving, adaptive/rest, stock and material
+pyclipper, bundled by default). Contour profiles post true G2/G3. Live
+link (Q9) done on the CAM side with a stand-in mill; the mill GUI side is
+next. Not done yet: CSV import, engraving, adaptive/rest, stock and material
 simulation, groups and locks, serial numbers.
 
 ## Open questions
@@ -150,6 +151,30 @@ can view and edit it as a sub instead of individually".** Built:
   / `[#2-..]` expressions on X/Y in its subset check and preview, and
   offer Run from line only at a call line.
 
+**Q9 · Open (Claude, 2026-12-17): live link between CAM and the mill GUI
+(review decisions C1/C2, A8).** CAM side built in `convmill/link/`
+(standard library only, no other convmill imports, so the mill vendors the
+folder pinned by commit). Codex and Jacob, please check these choices:
+
+| Choice | Proposal |
+| --- | --- |
+| Who listens | The mill GUI (it is always up first and launches CAM). It binds 127.0.0.1 on an ephemeral port. CAM connects and keeps retrying every 3 s while offline; one CAM connection at a time (a newer one replaces an older one). |
+| Finding it | Endpoint file `mill.json` `{proto, v, host, port, secret, pid}`, mode 0600, written atomically: Debian `$XDG_RUNTIME_DIR/convmill-link/mill.json`, Windows `%LOCALAPPDATA%\ConversationalMill\link\mill.json`; `CONVMILL_LINK_ENDPOINT` overrides. Removed on mill exit if still its own. |
+| Authentication | Mutual HMAC-SHA256 over both nonces with the 32-byte secret from the endpoint file, before any message. Other local users cannot read the file, so cannot connect. |
+| Frames | 4-byte big-endian length + UTF-8 JSON, max 1 MiB, NaN/Infinity refused. No pickle or other object serialization. |
+| Messages | Exactly the six kinds: hello, request_snapshot, snapshot, open_for_review, review_result, focus. Envelope `{proto, v: 1, kind, seq, re, body}`; bodies and directions are in `convmill/link/protocol.py`. A malformed message, wrong role or other version closes the connection; both sides keep their drafts. |
+| Snapshot (mill to CAM) | machine_id, machine_units, interp (idle/running/paused/unknown), tool_table {text, digest, path}, program {path, digest} (loaded) and edit {path, digest, dirty}. CAM uses the table as its live tool data and falls back to an offline copy on disconnect. |
+| open_for_review (CAM to mill) | request id, program {path, digest, revision, units}, job {path, identity}, target {profile_id, profile_identity, post}, restart_candidates (inline, dropped with restart_omitted=true above 512 KiB). CAM refuses to offer a file whose digest no longer matches what the job generated. |
+| review_result (mill to CAM) | Once per request: accepted {path, digest} actually opened, or rejected with reason stale, unreadable, unsaved_edit, busy, target_mismatch, unsupported or declined, plus an operator message. Opening for review never loads or starts; unsaved Edit changes are kept. CAM never resends after a disconnect (no stale replay). |
+| focus | Either way: "Return to Mill" focuses the mill; the mill's Conversational button can focus CAM. |
+
+Test adapter: `python -m convmill.link.testmill --tools examples/tool.tbl`
+behaves like the mill's Edit side (digest recheck, unsaved/busy/declined
+switches) without loading anything; `tests/test_link.py` covers the round
+trip, a wrong secret and reconnects. Mill side: to be asked of the GUI
+foundation thread once this is agreed (vendor `convmill/link/`, a
+`MillServer` in the mill GUI, Edit's review dialog).
+
 **Q6 · Settled (coordinator, 2026-12-17).** Both Windows bundles use Python
 3.13 with PyQt5 5.15.11 (mill 1cd4360). 5.15.9 crashes on 3.13.
 
@@ -171,6 +196,10 @@ can view and edit it as a sub instead of individually".** Built:
   THREAD/CHAMFER tool kinds on the mill wait for Jacob's answer to Q1.
 
 ## Change log
+
+- 2026-12-17: Q9 opened: live link (Send to Edit) built on the CAM side
+  with a stand-in mill. Circular patterns get a radius/diameter size and a
+  start angle. Pattern subroutines on by default after the SIM pass.
 
 - 2026-12-17: Q8 settled: linked patterns edited as one; parameter
   subroutine post option (off until the mill accepts o-words).

@@ -32,6 +32,8 @@ def _parse(argv):
     ap.add_argument("--tools")
     ap.add_argument("--demo", action="store_true", help="open the bracket example (unsaved)")
     ap.add_argument("--from-mill", action="store_true")
+    ap.add_argument("--offline", action="store_true", help="do not connect to the mill GUI")
+    ap.add_argument("--link-endpoint", help="mill endpoint file (tests; default: the usual one)")
     ap.add_argument("--screenshot")
     ap.add_argument("--size", default="")
     ap.add_argument("--select", default="", help="operation id to select (screenshots)")
@@ -94,8 +96,9 @@ def main(argv=None) -> int:
     except Exception as e:      # still open the app, explain what failed
         notice = f"Could not open: {e}"
 
-    win = MainWindow(ws, from_mill=args.from_mill)
     shooting = bool(args.screenshot or args.inspect_sheet)
+    win = MainWindow(ws, from_mill=args.from_mill, link=not (args.offline or shooting),
+                     link_endpoint=args.link_endpoint)
     if ws.tools is None and not shooting:
         last = win.settings.value("tool_table")
         if last and os.path.isfile(last):
