@@ -9,13 +9,16 @@ from __future__ import annotations
 
 import dataclasses
 
-from PyQt5.QtCore import pyqtSignal
+from PyQt5.QtCore import QTimer, pyqtSignal
 from PyQt5.QtGui import QDoubleValidator, QIntValidator
 from PyQt5.QtWidgets import (QCheckBox, QComboBox, QFormLayout, QGroupBox, QHBoxLayout,
                              QLabel, QLineEdit, QPlainTextEdit, QWidget)
 
 from convmill.core.record import (BOOL, CHOICE, COUNT, LENGTH, NONE, TEXT, Record)
 from convmill.core.units import decimals, from_display, suffix, to_display
+
+LIVE_COMMIT_MS = 600
+
 
 class CommitTextEdit(QPlainTextEdit):
     """Plain text editor that commits once, when focus leaves it."""
@@ -142,7 +145,14 @@ class RecordForm(QWidget):
         edit.setProperty("unset", value is None and f.default is None)
         edit.setPlaceholderText("not set")
         edit.editingFinished.connect(
-            lambda n=f.name, e=edit, k=kind, s=shown: self._set_number(n, e, k, s))
+            lambda n=f.name, e=edit, k=kind: self._set_number(n, e, k))
+        # Commit after a short pause in typing too, so the view never shows
+        # a value other than the one in the box (Jacob, 2026-12-17).
+        pause = QTimer(edit, singleShot=True, interval=LIVE_COMMIT_MS)
+        pause.timeout.connect(
+            lambda n=f.name, e=edit, k=kind: self._set_number(n, e, k, live=True))
+        edit.textEdited.connect(lambda _t, t=pause: t.start())
+        edit.editingFinished.connect(pause.stop)
         lay.addWidget(edit, 1)
         unit = QLabel(suffix(kind, self.units))
         unit.setObjectName("muted")
@@ -170,22 +180,27 @@ class RecordForm(QWidget):
         setattr(self.record, name, value)
         self.changed.emit(name)
 
-    def _set_number(self, name, edit, kind, shown):
+    def _set_number(self, name, edit, kind, live=False):
+        """Commit the box. ``live``: called after a typing pause, so a
+        half-typed number is left alone instead of being reset."""
+        shown = self._show(getattr(self.record, name), kind)   # the value as it is now
         text = edit.text().strip()
         if text == shown:
-            return                                   # untouched: keep the exact value
+            return                                   # unchanged: keep the exact value
         if text == "":
             value = None
         else:
             try:
                 value = int(text) if kind == COUNT else from_display(float(text), kind, self.units)
             except ValueError:
-                edit.setText(shown)
+                if not live:
+                    edit.setText(shown)
                 return
         meta = next(f for f in dataclasses.fields(self.record) if f.name == name).metadata
         lo = meta.get("minimum")
         if value is not None and lo is not None and to_display(value, kind, self.units) < lo:
-            edit.setText(shown)
+            if not live:
+                edit.setText(shown)
             return
         edit.setProperty("unset", value is None)
         edit.style().unpolish(edit)

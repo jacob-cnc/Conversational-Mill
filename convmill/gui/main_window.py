@@ -12,7 +12,7 @@ import os
 
 from PyQt5.QtCore import QSettings, Qt, QTimer
 from PyQt5.QtGui import QKeySequence
-from PyQt5.QtWidgets import (QAction, QComboBox, QFileDialog, QLabel, QMainWindow, QMenu,
+from PyQt5.QtWidgets import (QAction, QApplication, QComboBox, QFileDialog, QLabel, QMainWindow, QMenu,
                              QMessageBox, QPlainTextEdit, QSplitter, QTabWidget, QToolButton,
                              QWidget, QVBoxLayout, QHBoxLayout, QPushButton)
 
@@ -54,6 +54,8 @@ class MainWindow(QMainWindow):
         self._autosave.start()
         self._build()
         inspect.install(self)                 # F12 codes, Shift+F12 legend
+        self._inspector_stale = False
+        QApplication.instance().focusChanged.connect(self._focus_changed)
         self.reload_all()
 
     # -- construction ----------------------------------------------------
@@ -312,7 +314,7 @@ class MainWindow(QMainWindow):
         if self.inspector.subject and self.inspector.subject[0] == "op":
             ctx_changed = self.inspector.subject[1] in plan.contexts
             if ctx_changed:
-                self._show_inspector(keep_scroll=True)
+                self._refresh_inspector_later()
         self._title()
 
     def _show_paths(self):
@@ -385,6 +387,25 @@ class MainWindow(QMainWindow):
             self.inspector.show_empty()
         if keep_scroll:
             QTimer.singleShot(0, lambda: bar.setValue(pos))
+
+    def _typing_in_inspector(self) -> bool:
+        w = QApplication.focusWidget()
+        return w is not None and self.inspector.isAncestorOf(w)
+
+    def _refresh_inspector_later(self):
+        """Rebuild the inspector now, or once the user leaves it: a rebuild
+        while a box has focus would swallow what they are typing."""
+        if self._typing_in_inspector():
+            self._inspector_stale = True
+        else:
+            self._inspector_stale = False
+            self._show_inspector(keep_scroll=True)
+
+    def _focus_changed(self, _old, new):
+        if getattr(self, "_inspector_stale", False) and not (
+                new is not None and self.inspector.isAncestorOf(new)):
+            self._inspector_stale = False
+            self._show_inspector(keep_scroll=True)
 
     def _inspector_changed(self, rebuild):
         self.edited(rebuild=True)
