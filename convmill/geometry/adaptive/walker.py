@@ -206,7 +206,10 @@ class Walker:
                                                           y + 0.5 * s * np.sin(th))
                 if not ok.any():
                     continue
-                e = self.engagement(qx, qy)
+                # the worse of the step's middle and end: a sharp turn sweeps
+                # material that the end point alone would not show
+                e = np.maximum(self.engagement(x + 0.5 * s * np.cos(th), y + 0.5 * s * np.sin(th)),
+                               self.engagement(qx, qy))
                 ok &= e <= p.limit
                 if not ok.any():
                     continue
@@ -230,6 +233,8 @@ class Walker:
                     break
                 continue
             for qx_, qy_, qe in pending + [(x, y, float(e))]:
+                px, py = pts[-1]
+                self.stamp(0.5 * (px + qx_), 0.5 * (py + qy_))
                 self.stamp(qx_, qy_)
                 pts.append((qx_, qy_))
                 eng.append(qe)
@@ -260,3 +265,29 @@ class Walker:
         if score[k] < 0.5 * len(self.ca[::2]):        # no patch big enough to need a seed
             return None
         return float(xs[k]), float(ys[k])
+
+
+def run_walker(grid: Grid, material, allowed, p: WalkParams, seed, core=None):
+    """Run the walker with the Python reference or the C++ ``core`` module.
+    Returns the result and a stay-down test on the final bitmap."""
+    if core is None:
+        w = Walker(grid, material, allowed, p)
+        return w.run(seed), w.clear_line
+    mat = np.ascontiguousarray(material, dtype=np.uint8)
+    ok = np.ascontiguousarray(allowed, dtype=np.uint8)
+    raw = core.walk(mat, ok, grid.x0, grid.y0, grid.h, p.radius, p.target, p.limit, p.step,
+                    p.helix_radius, p.side, float(seed[0]), float(seed[1]))
+    res = WalkResult(cell=grid.h, steps=int(raw["steps"]), left_cells=int(raw["left_cells"]),
+                     notes=list(raw["notes"]))
+    for d in raw["passes"]:
+        pts = [tuple(q) for q in np.asarray(d["points"]).tolist()]
+        if d["seed"] is not None:
+            cx, cy, rh = d["seed"]
+            res.passes.append(Pass(pts, seed=True, seed_centre=(cx, cy), seed_radius=rh))
+        else:
+            res.passes.append(Pass(pts, link=d["link"], eng=list(d["eng"]), end=d["end"]))
+
+    def clear_line(a, b):
+        return bool(core.clear_lines(mat, ok, grid.x0, grid.y0, grid.h, p.radius,
+                                     [(a[0], a[1], b[0], b[1])])[0])
+    return res, clear_line

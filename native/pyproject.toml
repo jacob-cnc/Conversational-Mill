@@ -1,0 +1,14 @@
+[build-system]
+requires = ["scikit-build-core>=0.10", "pybind11>=2.13"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "convmill-adaptive-core"
+version = "0.1.0"
+description = "C++ core of Conversational Mill's adaptive clearing (port of convmill/geometry/adaptive/walker.py)"
+requires-python = ">=3.11"
+license = "MIT"
+dependencies = ["numpy"]
+
+[tool.scikit-build]
+wheel.license-files = []

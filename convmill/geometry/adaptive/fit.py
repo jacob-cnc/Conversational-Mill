@@ -62,8 +62,14 @@ def _arc_of(p, tol):
     return Arc(float(cx), float(cy), float(r), float(ang[0]), float(sweep))
 
 
-def fit(points, tol: float) -> Path:
-    """Lines and arcs through a dense list of (x, y) points."""
+def fit(points, tol: float, core=None) -> Path:
+    """Lines and arcs through a dense list of (x, y) points. ``core``: the
+    C++ module, which does the same in native code."""
+    if core is not None:
+        segs = []
+        for t in core.fit_polyline(np.asarray(points, dtype=float), tol):
+            segs.append(Line(*t[1:]) if t[0] == "L" else Arc(*t[1:]))
+        return Path(tuple(segs), False)
     p = _densify(np.asarray(points, dtype=float), max(20 * tol, 0.005))
     keep = np.concatenate([[True], np.hypot(*np.diff(p, axis=0).T) > 1e-9])
     p = p[keep]

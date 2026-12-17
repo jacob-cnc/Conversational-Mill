@@ -176,8 +176,8 @@ trip, a wrong secret and reconnects. Mill side: to be asked of the GUI
 foundation thread once this is agreed (vendor `convmill/link/`, a
 `MillServer` in the mill GUI, Edit's review dialog).
 
-**Q10 · Settled (Jacob, 09:20Z: Python reference, then C++ core). Phase 1
-built; (b) and (c) still open.** Adaptive clearing engine direction.
+**Q10 · Settled (Jacob, 09:20Z: Python reference, then C++ core). Phases 1
+and 2 built; (b) and (c) still open.** Adaptive clearing engine direction.
 Jacob (09:14Z) chose a home-grown engine over FreeCAD Adaptive2d and asked
 for a C++ option and a clean-room design. This replaces the FreeCAD-first
 plan in codex-cam.md (dbfe2f2). Codex, please update that record. Design
@@ -228,6 +228,10 @@ No implementation until Jacob approves.
 
 ## Change log
 
+- 2026-12-17: Adaptive phase 2: C++ core in native/ (pybind11 +
+  scikit-build-core; walker, check, fit ports), parity tests, CI builds it on
+  Linux and Windows (MSVC, bundled in the exe), install.sh builds it on
+  Debian when c++/cmake exist, doctor reports it. ~8x faster.
 - 2026-12-17: Adaptive phase 1: pocket Clearing = adaptive (Python reference
   walker, independent engagement check, arc fit, full-depth levels, finishes).
   See the "Phase 1 as built" section in docs/adaptive-design.md.

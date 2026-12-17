@@ -292,9 +292,45 @@ A person working alone would need about 2 to 4 weeks for phases 1 and 2.
   | 8 × 6 in | 38 s | 48° | | |
 
   The 8 × 6 in time is the case for the C++ core.
-- **Not yet:**
+- **Not yet** (still true after phase 2, apart from the speed):
   - stock awareness (open sides)
   - rest machining with adaptive (refused with a message)
   - smoothing before fitting. About 20 segments per inch of path at
     0.0005 in.
   - a busy indicator while the GUI recalculates.
+
+## Phase 2 as built (2026-12-17)
+
+- **Package.** `native/` builds `convmill_adaptive_core` with pybind11 and
+  scikit-build-core (C++17). It holds three ports:
+  - `walker.cpp` ports `walker.py`.
+  - `check.cpp` ports `check.py`, with its own bitmap code shared with
+    nothing.
+  - `fit.cpp` ports `fit.py`.
+
+  The facade uses the core when it imports, otherwise the Python engine. The
+  INFO finding names the engine. `ENGINE` forces one, for tests.
+- **Parity.** `tests/test_adaptive_native.py` checks that both engines give
+  the same passes, links and pass ends, the same lap depth and leftover
+  area, and check results within one rim sample. Fitted segment counts may
+  differ by 2 at most, from floating-point ties.
+- **Engagement fixes found by the tests:**
+  - The walker reads engagement at a step's middle as well as its end, and
+    stamps both. This catches sharp turns.
+  - It keeps one rim sample (3.75°) under the limit, so the independent
+    check (other cells, finer rim) still reads under the limit.
+- **Speed** (1/4 in tool, 10% load):
+
+  | Pocket | Python | C++ |
+  |---|---|---|
+  | 3 in square | 9.4 s | 1.1 s |
+  | 3 in square, island | 8.6 s | 1.1 s |
+  | L | 4.9 s | 0.7 s |
+  | 8 × 6 in | n/a | 4.5 s (about 3.4 s of it is the walker's pass-start search, the next thing to speed up) |
+- **Packaging:**
+  - **CI:** the Linux job runs the tests without the core, then builds it
+    and runs the adaptive and parity tests again. The Windows job builds it
+    with MSVC before PyInstaller (hidden import `convmill_adaptive_core`).
+  - **Debian:** `install.sh` builds the core when `c++` and `cmake` are
+    present. Otherwise it explains how to get them.
+  - **doctor:** `convmill doctor` reports the core.

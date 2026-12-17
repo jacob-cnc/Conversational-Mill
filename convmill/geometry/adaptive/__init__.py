@@ -26,6 +26,13 @@ try:
 except ImportError:          # pragma: no cover - depends on the install
     np = None
 
+try:                         # the C++ core (native/), optional
+    import convmill_adaptive_core as native
+except ImportError:          # pragma: no cover - depends on the install
+    native = None
+
+ENGINE = None                # force "python" or "native" (tests); None: best available
+
 CELL_PER_D = 80               # bitmap cells across the tool diameter
 CELL_BUDGET = 4_000_000       # cells, reference engine
 _CACHE: dict = {}
@@ -37,7 +44,11 @@ def available() -> bool:
 
 
 def engine_name() -> str:
-    return "python" if available() else "none"
+    if not available():
+        return "none"
+    if ENGINE:
+        return ENGINE
+    return "native" if native is not None else "python"
 
 
 def unavailable_reason() -> str:
@@ -102,7 +113,7 @@ class AdaptiveResult:
 
 def _key(base, p):
     rings = tuple(tuple((round(x, 7), round(y, 7)) for x, y in r) for r in base.rings())
-    return rings, p
+    return rings, p, engine_name()
 
 
 def plan(base, p: AdaptiveParams) -> AdaptiveResult:
@@ -121,7 +132,7 @@ def plan(base, p: AdaptiveParams) -> AdaptiveResult:
 def _plan(base, p: AdaptiveParams) -> AdaptiveResult:
     from convmill.geometry.adaptive import check, fit
     from convmill.geometry.adaptive.raster import Grid
-    from convmill.geometry.adaptive.walker import WalkParams, Walker
+    from convmill.geometry.adaptive.walker import RIM, WalkParams, run_walker
 
     t0 = time.perf_counter()
     R = p.tool_radius
@@ -143,17 +154,26 @@ def _plan(base, p: AdaptiveParams) -> AdaptiveResult:
     mat_rings = list(reach.rings())
     inner = poly.offset(rough, -0.75 * h)
     allowed = grid.fill(list(inner.rings()))
-    material = grid.fill(mat_rings)
+    # what the walker's allowed centres can reach; the thin band beyond it
+    # (under one cell) is the boundary laps' job, checked as radial depth
+    walk_rings = list(poly.boolean(reach, poly.offset(inner, R), "intersect").rings())
+    material = grid.fill(walk_rings)
     if not allowed.any():
         res.notes.append("adaptive: the pocket is too narrow for the walker; only the "
                          "boundary lap is cut")
         allowed = grid.fill(rings)
     step = p.step or max(0.04 * 2 * R, 2 * h)
     hr = p.helix_radius if p.helix_radius is not None else 0.5 * R
-    wp = WalkParams(radius=R, target=p.target, limit=p.limit, step=step, helix_radius=hr,
+    # the walker keeps one rim sample under the limit, so the independent
+    # check (other cells, finer rim) still reads under it
+    margin = 2 * math.pi / RIM
+    wp = WalkParams(radius=R, target=min(p.target, p.limit - 2 * margin),
+                    limit=p.limit - margin, step=step, helix_radius=hr,
                     side=1 if p.climb else -1)
-    w = Walker(grid, material, allowed, wp)
-    out = w.run(_widest(rough))
+    engine = engine_name()
+    res.engine = engine
+    core = native if engine == "native" else None
+    out, clear_line = run_walker(grid, material, allowed, wp, _widest(rough), core)
     res.notes += out.notes
     items = []
     for ps in out.passes:
@@ -163,7 +183,7 @@ def _plan(base, p: AdaptiveParams) -> AdaptiveResult:
             items.append(("seed", seed))
             res.passes.append(AdaptivePass(None, "lift", seed))
             continue
-        path = fit.fit(ps.points, p.tolerance)
+        path = fit.fit(ps.points, p.tolerance, core)
         prev = _end(res)
         if ps.link == "down" and prev is not None:
             items.append(("link", (prev, path.segments[0].start)))
@@ -176,14 +196,14 @@ def _plan(base, p: AdaptiveParams) -> AdaptiveResult:
         here = _end(res) or ring[0]
         i = poly.nearest_index(ring, *here)
         ring = poly.rotate_to(ring, i)
-        lap = fit.fit(ring + [ring[0]], p.tolerance)
-        link = "down" if w.clear_line(here, ring[0]) else "lift"
+        lap = fit.fit(ring + [ring[0]], p.tolerance, core)
+        link = "down" if clear_line(here, ring[0]) else "lift"
         if link == "down":
             items.append(("link", (here, ring[0])))
         items.append(("lap", lap))
         res.laps.append(AdaptivePass(lap, link))
     res.left_area = float(out.left_cells) * h * h
-    chk = check.check(mat_rings, R, h, items, step / 2)
+    chk = check.check(walk_rings, mat_rings, R, h, items, step / 2, core)
     res.max_deg, res.p95_deg, res.link_deg, res.max_at = (chk.max_deg, chk.p95_deg,
                                                           chk.link_deg, chk.max_at)
     res.lap_depth = chk.lap_depth

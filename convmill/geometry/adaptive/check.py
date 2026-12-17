@@ -46,19 +46,26 @@ def sample_path(path, ds):
     return np.vstack(pts) if pts else np.empty((0, 2))
 
 
-def check(material_rings, radius, cell, items, ds) -> CheckResult:
+def check(walk_rings, material_rings, radius, cell, items, ds, core=None) -> CheckResult:
     """``items``: ordered ("seed", (cx, cy, rh)) | ("cut", Path) | ("lap", Path)
     | ("link", (a, b)). Cuts are measured as engagement angle; laps (the
-    finishing-like boundary clean-up) as radial depth of cut."""
+    finishing-like boundary clean-up) as radial depth of cut.
+
+    Engagement is read from the material the walker's centres can reach
+    (``walk_rings``); the band beyond it, thinner than a cell, is measured
+    only as lap depth on the full material (``material_rings``)."""
     h = cell * 0.8
     g = Grid.around(material_rings, radius + 2 * h, h)
     g.x0 += 0.37 * h
     g.y0 += 0.21 * h
-    mat = g.fill(material_rings)
+    mat = g.fill(walk_rings)
+    full = g.fill(material_rings)
     a = np.linspace(0, 2 * math.pi, RIM, endpoint=False)
     ca, sa = np.cos(a), np.sin(a)
     rim = max(radius - 0.75 * h, 0.5 * radius)
     res = CheckResult()
+    if core is not None:
+        return _native(core, g, mat, full, radius, rim, items, ds, res)
     found = []
     worst = -1.0
 
@@ -71,6 +78,7 @@ def check(material_rings, radius, cell, items, ds) -> CheckResult:
         if kind == "seed":
             cx, cy, rh = what
             g.stamp_disc(mat, cx, cy, radius + rh)
+            g.stamp_disc(full, cx, cy, radius + rh)
             continue
         if kind == "link":
             (x0, y0), (x1, y1) = what
@@ -86,10 +94,11 @@ def check(material_rings, radius, cell, items, ds) -> CheckResult:
                 for r in radii:
                     x = xy[k, 0] + r * ca
                     y = xy[k, 1] + r * sa
-                    if not g.lookup(mat, x, y).any():
+                    if not g.lookup(full, x, y).any():
                         break
                     res.lap_depth = max(res.lap_depth, radius - r + 0.5 * h)
                 g.stamp_disc(mat, xy[k, 0], xy[k, 1], radius)
+                g.stamp_disc(full, xy[k, 0], xy[k, 1], radius)
             continue
         for k in range(len(xy)):
             e = measure(xy[k:k + 1])[0]
@@ -97,10 +106,38 @@ def check(material_rings, radius, cell, items, ds) -> CheckResult:
                 worst, res.max_at = e, (float(xy[k, 0]), float(xy[k, 1]))
             found.append(e)
             g.stamp_disc(mat, xy[k, 0], xy[k, 1], radius)
+            g.stamp_disc(full, xy[k, 0], xy[k, 1], radius)
     if found:
         arr = np.asarray(found)
         res.max_deg = float(arr.max())
         res.p95_deg = float(np.percentile(arr, 95))
         res.samples = len(arr)
         res.over = arr
+    return res
+
+
+def _native(core, g, mat, full, radius, rim, items, ds, res):
+    kinds, data = [], []
+    for kind, what in items:
+        if kind == "seed":
+            kinds.append(0)
+            data.append(np.asarray(what, dtype=float))
+        elif kind == "link":
+            (x0, y0), (x1, y1) = what
+            n = max(2, int(math.dist(what[0], what[1]) / ds) + 1)
+            t = np.linspace(0, 1, n)
+            kinds.append(1)
+            data.append(np.column_stack([x0 + (x1 - x0) * t, y0 + (y1 - y0) * t]))
+        else:
+            kinds.append(3 if kind == "lap" else 2)
+            data.append(np.ascontiguousarray(sample_path(what, ds)))
+    out = core.check_samples(np.ascontiguousarray(mat, dtype=np.uint8),
+                             np.ascontiguousarray(full, dtype=np.uint8),
+                             g.x0, g.y0, g.h, radius, rim, kinds, data)
+    arr = np.asarray(out["eng"])
+    res.link_deg, res.lap_depth = float(out["link_deg"]), float(out["lap_depth"])
+    res.max_at = out["max_at"]
+    if len(arr):
+        res.max_deg, res.p95_deg = float(arr.max()), float(np.percentile(arr, 95))
+        res.samples, res.over = len(arr), arr
     return res
