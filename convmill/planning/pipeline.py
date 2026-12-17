@@ -35,6 +35,7 @@ class ProgramPlan:
     occurrences: list = field(default_factory=list)
     moves: list = field(default_factory=list)          # the whole program, ordered
     op_moves: dict = field(default_factory=dict)       # op id -> strategy moves
+    variants: dict = field(default_factory=dict)       # (op id, blank index) -> moves (serials)
     contexts: dict = field(default_factory=dict)       # op id -> OpContext
     errors: dict = field(default_factory=dict)         # op id -> PlanError
     partial: bool = False                              # a selected scope, not a program
@@ -55,20 +56,51 @@ class ProgramPlan:
 
 
 def plan_operation(job: Job, op, profile: MachineProfile,
-                   tools: Optional[ToolSnapshot]) -> tuple:
-    """(context or None, moves, PlanError or None) for one operation."""
+                   tools: Optional[ToolSnapshot], index: int = 0) -> tuple:
+    """(context or None, moves, PlanError or None) for one operation, as
+    cut on the blank at ``index`` (only serial numbers depend on it)."""
     try:
         ctx = resolve(job, op, profile, tools)
+        ctx.serial_index = index
         if op.is_event:
             return ctx, [], None
-        strategy = STRATEGIES.get(op.kind)
-        if strategy is None:
-            raise PlanError("unsupported", f"no strategy for {op.kind}")
-        if ctx.repeat:
-            return ctx, _repeat(job, ctx, strategy), None
-        return ctx, strategy(ctx), None
+        return ctx, _moves(job, ctx), None
     except PlanError as e:
         return None, [], e
+
+
+def _moves(job: Job, ctx: OpContext) -> list:
+    strategy = STRATEGIES.get(ctx.op.kind)
+    if strategy is None:
+        raise PlanError("unsupported", f"no strategy for {ctx.op.kind}")
+    if ctx.repeat:
+        return _repeat(job, ctx, strategy)
+    return strategy(ctx)
+
+
+def serial_features(ctx: OpContext) -> list:
+    """Text features of this operation that carry a serial number."""
+    return [f for f in ctx.features
+            if f.kind == "text" and getattr(f.params, "serial", None) is not None
+            and f.params.serial.enabled]
+
+
+def serial_assignments(plan: "ProgramPlan") -> dict:
+    """op id -> [(work offset, text per serial feature...)] in blank order:
+    what each blank gets, for review before output (A5)."""
+    from convmill.geometry.text import text_for
+    out = {}
+    for oid, ctx in plan.contexts.items():
+        feats = serial_features(ctx)
+        if not feats:
+            continue
+        seen = {}
+        for oc in plan.occurrences:
+            if oc.op_id == oid and oc.placement_index not in seen:
+                seen[oc.placement_index] = (oc.work_offset,
+                                            [text_for(f.params, oc.placement_index) for f in feats])
+        out[oid] = [seen[i] for i in sorted(seen)]
+    return out
 
 
 def _repeat(job: Job, ctx: OpContext, strategy) -> list:
@@ -106,9 +138,25 @@ def plan_job(job: Job, profile: MachineProfile, tools: Optional[ToolSnapshot],
         else:
             plan.contexts[oid] = ctx
             plan.op_moves[oid] = moves
+            if serial_features(ctx):
+                _plan_serials(plan, oid, ctx)
     _assemble(plan)
     plan.seconds = estimate.seconds(plan.moves, profile.rapid_feed)
     return plan
+
+
+def _plan_serials(plan: ProgramPlan, oid: str, ctx: OpContext) -> None:
+    """Serial numbers differ per blank, so plan the operation once per blank."""
+    blanks = sorted({oc.placement_index for oc in plan.occurrences if oc.op_id == oid})
+    try:
+        for i in blanks:
+            ctx.serial_index = i
+            plan.variants[(oid, i)] = _moves(plan.job, ctx)
+    except PlanError as e:
+        plan.errors[oid] = e
+        del plan.contexts[oid], plan.op_moves[oid]
+    finally:
+        ctx.serial_index = 0
 
 
 def _assemble(plan: ProgramPlan) -> None:
@@ -156,7 +204,14 @@ def _assemble(plan: ProgramPlan) -> None:
             out.append(Spindle(ctx.rpm, reverse=False))
             rpm = ctx.rpm
         out.append(Rapid(z=clear, purpose="clearance"))
-        for m in plan.op_moves[oc.op_id]:
+        moves = plan.variants.get((oc.op_id, oc.placement_index))
+        if moves is None:
+            moves = plan.op_moves[oc.op_id]
+        else:
+            from convmill.geometry.text import text_for
+            for f in serial_features(ctx):
+                out.append(Comment(f"Serial {text_for(f.params, oc.placement_index)}"))
+        for m in moves:
             out.append(m)
             if isinstance(m, Spindle):
                 rpm = m.rpm

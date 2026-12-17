@@ -38,6 +38,7 @@ class OpContext:
     rpm: float = 0.0
     notes: list = field(default_factory=list)      # informational resolution notes
     repeat: Optional[tuple] = None                 # (pattern, [(dx, dy)...]) translation pattern
+    serial_index: int = 0                          # blank being planned (serial numbers)
 
     @property
     def tool_radius(self) -> float:

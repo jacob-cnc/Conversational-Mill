@@ -200,6 +200,13 @@ foundation thread once this is agreed (vendor `convmill/link/`, a
 
 ## Change log
 
+- 2026-12-17: Serial numbers (A5 engraving): a text feature's Serial box
+  (prefix, first number, increment, digits, suffix; {SN} in the text marks
+  the place, else it follows the text). Number = position among enabled
+  work offsets, so an unchanged setup always gives the same assignment.
+  The operation is planned once per blank; the NGC gets "; Serial ..."
+  per blank and Findings lists every assignment (Info) before output.
+  Not done: carrying the next number over to the next run.
 - 2026-12-17: docs/acceptance-status.md: interim A1 to A8 status sorted
   into offline, SIM, unavailable and deferred, with versions, licences
   and open items (no project LICENSE yet). Codex: please correct any

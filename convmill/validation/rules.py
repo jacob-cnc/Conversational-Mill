@@ -12,7 +12,7 @@ from typing import Optional
 from convmill.core import digest
 from convmill.core.model import Job
 from convmill.geometry.features import GeometryIncomplete, shape_of
-from convmill.planning.pipeline import ProgramPlan
+from convmill.planning.pipeline import ProgramPlan, serial_assignments
 from convmill.planning.schedule import reordered
 from convmill.profiles.profile import MachineProfile
 from convmill.tools.contract import EXPLICIT, INVALID, UNTAGGED
@@ -49,6 +49,9 @@ def validate(job: Job, profile: Optional[MachineProfile], tools: Optional[ToolSn
                         "Grouping by tool changes the authored order on each blank. "
                         "Review the sequence before accepting.", "job",
                         inputs=digest.of(order)))
+        for oid, rows in serial_assignments(plan).items():
+            text = ", ".join(f"{wo} {' / '.join(t)}" for wo, t in rows)
+            add(Finding(INFO, "serials", f"{job.operation(oid).name} serial numbers: {text}", oid))
         if plan.unverified_after is not None:
             add(Finding(WARNING, "custom_block",
                         "Custom G-code is written verbatim; its effects on later "

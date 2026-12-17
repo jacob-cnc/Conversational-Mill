@@ -22,7 +22,7 @@ def plan(ctx) -> list:
     levels = depth_levels(ctx.surface_z, ctx.bottom_z, p.stepdown)
     strokes = []
     for f in ctx.features:
-        strokes.extend(_strokes(f))
+        strokes.extend(_strokes(f, getattr(ctx, "serial_index", 0)))
     if not strokes:
         raise PlanError("incomplete", "nothing to engrave")
     if p.order == "shortest":
@@ -40,11 +40,11 @@ def plan(ctx) -> list:
     return b.moves
 
 
-def _strokes(f) -> list:
+def _strokes(f, index: int = 0) -> list:
     try:
         if f.kind == "text":
             from convmill.geometry.text import strokes_of
-            return [s for s in strokes_of(f.params) if len(s) > 1]
+            return [s for s in strokes_of(f.params, index) if len(s) > 1]
         from convmill.geometry.features import shape_of
         path = shape_of(f).path()
         return [path.sample(0.0005)]

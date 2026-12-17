@@ -143,3 +143,31 @@ def test_engrave_text_posts_and_transforms_exactly(tmp_path):
             ws.accept(f)
     text = ws.generate(str(tmp_path / "e.ngc"), "inch").text
     assert "Engrave" in text and "Z-0.01" in text
+
+
+def test_serial_numbers_differ_per_blank_and_are_listed(tmp_path):
+    from test_core import bracket
+    from convmill.app import edits
+    ws = bracket()
+    job = ws.job
+    t = edits.add_feature(job, "text", text="SN {SN}", height=0.2, x=1.0, y=0.5)
+    t.params.serial.enabled, t.params.serial.prefix = True, "A-"
+    t.params.serial.start, t.params.serial.padding = 7, 3
+    op = edits.add_operation(job, "engrave", [t.id])
+    op.tool = 3
+    op.heights.surface_z, op.heights.bottom_z = 0.0, -0.01
+    op.cutting.feed_xy, op.cutting.feed_plunge, op.cutting.rpm = 20.0, 5.0, 18000.0
+    ws.record_tool(op)
+    plan, findings = ws.check(only=[op.id])
+    assert not plan.errors, plan.errors
+    blanks = len(job.active_placements())
+    assert blanks >= 2
+    a, b = plan.variants[(op.id, 0)], plan.variants[(op.id, 1)]
+    assert a != b                                   # different characters cut
+    info = [f.message for f in findings if f.code == "serials"]
+    assert info and "A-007" in info[0] and "A-008" in info[0]
+    for f in findings:
+        if f.severity == "approval":
+            ws.accept(f)
+    text = ws.generate(str(tmp_path / "s.ngc"), "inch").text
+    assert "; Serial SN A-007" in text and f"; Serial SN A-{7 + blanks - 1:03d}" in text

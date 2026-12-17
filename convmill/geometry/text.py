@@ -20,7 +20,7 @@ import os
 from dataclasses import dataclass
 from typing import Optional
 
-from convmill.core.record import ANGLE, BOOL, CHOICE, LENGTH, PERCENT, TEXT, Record, fld
+from convmill.core.record import ANGLE, BOOL, CHOICE, COUNT, LENGTH, PERCENT, TEXT, Record, fld
 from convmill.core.registry import register_feature
 
 FONTS = {"sans": "futural", "sans_bold": "futuram", "roman": "rowmans", "script": "scripts"}
@@ -28,9 +28,36 @@ ALIGNS = ("left", "centre", "right")
 _DIR = os.path.join(os.path.dirname(__file__), "fonts")
 
 
+SERIAL_TOKEN = "{SN}"
+
+
+@dataclass
+class Serial(Record):
+    """Serial numbers (A5): each blank gets its own number, resolved at
+    generation as prefix + zero-padded (start + increment x blank) + suffix.
+    The blank is its position among the enabled work offsets, so the same
+    setup always gives the same assignment. {SN} in the text marks where
+    the number goes; without it the number follows the text."""
+    enabled: bool = fld(False, label="Serial number", unit=BOOL,
+                        help="A different number on every blank")
+    prefix: str = fld("", label="Prefix", unit=TEXT)
+    start: Optional[int] = fld(1, label="First number", unit=COUNT, minimum=0)
+    increment: Optional[int] = fld(1, label="Increment", unit=COUNT, minimum=1)
+    padding: Optional[int] = fld(3, label="Digits", unit=COUNT, minimum=0,
+                                 help="Zero padding: 3 gives 001")
+    suffix: str = fld("", label="Suffix", unit=TEXT)
+
+
+def serial_text(s: "Serial", index: int) -> str:
+    """The serial for the blank at ``index`` (0-based)."""
+    n = (s.start or 0) + (s.increment or 1) * index
+    return f"{s.prefix}{str(n).zfill(s.padding or 0)}{s.suffix}"
+
+
 @dataclass
 class TextParams(Record):
-    text: str = fld("TEXT", label="Text", unit=TEXT)
+    text: str = fld("TEXT", label="Text", unit=TEXT,
+                    help="With a serial number on, {SN} marks where the number goes")
     font: str = fld("sans", label="Font", unit=CHOICE, choices=tuple(FONTS),
                     help="sans (single line), sans_bold (double line), roman, script")
     height: Optional[float] = fld(0.25, label="Letter height", unit=LENGTH, minimum=0,
@@ -44,6 +71,15 @@ class TextParams(Record):
                          help="Percent of the letter height added between letters")
     mirror: bool = fld(False, label="Mirrored", unit=BOOL,
                        help="Reads correctly from the other side (molds, stamps)")
+    serial: Serial = fld(factory=Serial, record=Serial, form=True)
+
+
+def text_for(p: TextParams, index: int = 0) -> str:
+    """The characters engraved on the blank at ``index``."""
+    if not p.serial.enabled:
+        return p.text
+    sn = serial_text(p.serial, index)
+    return p.text.replace(SERIAL_TOKEN, sn) if SERIAL_TOKEN in p.text else p.text + sn
 
 
 register_feature("text", TextParams, "Text", "text")
@@ -104,13 +140,15 @@ def cap_metrics(name: str) -> tuple:
     return max(ys), max(ys) - min(ys)
 
 
-def strokes_of(p: TextParams) -> list:
-    """Open polylines (lists of (x, y), inch) of the laid-out text."""
+def strokes_of(p: TextParams, index: int = 0) -> list:
+    """Open polylines (lists of (x, y), inch) of the laid-out text, as
+    engraved on the blank at ``index`` (serial numbers differ per blank)."""
     from convmill.geometry.features import GeometryIncomplete
     missing = [n for n in ("height", "x", "y") if getattr(p, n) is None]
     if missing:
         raise GeometryIncomplete(missing)
-    if not p.text.strip():
+    text = text_for(p, index)
+    if not text.strip():
         raise GeometryIncomplete(["text"])
     if not p.height > 0:
         raise GeometryIncomplete(["height above 0"])
@@ -119,7 +157,7 @@ def strokes_of(p: TextParams) -> list:
     k = p.height / cap
     gap = (p.spacing or 0.0) / 100.0 * cap
     pen, raw = 0.0, []
-    for ch in p.text:
+    for ch in text:
         g = glyphs.get(ch) or glyphs["?"]
         for s in g.strokes:
             raw.append([(pen + x - g.left, base - y) for x, y in s])

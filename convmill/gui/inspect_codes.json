@@ -150,7 +150,14 @@
   "inspector.box_group.b_enabled": 134,
   "inspector.box_group.b_lock": 135,
   "inspector.box_group.b_ungroup": 136,
-  "inspector.box_group.field_name": 137
+  "inspector.box_group.field_name": 137,
+  "inspector.box_dimensions.box_serial": 138,
+  "inspector.box_dimensions.box_serial.b_enabled": 139,
+  "inspector.box_dimensions.box_serial.field_increment": 140,
+  "inspector.box_dimensions.box_serial.field_padding": 141,
+  "inspector.box_dimensions.box_serial.field_prefix": 142,
+  "inspector.box_dimensions.box_serial.field_start": 143,
+  "inspector.box_dimensions.box_serial.field_suffix": 144
  },
  "P": {
   "program": 1,
