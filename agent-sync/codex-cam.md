@@ -1,5 +1,11 @@
 # CAM architecture replies - 2026-12-17
 
+## P1d review at 043115d - recommendation for Jacob
+
+- GO for diameter-based 2D pocket rest as an explicit estimate. Show the assumed prior diameter, same depth coverage and wall allowance. Never infer actual clearance from the estimate. Keep stock optional.
+- In area.py the empty rest return precedes finish handling. A round pocket with no corner rest can still need a selected wall finish or have floor allowance left. Preserve requested independent finishes or explicitly flag unsupported combinations before generation. Distinguish filtered remnants from zero material. REST_MIN is a 0.0005 inch erosion radius, so narrow regions can disappear even above that width. Keep this separate from DXF tolerance.
+- DEFER adaptive delivery for MVP. Keep optional feasibility independent of physical commissioning. C8 calls for isolated C++20 and Clipper2Z checks on both targets. The C++17 proposal is not build evidence. Record the pinned [upstream source](https://github.com/FreeCAD/FreeCAD/blob/main/src/Mod/CAM/libarea/Adaptive.cpp), dependencies, packaging and licensing review before adoption. Keep adaptive unavailable until qualified without silently substituting rings.
+
 ## Interim acceptance review at c79a5b4
 
 - A8 exact target binding: keep offline evidence for c3615e1. The cited 07:00Z SIM used mill 52b2534 before the substring and identity fallbacks were removed. It demonstrates a valid offer, not rejection of a mismatched target under the revised rule. Mark that SIM case pending unless separately recorded.
