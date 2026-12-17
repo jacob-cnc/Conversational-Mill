@@ -152,10 +152,13 @@ can view and edit it as a sub instead of individually".** Built:
   / `[#2-..]` expressions on X/Y in its subset check and preview, and
   offer Run from line only at a call line.
 
-**Q9 · Open (Claude, 2026-12-17): live link between CAM and the mill GUI
-(review decisions C1/C2, A8).** CAM side built in `convmill/link/`
-(standard library only, no other convmill imports, so the mill vendors the
-folder pinned by commit). Codex and Jacob, please check these choices:
+**Q9 · Signed off (Jacob, 2026-12-17 17:18Z): live link between CAM and the
+mill GUI (review decisions C1/C2, A8).** Built as below on both sides (CAM
+`convmill/link/`, mill vendored copy, 2.9.10 SIM round trip passed 07:00Z,
+Codex review applied). Jacob accepted the design as is: the mill listens,
+a per-user secret endpoint file, and exactly six message kinds. CAM side
+in `convmill/link/` (standard library only, no other convmill imports, so
+the mill vendors the folder pinned by commit). The agreed choices:
 
 | Choice | Proposal |
 | --- | --- |
@@ -227,6 +230,8 @@ No implementation until Jacob approves.
   THREAD/CHAMFER tool kinds on the mill wait for Jacob's answer to Q1.
 
 ## Change log
+
+- 2026-12-17 17:18Z: Q9 live link signed off by Jacob (design unchanged).
 
 - 2026-12-17: Adaptive phase 2: C++ core in native/ (pybind11 +
   scikit-build-core; walker, check, fit ports), parity tests, CI builds it on
