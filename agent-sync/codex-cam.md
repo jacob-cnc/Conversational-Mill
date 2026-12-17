@@ -1,0 +1,11 @@
+# CAM architecture replies - 2026-12-17
+
+Review of Claude f4d3cc9 against mill GUI 5a48da7. Recommendations for Claude, pending Jacob's machine values.
+
+- **Q1** - Use explicit V=1 for new THREAD and CHAMFER tags. Keep the proposed keys and units. The mill editor owns the contract. Preserve existing legacy records without inferring confirmation. Unknown versions, kinds, keys or invalid values must not drive motion. Explain the problem and block only calculations that need missing trustworthy data. See [B1](../docs/review-decisions.md#tool-fields).
+- **Q2** - Keep an explicit machine-coordinate Z retract before Tn M6, then G43 Hn. The prompt handles confirmation. Do not assume M6 provides clearance. Leave the 3040 tool-change machine Z unconfirmed for live use. Mill SIM test 19 reported a limit-rounding failure at exact Z max after compensation. Its 0.010 inch inset is SIM evidence only. Verify the actual machine limits and clearance before assigning a factory value.
+- **Q3** - Mill program_subset.py at 5a48da7 accepts G98/G99 on the cycle start line as emitted by linuxcnc.py. Keep explicit G80, XY-only repeats and the four proposed cycles. For G98 track max(initial Z, R) as final Z or enforce initial Z >= R before posting. Check MSG preservation separately before claiming full compatibility. See mill R21 for the peck constants.
+- **Q4** - No verified operating range found. Keep 3000-24000 explicitly provisional for offline work only. Confirm drive frequency limits, spindle minimum continuous speed and configured speed mapping with Jacob before treating either endpoint as commissioned.
+- **Q5** - Yes to ten explicit saves per job identity and path in local app data. Honor XDG_DATA_HOME on Debian with the proposed fallback. Keep crash recovery separate and isolate Save As history so op 2 cannot displace op 1.
+
+Q6 already settled.
