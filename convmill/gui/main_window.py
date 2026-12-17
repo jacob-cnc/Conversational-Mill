@@ -236,6 +236,7 @@ class MainWindow(QMainWindow):
         self.inspector.changing.connect(self.ws_checkpoint)
         self.inspector.changed.connect(self._inspector_changed)
         self.inspector.request.connect(self._inspector_request)
+        self.inspector.bulk.connect(self._bulk_edit)
 
         self.split = QSplitter(Qt.Horizontal)
         self.split.addWidget(self.left)
@@ -400,7 +401,11 @@ class MainWindow(QMainWindow):
         bar = self.inspector.verticalScrollBar()
         pos = bar.value()
         subject = self.inspector.subject
-        if self.sel_ops and self.ws.job.operation(self.sel_ops[0]):
+        machining = [o for o in (self.ws.job.operation(i) for i in self.sel_ops)
+                     if o is not None and not o.is_event]
+        if len(machining) > 1:
+            self.inspector.show_bulk(self.ws, machining)
+        elif self.sel_ops and self.ws.job.operation(self.sel_ops[0]):
             op = self.ws.job.operation(self.sel_ops[0])
             ctx = self.plan.contexts.get(op.id) if self.plan else None
             fs = [f for f in self.findings if f.subject == op.id]
@@ -533,6 +538,18 @@ class MainWindow(QMainWindow):
             self.sel_features = []
             self.inspector.show_empty()
         self.edited()
+
+    def _bulk_edit(self, ids, changes):
+        self.ws.checkpoint()                        # one undo step for the whole change
+        changed, skipped = edits.bulk_edit(self.ws.job, ids, changes)
+        self.edited()
+        self._show_inspector()
+        msg = f"Changed {len(changed)} of {len(ids)} operations."
+        if skipped:
+            lines = "\n".join(f"  {n}: {why}" for n, why in skipped[:12])
+            QMessageBox.information(self, "Bulk edit", f"{msg}\n\nSkipped:\n{lines}")
+        else:
+            self.statusBar().showMessage(msg + " Undo reverts all of it.", 8000)
 
     def _inspector_request(self, action, ident):
         if action == "duplicate_op":

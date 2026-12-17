@@ -230,3 +230,25 @@ def test_material_simulation_cuts_and_flags_rapids_through_stock():
     ws.job.clearance_z = -0.05                                  # travel inside the stock
     plan, _ = ws.check()
     assert any(b.rapids_in_material for b in M.simulate(plan, -0.05).blanks)
+
+
+def test_bulk_edit_feeds_percent_and_z_shift_is_one_undo_step():
+    from convmill.app import edits
+    ws = bracket()
+    job = ws.job
+    ops = [o for o in job.operations if not o.is_event and o.heights.bottom_z is not None
+           and o.cutting.feed_xy is not None][:3]
+    before = [(o.cutting.feed_xy, o.heights.bottom_z) for o in ops]
+    ops[2].cutting.feed_xy = None                           # blank: skipped, not guessed
+    ws.checkpoint()
+    changed, skipped = edits.bulk_edit(job, [o.id for o in ops],
+                                       [("feed_xy", "percent", 50.0), ("rpm", "set", 12000.0),
+                                        ("bottom_z", "shift", -0.01)])
+    assert len(changed) == 3 and [n for n, _ in skipped] == [ops[2].name]
+    assert ops[0].cutting.feed_xy == before[0][0] * 0.5 and ops[2].cutting.feed_xy is None
+    assert all(o.cutting.rpm == 12000.0 for o in ops)
+    assert abs(ops[1].heights.bottom_z - (before[1][1] - 0.01)) < 1e-12
+    assert ws.undo()
+    restored = [ws.job.operation(o.id) for o in ops]
+    assert [o.cutting.feed_xy for o in restored[:2]] == [b[0] for b in before[:2]]
+    assert restored[1].heights.bottom_z == before[1][1]

@@ -20,6 +20,7 @@ class Inspector(QScrollArea):
     changing = pyqtSignal()
     changed = pyqtSignal(bool)        # True when the panel must be rebuilt
     request = pyqtSignal(str, str)    # (action, id)
+    bulk = pyqtSignal(object, object)  # (op ids, changes)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -49,6 +50,17 @@ class Inspector(QScrollArea):
         lay.addWidget(tip)
         lay.addStretch(1)
         self.subject = None
+
+    def show_bulk(self, ws, ops):
+        from convmill.gui.bulk_panel import BulkPanel
+        lay = self._host()
+        self._title(lay, f"{len(ops)} operations", "Bulk edit")
+        panel = BulkPanel(ops, ws.job.display_units)
+        ids = [o.id for o in ops]
+        panel.apply.connect(lambda ch: self.bulk.emit(ids, ch))
+        lay.addWidget(panel)
+        lay.addStretch(1)
+        self.subject = ("bulk", tuple(ids))
 
     def _title(self, lay, title, badge):
         row = QHBoxLayout()

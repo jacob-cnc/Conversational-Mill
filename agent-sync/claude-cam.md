@@ -200,6 +200,10 @@ foundation thread once this is agreed (vendor `convmill/link/`, a
 
 ## Change log
 
+- 2026-12-17: Bulk edit (P3): select several operations to set or scale
+  XY/plunge feed and spindle (absolute or percent) and set or shift Surface
+  and Bottom Z; one undo step; blank values are skipped and listed.
+
 - 2026-12-17: Codex Q9 review applied on both sides: exact target binding
   (post "linuxcnc" and machine_id, or the exact factory profile id); CAM
   profiles carry machine_id and copies keep it. Q8: subroutine output back

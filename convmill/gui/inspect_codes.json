@@ -122,7 +122,26 @@
   "inspector.box_pattern.field_total_angle": 106,
   "inspector.box_pattern.combo_size_as": 107,
   "inspector.box_pattern.field_size": 108,
-  "inspector.box_pattern.field_start_angle": 109
+  "inspector.box_pattern.field_start_angle": 109,
+  "inspector.b_bulk_apply": 110,
+  "inspector.box_dimensions.b_mirror": 111,
+  "inspector.box_dimensions.combo_align": 112,
+  "inspector.box_dimensions.combo_font": 113,
+  "inspector.box_dimensions.field_spacing": 114,
+  "inspector.box_dimensions.field_x": 115,
+  "inspector.box_dimensions.field_y": 116,
+  "inspector.box_dimensions.text_text": 117,
+  "inspector.box_settings.combo_order": 118,
+  "inspector.combo_bulk_bottom_z_mode": 119,
+  "inspector.combo_bulk_feed_plunge_mode": 120,
+  "inspector.combo_bulk_feed_xy_mode": 121,
+  "inspector.combo_bulk_rpm_mode": 122,
+  "inspector.combo_bulk_surface_z_mode": 123,
+  "inspector.field_bulk_bottom_z": 124,
+  "inspector.field_bulk_feed_plunge": 125,
+  "inspector.field_bulk_feed_xy": 126,
+  "inspector.field_bulk_rpm": 127,
+  "inspector.field_bulk_surface_z": 128
  },
  "P": {
   "program": 1,
@@ -164,7 +183,13 @@
   "setup.form.box_stock.field_x_max": 29,
   "setup.form.box_stock.field_x_min": 30,
   "setup.form.box_stock.field_y_max": 31,
-  "setup.form.box_stock.field_y_min": 32
+  "setup.form.box_stock.field_y_min": 32,
+  "setup.table.b_unnamed_5": 33,
+  "setup.table.b_unnamed_6": 34,
+  "setup.table.combo_g54_3": 35,
+  "setup.table.combo_g55_3": 36,
+  "setup.table.field_unnamed_5": 37,
+  "setup.table.field_unnamed_6": 38
  },
  "V": {
   "view": 1

@@ -177,3 +177,51 @@ def add_placement(job: Job) -> Placement:
     p = Placement(id=new_id("pl"), work_offset=code, label=f"Blank {len(job.placements) + 1}")
     job.placements.append(p)
     return p
+
+
+# -- bulk edit (P3: "change feeds in bulk, absolute and percentage, undo once") --
+BULK_FIELDS = {                     # field -> (record, unit kind, modes)
+    "feed_xy": ("cutting", "feed", ("set", "percent")),
+    "feed_plunge": ("cutting", "feed", ("set", "percent")),
+    "rpm": ("cutting", "rpm", ("set", "percent")),
+    "surface_z": ("heights", "length", ("set", "shift")),
+    "bottom_z": ("heights", "length", ("set", "shift")),
+}
+
+
+def bulk_edit(job: Job, op_ids, changes) -> tuple:
+    """Apply ``changes`` [(field, mode, value)] to the machining operations
+    in ``op_ids``. Modes: set (absolute), percent (of the current value),
+    shift (add, for Z). Values are inches / per minute / rpm. Returns
+    (changed op ids, [(op name, why skipped)]); an operation whose current
+    value is blank is skipped for percent and shift, never guessed."""
+    changed, skipped = [], []
+    for oid in op_ids:
+        op = job.operation(oid)
+        if op is None or op.is_event:
+            continue
+        touched = False
+        for name, mode, value in changes:
+            rec_name, _kind, modes = BULK_FIELDS[name]
+            if mode not in modes:
+                raise ValueError(f"{name} cannot be changed by {mode}")
+            rec = getattr(op, rec_name)
+            cur = getattr(rec, name)
+            if mode == "set":
+                new = value
+            elif cur is None:
+                skipped.append((op.name, f"{name.replace('_', ' ')} is blank"))
+                continue
+            elif mode == "percent":
+                new = cur * value / 100.0
+            else:
+                new = cur + value
+            if new is not None and rec_name == "cutting" and new < 0:
+                skipped.append((op.name, f"{name.replace('_', ' ')} would be negative"))
+                continue
+            if new != cur:
+                setattr(rec, name, new)
+                touched = True
+        if touched:
+            changed.append(oid)
+    return changed, skipped

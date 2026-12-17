@@ -448,10 +448,16 @@ def _update_codes_main() -> int:
         win._features_selected([pat.id])
         app.processEvents()
         names.update(assign_names(win))
+    text = edits.add_feature(job, "text")         # kinds the demo job lacks
+    edits.add_operation(job, "engrave", [text.id])
+    win.reload_all()
     subjects = [("op", o.id) for o in job.operations] + [("f", f.id) for f in job.features]
+    subjects.append(("ops", [o.id for o in job.operations if not o.is_event][:3]))
     for kind, ident in subjects:              # every inspector form
         if kind == "op":
             win._ops_selected([ident])
+        elif kind == "ops":                       # bulk edit panel
+            win._ops_selected(ident)
         else:
             win._features_selected([ident])
         for tabs in (win.left, win.bottom):
