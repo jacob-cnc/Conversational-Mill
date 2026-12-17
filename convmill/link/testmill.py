@@ -97,9 +97,9 @@ class TestMill:
         target = body["target"]
         if target["post"] != "linuxcnc" or target.get("machine_id", self.machine_id) \
                 != self.machine_id:
-            return no("target_mismatch", f"The program is for {target.get('machine_id') or "
-                                         f"target['profile_id']} ({target['post']}), this is "
-                                         f"{self.machine_id}.")
+            meant = target.get("machine_id") or target["profile_id"]
+            return no("target_mismatch", f"The program is for {meant} ({target['post']}), "
+                                         f"this is {self.machine_id}.")
         if self.busy:
             return no("busy", "A program is running. Try again when the machine is idle.")
         if self.unsaved:
