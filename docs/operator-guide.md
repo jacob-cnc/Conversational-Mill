@@ -53,6 +53,7 @@ The mill's LinuxCNC tool table is the only tool list. On Windows use **Load tool
 | Edit many at once | Select several operations (Ctrl or Shift-click), or use **Change all with same tool / same type**. Set feeds, RPM or Z to a value, a percentage or a shift. Undo reverts it in one step |
 | Separate finish pass | Tick a wall or floor finish, then **Extract wall finish** or **Extract floor finish** |
 | Corners a larger tool left | Pocket › **Rest: previous tool diameter** |
+| Deep pocket at a light load (adaptive) | Pocket › **Clearing: adaptive**. Set **Adaptive load** (radial width, default 10% of the tool, about 37°) and, if needed, **Engagement limit** (blank = 1.5 × target). Leave **Depth per pass** blank to cut the full depth in one level. The Findings list shows the measured maximum engagement and which engine ran. With the C++ core a 3 in pocket takes about 1 s; without it (Python engine) about 9 s |
 | Keep operations together | Select them › **Group these N operations**. **Keep together (lock)** keeps them in order on each blank |
 | Reuse settings | **Save as template...**, then **+ Operation › From template**. Templates never carry dimensions |
 | Merge another job | **Append** |
@@ -102,4 +103,4 @@ convmill doctor                                    # check the runtime
 - The tool change sequence (`G53 G0 Z0`, `T M6`, `G43 H`) is **provisional** until a safe G53 height is confirmed on the machine.
 - The spindle range 3000 to 24000 rpm is a placeholder.
 - Pattern subroutines are opt-in, per machine profile. Inline output is the default.
-- Adaptive clearing is not available (see [P1d](p1d-adaptive-rest.md)).
+- Adaptive clearing: no rest machining or stock awareness yet; without the C++ core (`convmill doctor` says) it is several times slower (see [adaptive design](adaptive-design.md)).

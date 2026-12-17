@@ -16,7 +16,8 @@ a = Analysis(
            (os.path.join(ROOT, "convmill", "gui", "inspect_codes.json"),
             os.path.join("convmill", "gui"))],
     hiddenimports=["convmill.operations", "convmill.geometry.features",
-                   "convmill.gui.app", "convmill.cli", "pyclipper", "ezdxf"],
+                   "convmill.gui.app", "convmill.cli", "pyclipper", "ezdxf",
+                   "convmill_adaptive_core"],
     excludes=["tkinter", "matplotlib", "scipy", "IPython", "pytest", "linuxcnc", "hal"],
     noarchive=False,
 )

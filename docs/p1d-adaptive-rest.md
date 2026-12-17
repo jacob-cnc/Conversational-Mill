@@ -14,6 +14,9 @@ The implementation plan has P1d evaluate adaptive clearing and rest machining se
 
 ## Adaptive clearing: DEFER (separate qualification, per C8)
 
+> **Superseded 2026-12-17:** Jacob chose a home-grown engine. See
+> `docs/adaptive-design.md`. The FreeCAD and deferral text below is kept for history.
+
 - **Candidate:** FreeCAD CAM's `Adaptive2d` (`src/Mod/CAM/libarea/Adaptive.cpp/.hpp`, about 4,400 lines of C++, by Kresimir Tusek). It is LGPL-2.1-or-later (SPDX header in the file) and uses Clipper2, which is under the Boost licence.
 - **Licence:** LGPL code can ship alongside the MIT app as a separately loadable extension module (a `.pyd` or `.so`), provided the source is available and users can relink it. Copying the C++ into the MIT tree as if it were our own code is not compatible. It has to stay a distinct LGPL component, with attribution.
 - **Packaging cost:**

@@ -64,6 +64,16 @@ def _optional(module: str, name: str, purpose: str, apt: str) -> Check:
     return Check(name, OK, str(getattr(mod, "__version__", "present")))
 
 
+def _adaptive_core() -> Check:
+    mod, err = _version("convmill_adaptive_core")
+    if mod is None:
+        return Check("Adaptive core (C++)", WARN,
+                     "missing: adaptive clearing uses the slower Python engine; build it "
+                     "with: python -m pip install ./native (needs build-essential cmake "
+                     "python3-dev)")
+    return Check("Adaptive core (C++)", OK, getattr(mod, "VERSION", "present"))
+
+
 def _fonts() -> Check:
     here = os.path.join(os.path.dirname(__file__), "geometry", "fonts")
     try:
@@ -98,6 +108,7 @@ def run_checks(gui: bool = True) -> list[Check]:
         _optional("numpy", "numpy", "material simulation", "python3-numpy"),
         _optional("ezdxf", "ezdxf", "DXF import", "python3-ezdxf (or pip)"),
         _optional("pyclipper", "pyclipper", "irregular pockets", "python3-pyclipper (or pip)"),
+        _adaptive_core(),
         _fonts(),
         _writable("App data", data_dir()),
         _writable("Live link folder", os.path.dirname(default_endpoint_path())),

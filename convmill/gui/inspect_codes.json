@@ -182,7 +182,11 @@
   "inspector.box_contour.spin_cedit_vertex": 166,
   "inspector.box_settings.field_rest_from": 167,
   "inspector.b_select_chain": 168,
-  "inspector.b_select_same_diameter": 169
+  "inspector.b_select_same_diameter": 169,
+  "inspector.box_settings.combo_strategy": 170,
+  "inspector.box_settings.field_adaptive_limit": 171,
+  "inspector.box_settings.field_adaptive_load": 172,
+  "inspector.box_settings.field_adaptive_tolerance": 173
  },
  "P": {
   "program": 1,

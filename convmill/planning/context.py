@@ -36,7 +36,8 @@ class OpContext:
     feed_xy: float = 0.0
     feed_plunge: float = 0.0
     rpm: float = 0.0
-    notes: list = field(default_factory=list)      # informational resolution notes
+    notes: list = field(default_factory=list)      # resolution notes (shown as warnings)
+    info: list = field(default_factory=list)       # plain information (shown as info)
     repeat: Optional[tuple] = None                 # (pattern, [(dx, dy)...]) translation pattern
     serial_index: int = 0                          # blank being planned (serial numbers)
 

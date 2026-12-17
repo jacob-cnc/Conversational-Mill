@@ -53,6 +53,17 @@ if ! "$VENV/bin/python" -m pip install --quiet --upgrade "$REPO"; then
     "$VENV/bin/python" -m pip install --quiet --upgrade --no-deps "$REPO"
 fi
 
+# Adaptive clearing's C++ core (optional): built here when a compiler is
+# present; otherwise the app uses the Python engine and doctor says so.
+if command -v c++ >/dev/null 2>&1 && command -v cmake >/dev/null 2>&1; then
+    if ! "$VENV/bin/python" -m pip install --quiet --upgrade "$REPO/native"; then
+        echo "The adaptive C++ core did not build: adaptive clearing uses the Python engine." >&2
+    fi
+else
+    echo "No C++ compiler/cmake: adaptive clearing uses the Python engine." >&2
+    echo "For the faster core: sudo apt install build-essential cmake python3-dev, then re-run." >&2
+fi
+
 ln -sf "$VENV/bin/convmill" "$BIN/convmill"
 cp "$HERE/conversational-mill.svg" "$ICONS/conversational-mill.svg"
 sed "s|@EXEC@|$BIN/convmill|" "$HERE/conversational-mill.desktop.in" \
