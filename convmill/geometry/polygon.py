@@ -85,6 +85,26 @@ def offset(reg: Region, d: float) -> Region:
     return _tree(tree)
 
 
+def boolean(a: Region, b: Region, op: str) -> Region:
+    """``a`` intersect / minus / union ``b``."""
+    _need()
+    kind = {"intersect": pyclipper.CT_INTERSECTION, "minus": pyclipper.CT_DIFFERENCE,
+            "union": pyclipper.CT_UNION}[op]
+    if a.empty:
+        return b if op == "union" else a
+    if b.empty:
+        return Region([]) if op == "intersect" else a
+    pc = pyclipper.Pyclipper()
+    for reg, role in ((a, pyclipper.PT_SUBJECT), (b, pyclipper.PT_CLIP)):
+        for ring in reg.rings():
+            pc.AddPath(_to(ring), role, True)
+    return _tree(pc.Execute2(kind, pyclipper.PFT_EVENODD, pyclipper.PFT_EVENODD))
+
+
+def area_of(reg: Region) -> float:
+    return sum(abs(_area(o)) - sum(abs(_area(h)) for h in hs) for o, hs in reg.parts)
+
+
 def offset_ring(poly: list, d: float) -> list:
     """Offset one closed ring; may return several rings."""
     _need()

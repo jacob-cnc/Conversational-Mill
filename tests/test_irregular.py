@@ -299,3 +299,28 @@ def test_contour_drawing_edits_stay_exact():
                                        "sweep": math.pi / 2}])
     edits.contour_edit(job, arc.id, "extend_end", -math.pi / 4)  # trim half the arc length
     assert abs(arc.params.segments[0]["sweep"] - math.pi / 4) < 1e-12
+
+
+def test_rest_machining_cuts_only_the_corners_the_big_tool_left():
+    from convmill.planning.moves import CUT, Feed
+    ws = Workspace()
+    ws.load_tools("examples/tool.tbl")
+    job = ws.job
+    sq = edits.add_feature(job, "contour", closed=True, segments=[
+        {"t": "L", "x0": 0, "y0": 0, "x1": 2, "y1": 0}, {"t": "L", "x0": 2, "y0": 0, "x1": 2, "y1": 2},
+        {"t": "L", "x0": 2, "y0": 2, "x1": 0, "y1": 2}, {"t": "L", "x0": 0, "y0": 2, "x1": 0, "y1": 0}])
+    op = edits.add_operation(job, "pocket", [sq.id])
+    op.tool, op.heights.surface_z, op.heights.bottom_z = 3, 0.0, -0.1
+    op.cutting.feed_xy, op.cutting.feed_plunge, op.cutting.rpm = 20, 8, 12000
+    op.params.rest_from = 0.5
+    plan, _ = ws.check()
+    assert not plan.errors, plan.errors
+    cuts = [m for m in plan.op_moves[op.id] if isinstance(m, Feed) and m.purpose == CUT]
+    assert cuts
+    for m in cuts:                                   # near a corner, never mid-pocket
+        d = min(abs(m.x - cx) + abs(m.y - cy) for cx in (0, 2) for cy in (0, 2))
+        assert d < 0.5, (m.x, m.y)
+    rt = plan.contexts[op.id].tool_radius
+    op.params.rest_from = 2 * rt                     # same size: refused
+    plan, _ = ws.check()
+    assert op.id in plan.errors

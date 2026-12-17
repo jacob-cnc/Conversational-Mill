@@ -83,6 +83,12 @@ def plan_pocket(b: Builder, ctx) -> None:
     rough = poly.offset(base, -(rt + wa))
     if rough.empty:
         raise PlanError("tool_too_large", "the tool (plus wall allowance) does not fit")
+    if p.rest_from:
+        rough = _rest_centres(base, rough, rt, wa, p.rest_from / 2)
+        if rough.empty:
+            ctx.notes.append("rest machining: a tool of the previous diameter leaves "
+                             "nothing this tool can reach")
+            return
     step = max(p.stepover, 1.0) / 100.0 * 2 * rt
     levels_xy = []
     k = 0
@@ -135,6 +141,24 @@ def plan_pocket(b: Builder, ctx) -> None:
             _lap(b, ring, wf, WALL)
         _rpm(b, ctx.rpm, rpm)
     leave(b, ctx)
+
+
+REST_MIN = 0.0005          # inch: slivers thinner than this are left alone
+
+
+def _rest_centres(base, rough, rt, wa, prev_r):
+    """Tool-centre region for rest machining (A5): where this tool can go
+    (``rough``) that is within reach of material the previous, larger tool
+    could not cut. Both keep the same wall allowance."""
+    if prev_r <= rt + 1e-9:
+        raise PlanError("rest_tool", "rest machining needs the previous tool to be larger "
+                                     "than this one")
+    prev_cut = poly.offset(poly.offset(base, -(prev_r + wa)), prev_r)
+    left = poly.boolean(poly.offset(base, -wa), prev_cut, "minus")
+    left = poly.offset(poly.offset(left, -REST_MIN), REST_MIN)     # drop numerical slivers
+    if left.empty:
+        return left
+    return poly.boolean(rough, poly.offset(left, rt), "intersect")
 
 
 def _rpm(b, rpm, current):

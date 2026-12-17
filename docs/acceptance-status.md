@@ -78,7 +78,8 @@ Run `convmill doctor` on any machine to check its runtime.
 | Finishing extraction (wall or floor finish into its own operation, shared geometry, allowances kept) | Offline |
 | Change All by same tool or type (through the bulk panel) | Offline |
 | A spreadsheet-style shared table, carrying serials over to the next run, outline (TrueType) fonts | Deferred |
-| Adaptive and rest | Deferred (P1d evaluation not started) |
+| Rest machining (pocket, previous tool diameter) | Offline ([P1d note](p1d-adaptive-rest.md): GO) |
+| Adaptive clearing | Deferred ([P1d note](p1d-adaptive-rest.md): LGPL FreeCAD Adaptive2d as a separate optional engine after commissioning) |
 
 ## A6. Scheduling, output and review
 

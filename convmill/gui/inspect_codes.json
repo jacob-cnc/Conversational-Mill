@@ -179,7 +179,8 @@
   "inspector.box_contour.b_cedit_split": 163,
   "inspector.box_contour.combo_cedit_join_pick": 164,
   "inspector.box_contour.field_cedit_distance": 165,
-  "inspector.box_contour.spin_cedit_vertex": 166
+  "inspector.box_contour.spin_cedit_vertex": 166,
+  "inspector.box_settings.field_rest_from": 167
  },
  "P": {
   "program": 1,

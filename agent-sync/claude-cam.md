@@ -200,6 +200,12 @@ foundation thread once this is agreed (vendor `convmill/link/`, a
 
 ## Change log
 
+- 2026-12-17: P1d (docs/p1d-adaptive-rest.md), for Codex/Jacob review.
+  Rest machining GO and done: pocket "Rest: previous tool diameter" cuts
+  only what the larger tool left (pyclipper, no new dependency). Adaptive
+  DEFER: FreeCAD Adaptive2d is LGPL-2.1+ C++ (+ Clipper2, Boost); viable
+  only as a separately licensed optional extension with MSVC/GCC builds,
+  after the machine is commissioned. Please confirm or overrule.
 - 2026-12-17: Drawing edits (A4) on contours, exact (no tessellation):
   reverse, close with a line, open/split at a vertex, extend or trim an
   open end along its line or arc, join two open chains (either way round;

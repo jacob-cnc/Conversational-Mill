@@ -75,6 +75,11 @@ class PocketParams(Record):
     floor_allowance: float = fld(0.0, label="Floor allowance", unit=LENGTH, minimum=0)
     wall_finish: bool = fld(False, label="Wall finish pass", unit=BOOL)
     floor_finish: bool = fld(False, label="Floor finish pass", unit=BOOL)
+    rest_from: Optional[float] = fld(None, label="Rest: previous tool diameter",
+                                     unit=LENGTH, minimum=0,
+                                     help="Cut only what a tool of this diameter left in "
+                                          "the corners (rest machining). Blank: the whole "
+                                          "pocket")
     passes: str = fld("all", label="Passes", unit=CHOICE, choices=("all", "finish_only"),
                       help="finish_only: only the ticked finish passes, after a roughing "
                            "operation on the same geometry (Extract finish makes one)")
