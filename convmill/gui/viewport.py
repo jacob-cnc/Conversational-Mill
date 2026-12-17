@@ -28,6 +28,7 @@ class Viewport(QWidget):
     hovered = pyqtSignal(float, float)        # world X, Y (top view only)
     pickedFeature = pyqtSignal(str)
     regionPicked = pyqtSignal(float, float, float, float)   # Shift+drag box, top view
+    featuresBoxed = pyqtSignal(list)                         # Ctrl+drag window/crossing
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -48,6 +49,7 @@ class Viewport(QWidget):
         self.show_rapids = True
         self.material = None              # (QImage, x0, y0, x1, y1) drawn under the top view
         self._box = None                  # Shift+drag region in world X/Y (top view)
+        self._sel = None                  # Ctrl+drag selection box, screen points
 
     # -- data ------------------------------------------------------------
     def set_content(self, features, strokes, selected_ops=(), selected_features=(), scope=""):
@@ -140,6 +142,13 @@ class Viewport(QWidget):
             p.setPen(QPen(QColor(style.ACCENT), 1, Qt.DashLine))
             p.setBrush(Qt.NoBrush)
             p.drawRect(QRectF(self.pt(*box[0]), self.pt(*box[1])).normalized())
+        if self._sel is not None:
+            a, b = self._sel
+            crossing = b.x() < a.x()
+            p.setPen(QPen(QColor(style.WARN if crossing else style.ACCENT), 1,
+                          Qt.DashLine if crossing else Qt.SolidLine))
+            p.setBrush(Qt.NoBrush)
+            p.drawRect(QRectF(QPointF(a), QPointF(b)).normalized())
         self._paths(p)
         self._overlay(p)
         p.end()
@@ -255,6 +264,10 @@ class Viewport(QWidget):
                 self.pan[1] - (pos.y() - self.height() / 2) / self.scale)
 
     def mousePressEvent(self, e):
+        if e.button() == Qt.LeftButton and e.modifiers() & Qt.ControlModifier:
+            self._sel = (e.pos(), e.pos())
+            self._drag = None
+            return
         if (self.view_name == "top" and e.button() == Qt.LeftButton
                 and e.modifiers() & Qt.ShiftModifier):
             w = self._world(e.pos())
@@ -264,6 +277,10 @@ class Viewport(QWidget):
         self._drag = (e.button(), e.pos(), self.pan, self.yaw, self.pitch)
 
     def mouseMoveEvent(self, e):
+        if self._sel is not None:
+            self._sel = (self._sel[0], e.pos())
+            self.update()
+            return
         if self._box is not None:
             self._box = (self._box[0], self._world(e.pos()))
             self.update()
@@ -284,6 +301,13 @@ class Viewport(QWidget):
         self.update()
 
     def mouseReleaseEvent(self, e):
+        if self._sel is not None:
+            a, b = self._sel
+            self._sel = None
+            self.update()
+            if abs(b.x() - a.x()) > 3 and abs(b.y() - a.y()) > 3:
+                self.featuresBoxed.emit(self._boxed(a, b))
+            return
         box = self._box
         if box is not None:
             self._box = None
@@ -295,9 +319,16 @@ class Viewport(QWidget):
         moved = self._drag and (e.pos() - self._drag[1]).manhattanLength() > 3
         self._drag = None
         if not moved and e.button() == Qt.LeftButton:
-            fid = self._pick(e.pos())
-            if fid:
-                self.pickedFeature.emit(fid)
+            hits = self._hits(e.pos())
+            if len(hits) == 1:
+                self.pickedFeature.emit(hits[0][0])
+            elif hits:                             # stacked: let the operator choose
+                from PyQt5.QtWidgets import QMenu
+                menu = QMenu(self)
+                menu.setProperty("inspectKey", "pick_chooser")
+                for fid, name in hits:
+                    menu.addAction(name, lambda f=fid: self.pickedFeature.emit(f))
+                menu.popup(self.mapToGlobal(e.pos()))
 
     def mouseDoubleClickEvent(self, _e):
         self.fit()
@@ -309,20 +340,53 @@ class Viewport(QWidget):
         else:
             super().keyPressEvent(e)
 
-    def _pick(self, pos):
-        best, best_d = None, 9.0
+    def _screen_points(self, f) -> list:
+        try:
+            lines = outline_of(f)
+            pts = [q for line in lines for q in line] if lines is not None else points_of(f)
+        except GeometryIncomplete:
+            return []
+        return [self.pt(x, y) for x, y in pts]
+
+    def _names(self) -> dict:
+        names = {}
         for f in self.features:
-            try:
-                lines = outline_of(f)
-                pts = [q for line in lines for q in line] if lines is not None else points_of(f)
-            except GeometryIncomplete:
-                continue
-            for x, y in pts:
-                q = self.pt(x, y)
+            b = base_id(f.id)
+            if f.id == b or b not in names:
+                names[b] = f.name.split(" #")[0] if f.id != b else f.name
+        return names
+
+    def _hits(self, pos, radius: float = 9.0) -> list:
+        """[(base feature id, name)] within ``radius`` pixels, nearest first."""
+        best = {}
+        for f in self.features:
+            for q in self._screen_points(f):
                 d = math.hypot(q.x() - pos.x(), q.y() - pos.y())
-                if d < best_d:
-                    best, best_d = base_id(f.id), d
-        return best
+                if d < radius and d < best.get(base_id(f.id), radius):
+                    best[base_id(f.id)] = d
+        names = self._names()
+        return [(fid, names.get(fid, fid)) for fid in sorted(best, key=best.get)]
+
+    def _pick(self, pos):
+        hits = self._hits(pos)
+        return hits[0][0] if hits else None
+
+    def _boxed(self, a, b) -> list:
+        """Window (dragged left to right): features wholly inside. Crossing
+        (right to left): features with any part inside."""
+        rect = QRectF(QPointF(a), QPointF(b)).normalized()
+        crossing = b.x() < a.x()
+        out = []
+        for f in self.features:
+            pts = self._screen_points(f)
+            if not pts:
+                continue
+            inside = [rect.contains(q) for q in pts]
+            if (any(inside) if crossing else all(inside)):
+                fid = base_id(f.id)
+                if fid not in out:
+                    out.append(fid)
+        return out
 
 
 def _nice_step(raw: float) -> float:

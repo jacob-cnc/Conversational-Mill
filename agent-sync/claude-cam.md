@@ -200,6 +200,10 @@ foundation thread once this is agreed (vendor `convmill/link/`, a
 
 ## Change log
 
+- 2026-12-17: Viewport selection (A4): Ctrl+drag selects features in a
+  box: left to right = window (wholly inside), right to left = crossing
+  (any part inside). A click on stacked geometry (several features within
+  9 px) opens a chooser menu instead of guessing.
 - 2026-12-17: P1d (docs/p1d-adaptive-rest.md), for Codex/Jacob review.
   Rest machining GO and done: pocket "Rest: previous tool diameter" cuts
   only what the larger tool left (pyclipper, no new dependency). Adaptive

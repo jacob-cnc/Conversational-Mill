@@ -63,7 +63,8 @@ Run `convmill doctor` on any machine to check its runtime.
 | Shared features, Make Independent, affected-operation prompts | Offline |
 | DXF export (exact outlines, round trip tested) | Offline |
 | Contour edits: join, split, close, reverse, extend or trim an end, convert shape to contour | Offline |
-| Trim against another entity, window/crossing selection, stacked-hit chooser | Deferred |
+| Window/crossing selection (Ctrl+drag), stacked-hit chooser | Offline |
+| Trim against another entity, tangent-chain and same-diameter selection | Deferred |
 
 ## A5. Machining intent
 

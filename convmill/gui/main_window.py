@@ -188,6 +188,7 @@ class MainWindow(QMainWindow):
         self.viewport.hovered.connect(self._hover)
         self.viewport.regionPicked.connect(self._region)
         self.viewport.pickedFeature.connect(self._picked)
+        self.viewport.featuresBoxed.connect(self._boxed)
         views = QWidget()
         vrow = QHBoxLayout(views)
         vrow.setContentsMargins(6, 4, 6, 0)
@@ -385,6 +386,18 @@ class MainWindow(QMainWindow):
         self.sel_features = [fid]
         self.geometry.fill(self.ws.job, self.sel_features)
         self._features_selected([fid])
+
+    def _boxed(self, ids):
+        """Ctrl+drag in the viewport: select every feature in the box."""
+        if not ids:
+            self.statusBar().showMessage("Nothing in the box (drag left to right for "
+                                         "wholly inside, right to left for touching).", 5000)
+            return
+        self.left.setCurrentWidget(self.geometry)
+        self.sel_features = ids
+        self.geometry.fill(self.ws.job, self.sel_features)
+        self._features_selected(ids)
+        self.statusBar().showMessage(f"{len(ids)} feature(s) selected", 4000)
 
     def _select_subject(self, subject):
         subject = pattern.base_id(subject or "")
