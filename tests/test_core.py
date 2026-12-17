@@ -344,3 +344,32 @@ def test_doctor_reports_python_and_fonts():
     checks = {c.name: c for c in run_checks(gui=False)}
     assert checks["Python"].status == OK
     assert checks["Engraving fonts"].status == OK
+
+
+def test_extract_finish_splits_the_wall_pass_into_its_own_operation():
+    from convmill.app import edits
+    from convmill.planning.moves import WALL, CUT, Feed
+    ws = bracket()
+    job = ws.job
+    op = next(o for o in job.operations if o.kind == "pocket")
+    p = op.params
+    p.wall_allowance, p.wall_finish = 0.01, True
+    p.wall_override.feed_mode, p.wall_override.feed_percent = "percent", 50.0
+    plan, _ = ws.check()
+    before = [(m.x, m.y, m.z) for m in plan.op_moves[op.id]
+              if isinstance(m, Feed) and m.purpose == WALL]
+    assert before and edits.finishes_of(op) == ["wall"]
+    new = edits.extract_finish(job, op.id, "wall")
+    assert job.operations.index(new) == job.operations.index(op) + 1
+    assert new.feature_ids == op.feature_ids and new.params.wall_allowance == 0.01
+    assert new.cutting.feed_xy == op.cutting.feed_xy * 0.5
+    assert edits.finishes_of(op) == [] and edits.finishes_of(new) == []
+    plan, _ = ws.check()
+    assert not plan.errors, plan.errors
+    rough = [m for m in plan.op_moves[op.id] if isinstance(m, Feed)]
+    fin = [m for m in plan.op_moves[new.id] if isinstance(m, Feed)]
+    assert not any(m.purpose == WALL for m in rough)
+    assert not any(m.purpose == CUT for m in fin)
+    after = [(m.x, m.y, m.z) for m in fin if m.purpose == WALL]
+    assert after[:-1] == before[:-1]                # the same lap (it then steps back off the wall)
+    assert all(m.feed == new.cutting.feed_xy for m in fin if m.purpose == WALL)

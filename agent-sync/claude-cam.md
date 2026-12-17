@@ -200,6 +200,14 @@ foundation thread once this is agreed (vendor `convmill/link/`, a
 
 ## Change log
 
+- 2026-12-17: Finishing extraction (A5): pocket and profile get Passes
+  (all / finish_only). "Extract wall/floor finish" moves a ticked finish
+  into a new operation right after the source, same geometry and
+  allowances, its feed/RPM = the finish override resolved, so both edit
+  independently; joins the source's group. Bug fixed on the way: the
+  irregular-pocket wall finish lap ran at the last ramp height (in air)
+  instead of the floor; it now runs at the deepest cleared floor and
+  steps out to the wall from the cleared area (regression test added).
 - 2026-12-17: Serial numbers (A5 engraving): a text feature's Serial box
   (prefix, first number, increment, digits, suffix; {SN} in the text marks
   the place, else it follows the text). Number = position among enabled

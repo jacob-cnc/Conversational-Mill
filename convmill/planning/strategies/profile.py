@@ -111,7 +111,11 @@ def _profile(b: Builder, ctx, region, name: str) -> None:
     off = 0.0 if p.side == "on" else rt + allow
     side = "outside" if p.side == "on" else p.side
     levels = depth_levels(ctx.surface_z, ctx.bottom_z, p.stepdown)
-    contour(b, ctx, region, name, side, off, p.direction, levels, ctx.feed_xy, CUT, p.lead)
+    if p.passes == "finish_only":
+        if not (p.finish_pass and p.side != "on"):
+            raise PlanError("incomplete", f"{name}: finish only, but there is no finish pass")
+    else:
+        contour(b, ctx, region, name, side, off, p.direction, levels, ctx.feed_xy, CUT, p.lead)
     if p.finish_pass and p.side != "on":
         rpm = p.wall_override.resolve_rpm(ctx.rpm)
         if rpm and abs(rpm - ctx.rpm) > 1e-6:

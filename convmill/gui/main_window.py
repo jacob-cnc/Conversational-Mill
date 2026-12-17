@@ -625,6 +625,14 @@ class MainWindow(QMainWindow):
             self._show_inspector()
         elif action == "template_op":
             self._save_template(ident)
+        elif action in ("extract_wall", "extract_floor"):
+            self.ws.checkpoint()
+            new = edits.extract_finish(self.ws.job, ident, action.split("_")[1])
+            self.sel_ops = [new.id]
+            self.edited()
+            self._show_inspector()
+            self.statusBar().showMessage(
+                f"{new.name}: a separate operation on the same geometry. Undo reverts it.", 8000)
         elif action == "duplicate_op":
             self._op_action("duplicate", ident)
         elif action == "delete_op":

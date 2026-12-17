@@ -107,11 +107,16 @@ def plan_pocket(b: Builder, ctx) -> None:
     b.rapid_xy(*start)
     b.rapid_z(ctx.retract_z, purpose="position")
     b.rapid_z(ctx.feed_start_z, purpose="position")
-    prev = ctx.surface_z
-    for z in z_levels:
-        _clear(b, ctx, rough, rings, prev, z, gap, angle, entry_feed, ctx.feed_xy, CUT)
-        prev = z
-    if p.floor_finish and fa > 1e-9:
+    floor = p.floor_finish and fa > 1e-9
+    if p.passes == "finish_only":
+        if not (floor or p.wall_finish):
+            raise PlanError("incomplete", "finish only, but no finish pass is ticked")
+    else:
+        prev = ctx.surface_z
+        for z in z_levels:
+            _clear(b, ctx, rough, rings, prev, z, gap, angle, entry_feed, ctx.feed_xy, CUT)
+            prev = z
+    if floor:
         rpm = p.floor_override.resolve_rpm(ctx.rpm)
         _rpm(b, rpm, ctx.rpm)
         _clear(b, ctx, rough, rings, rough_floor, ctx.bottom_z, gap, angle, entry_feed,
@@ -122,9 +127,11 @@ def plan_pocket(b: Builder, ctx) -> None:
         rpm = p.wall_override.resolve_rpm(ctx.rpm)
         _rpm(b, rpm, ctx.rpm)
         wf = p.wall_override.resolve_feed(ctx.feed_xy)
+        zw = ctx.bottom_z if floor else rough_floor       # the deepest cleared floor
+        above = min(zw + gap, ctx.feed_start_z)
         for ring in final.rings():
             ring = ring if climb else list(reversed(ring))
-            _goto_ring(b, ctx, rough, ring, b.z, b.z + gap, wf)
+            _goto_ring(b, ctx, rough, ring, zw, above, wf)
             _lap(b, ring, wf, WALL)
         _rpm(b, ctx.rpm, rpm)
     leave(b, ctx)
@@ -167,11 +174,20 @@ def _travel(b, ctx, rough, xy, above):
 def _goto_ring(b, ctx, rough, ring, z, above, feed):
     i = poly.nearest_index(ring, b.x, b.y)
     ring[:] = poly.rotate_to(ring, i)
-    if _inside_line(rough, (b.x, b.y), ring[0]):
+    if _inside(rough, b.x, b.y) and _inside_line(rough, (b.x, b.y), ring[0]):
+        if b.z > above:                       # down over cleared floor, then out
+            b.rapid_z(above, purpose="position")
+        if b.z > z + 1e-9:
+            b.feed(z=z, f=ctx.feed_plunge, purpose=LINK)
         b.feed(*ring[0], f=feed, purpose=LINK)
     else:
-        _travel(b, ctx, rough, ring[0], above)
+        # go down over the cleared floor next to the wall, then step out
+        # to it: plunging on the wall line would cut the allowance end-on
+        pts = [q for r in rough.rings() for q in r]
+        near = min(pts, key=lambda q: math.dist(q, ring[0])) if pts else ring[0]
+        _travel(b, ctx, rough, near, above)
         b.feed(z=z, f=ctx.feed_plunge, purpose=LINK)
+        b.feed(*ring[0], f=feed, purpose=LINK)
 
 
 def _ramp(b, ring, z_top, z_bot, angle, feed):

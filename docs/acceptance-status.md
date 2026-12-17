@@ -70,10 +70,11 @@ Run `convmill doctor` on any machine to check its runtime.
 | Facing, pockets (incl. irregular with islands), profiles and slots | Offline; bracket also SIM |
 | Drilling G81/G82/G83/G73 native and expanded | Offline; native cycles SIM in inch and mm |
 | Thread milling (required for first release), chamfer | Offline; bracket thread case SIM |
-| Engraving (Hershey single-stroke fonts) | Offline; SIM pending |
+| Engraving (Hershey single-stroke fonts), serial numbers per blank listed before output | Offline; SIM pending |
 | Comments, pauses, optional stops, custom blocks | Offline; M1 + MSG SIM |
 | Operation memory, templates (never dimensions), bulk edit (set, percent, shift) with one undo | Offline |
-| Finishing extraction, Change All table, serial numbers, circular text, outline fonts | Deferred |
+| Finishing extraction (wall or floor finish into its own operation, shared geometry, allowances kept) | Offline |
+| Change All table, carrying serials over to the next run, circular text, outline fonts | Deferred |
 | Adaptive and rest | Deferred (P1d evaluation not started) |
 
 ## A6. Scheduling, output and review

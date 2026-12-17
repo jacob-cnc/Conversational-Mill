@@ -65,6 +65,14 @@ def _pocket(b: Builder, ctx, region, name: str) -> None:
 
     approach(b, ctx, *entry_xy)
     prev = ctx.surface_z
+    floor = p.floor_finish and fa > 1e-9
+    if p.passes == "finish_only":
+        if not (floor or p.wall_finish):
+            raise PlanError("incomplete", f"{name}: finish only, but no finish pass is ticked")
+        levels = []                           # roughing is another operation
+        if not floor:                         # down over the roughed floor
+            b.rapid_z(min(rough_floor + gap, ctx.feed_start_z), purpose="position")
+            b.feed(z=rough_floor, f=ctx.feed_plunge, purpose=LINK)
     for z in levels:
         if b.z > prev + gap + 1e-9:
             b.rapid_z(prev + gap, purpose="position")
@@ -77,7 +85,7 @@ def _pocket(b: Builder, ctx, region, name: str) -> None:
             b.rapid_z(min(z + gap, ctx.feed_start_z), purpose="position")
             b.rapid_xy(*entry_xy)
 
-    if p.floor_finish and fa > 1e-9:
+    if floor:
         ff = p.floor_override.resolve_feed(ctx.feed_xy)
         b.rapid_z(min(rough_floor + gap, ctx.feed_start_z), purpose="position")
         b.rapid_xy(*entry_xy)

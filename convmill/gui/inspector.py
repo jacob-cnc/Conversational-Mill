@@ -185,6 +185,9 @@ class Inspector(QScrollArea):
         acts = (("Duplicate", "duplicate_op"), ("Delete", "delete_op"))
         if spec.category == "machining":
             acts += (("Save as template...", "template_op"),)
+        from convmill.app.edits import finishes_of
+        for which in finishes_of(op):
+            acts += ((f"Extract {which} finish", f"extract_{which}"),)
         for label, act in acts:
             b = QPushButton(label)
             b.setProperty("inspectKey", act)

@@ -171,3 +171,30 @@ def test_serial_numbers_differ_per_blank_and_are_listed(tmp_path):
             ws.accept(f)
     text = ws.generate(str(tmp_path / "s.ngc"), "inch").text
     assert "; Serial SN A-007" in text and f"; Serial SN A-{7 + blanks - 1:03d}" in text
+
+
+def test_irregular_wall_finish_runs_at_the_floor(tmp_path):
+    """Regression: the wall finish lap of an irregular pocket ran at the
+    last ramp height (in the air) instead of the floor."""
+    from convmill.planning.moves import WALL, Feed
+    p = tmp_path / "part.dxf"
+    drawing(str(p))
+    feats, _ = load(str(p), DxfOptions(units="mm", layers={"OUT", "ISL"}))
+    ws = Workspace()
+    ws.load_tools("examples/tool.tbl")
+    ws.job.features += feats
+    op = edits.add_operation(ws.job, "pocket", [f.id for f in feats])
+    op.tool, op.heights.surface_z, op.heights.bottom_z = 1, 0.0, -0.1
+    op.cutting.feed_xy, op.cutting.feed_plunge, op.cutting.rpm = 20, 8, 12000
+    op.params.stepdown, op.params.wall_allowance, op.params.wall_finish = 0.05, 0.01, True
+    for floor in (False, True):
+        op.params.floor_allowance, op.params.floor_finish = (0.005, True) if floor else (0.0, False)
+        plan, _ = ws.check()
+        assert not plan.errors
+        z, walls = None, set()
+        for m in plan.op_moves[op.id]:
+            if isinstance(m, Feed):
+                z = m.z if m.z is not None else z
+                if m.purpose == WALL:
+                    walls.add(round(z, 6))
+        assert walls == {-0.1}

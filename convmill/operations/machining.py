@@ -75,6 +75,9 @@ class PocketParams(Record):
     floor_allowance: float = fld(0.0, label="Floor allowance", unit=LENGTH, minimum=0)
     wall_finish: bool = fld(False, label="Wall finish pass", unit=BOOL)
     floor_finish: bool = fld(False, label="Floor finish pass", unit=BOOL)
+    passes: str = fld("all", label="Passes", unit=CHOICE, choices=("all", "finish_only"),
+                      help="finish_only: only the ticked finish passes, after a roughing "
+                           "operation on the same geometry (Extract finish makes one)")
     entry_override: Override = _ov()
     wall_override: Override = _ov()
     floor_override: Override = _ov()
@@ -87,6 +90,9 @@ class ProfileParams(Record):
     stepdown: Optional[float] = fld(None, label="Depth per pass", unit=LENGTH, minimum=0)
     allowance: float = fld(0.0, label="Wall allowance", unit=LENGTH, minimum=0)
     finish_pass: bool = fld(False, label="Finish pass (removes allowance)", unit=BOOL)
+    passes: str = fld("all", label="Passes", unit=CHOICE, choices=("all", "finish_only"),
+                      help="finish_only: only the ticked finish passes, after a roughing "
+                           "operation on the same geometry (Extract finish makes one)")
     lead: Optional[float] = fld(None, label="Lead length (blank = tool radius)", unit=LENGTH,
                                 minimum=0)
     wall_override: Override = _ov()

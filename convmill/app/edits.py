@@ -73,6 +73,58 @@ def duplicate_operation(job: Job, oid: str) -> Operation:
     return copy
 
 
+def finishes_of(op) -> list:
+    """Finish passes an operation can hand to a separate operation (A5):
+    "wall" and/or "floor" that are ticked and not already extracted."""
+    p = op.params
+    if getattr(p, "passes", None) != "all":
+        return []
+    if op.kind == "pocket":
+        out = ["wall"] if p.wall_finish else []
+        if p.floor_finish and (p.floor_allowance or 0) > 0:
+            out.append("floor")
+        return out
+    if op.kind == "profile" and p.finish_pass and p.side != "on":
+        return ["wall"]
+    return []
+
+
+def extract_finish(job: Job, oid: str, which: str) -> Operation:
+    """Move one finish pass into a new operation right after the roughing
+    one (A5). Both share the geometry and keep their allowances; the new
+    operation cuts only that finish (passes = finish_only), with the
+    finish's own feed and RPM as its base values, so either can be edited
+    without touching the other."""
+    src = job.operation(oid)
+    if which not in finishes_of(src):
+        raise ValueError(f"{src.name} has no {which} finish to extract")
+    from convmill.operations.machining import Override
+    new = Operation.from_dict(src.to_dict())
+    new.id = new_id("op")
+    new.name = f"{src.name} {which} finish"
+    p, q = src.params, new.params
+    q.passes = "finish_only"
+    if src.kind == "pocket":
+        q.wall_finish, q.floor_finish = which == "wall", which == "floor"
+        if which == "wall":
+            p.wall_finish = False
+        else:
+            p.floor_finish = False
+        ov_name = "wall_override" if which == "wall" else "floor_override"
+    else:
+        p.finish_pass = False
+        ov_name = "wall_override"
+    ov = getattr(q, ov_name)
+    new.cutting.feed_xy = ov.resolve_feed(src.cutting.feed_xy)
+    new.cutting.rpm = ov.resolve_rpm(src.cutting.rpm)
+    setattr(q, ov_name, Override())
+    job.operations.insert(job.operations.index(src) + 1, new)
+    for g in job.groups:
+        if oid in g.members:
+            g.members.insert(g.members.index(oid) + 1, new.id)
+    return new
+
+
 def duplicate_feature(job: Job, fid: str) -> Feature:
     src = job.feature(fid)
     copy = Feature.from_dict(src.to_dict())
