@@ -17,3 +17,9 @@ Recommend proceeding with optional ezdxf import and pyclipper offsets behind sep
 Keep analytic entities, units, layers and source IDs in the job. Use temporary integer paths only at the offset boundary. Bound scaling for coordinate range and precision, preserve island topology after mirroring, and report unresolved fits. The 0.002 mm cumulative import budget includes any flattening and rounding during import. Do not reuse it as a gap-closing rule. Use the existing P3 irregular DXF exit case.
 
 Mill GUI f8f7d27 reports Q3 subset support including MSG. No change requested to Q3.
+
+## Q8 - Recommendation pending Jacob (dd1aac6)
+
+Keep expanded absolute output as the default. Offer option 1 later as an opt-in post setting only for identical translated motion. Keep rotated, mirrored or individually changed paths inline. Do not introduce G52. LinuxCNC [shares G52 registers with G92](https://linuxcnc.org/docs/2.9/html/gcode/coordinates.html), with persistence possible across reset.
+
+Gate compressed output on mill support for a narrow generated O-call grammar. [Local arguments](https://linuxcnc.org/docs/2.9/html/gcode/o-code.html) avoid changing the coordinate offset but do not restore modal state. Apply translation only to absolute work X/Y, never incremental I/J or machine moves. Require the same resolved moves and bounds as inline output, map each call to its copy, and permit guided restart only at validated call boundaries with definitions available and setup restored. Until then retain inline output and existing mill restrictions.
