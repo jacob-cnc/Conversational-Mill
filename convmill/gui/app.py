@@ -35,7 +35,19 @@ def _parse(argv):
     ap.add_argument("--screenshot")
     ap.add_argument("--size", default="")
     ap.add_argument("--select", default="", help="operation id to select (screenshots)")
+    ap.add_argument("--inspect-sheet", metavar="DIR",
+                    help="save every panel tab with and without F12 codes, plus names.txt")
     return ap.parse_args(argv)
+
+
+def demo_workspace(profiles=None) -> Workspace:
+    """The bracket example with its tool table, unsaved."""
+    with open(resource("examples", "bracket.json"), encoding="utf-8") as fh:
+        ws = Workspace.from_text(fh.read())
+    if profiles is not None:
+        ws.profiles = profiles
+    ws.load_tools(resource("examples", "tool.tbl"))
+    return ws
 
 
 def _place(win, size: str) -> None:
@@ -74,10 +86,7 @@ def main(argv=None) -> int:
     notice = ""
     try:
         if args.demo:
-            with open(resource("examples", "bracket.json"), encoding="utf-8") as fh:
-                ws = Workspace.from_text(fh.read())
-                ws.profiles = profiles
-            ws.load_tools(resource("examples", "tool.tbl"))
+            ws = demo_workspace(profiles)
         elif args.job:
             ws = Workspace.open(args.job, profiles)
         if args.tools:
@@ -86,7 +95,8 @@ def main(argv=None) -> int:
         notice = f"Could not open: {e}"
 
     win = MainWindow(ws, from_mill=args.from_mill)
-    if ws.tools is None and not args.screenshot:
+    shooting = bool(args.screenshot or args.inspect_sheet)
+    if ws.tools is None and not shooting:
         last = win.settings.value("tool_table")
         if last and os.path.isfile(last):
             try:
@@ -99,6 +109,18 @@ def main(argv=None) -> int:
         win.reload_all()
     _place(win, args.size)
     win.show()
+
+    if args.inspect_sheet:
+        def sheet():
+            from convmill.gui.inspect import capture_sheet
+            if not args.select and win.ws.job.operations:   # fill the inspector
+                win._ops_selected([win.ws.job.operations[0].id])
+            win.planner.wait(10000)
+            files = capture_sheet(win, args.inspect_sheet)
+            print("\n".join(files))
+            app.exit(0)
+        QTimer.singleShot(900, sheet)
+        return app.exec_()
 
     if args.screenshot:
         def shoot():

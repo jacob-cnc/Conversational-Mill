@@ -17,6 +17,7 @@ include = ["convmill*"]
 
 [tool.setuptools.package-data]
 "convmill.profiles" = ["factory/*.json"]
+"convmill.gui" = ["inspect_codes.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

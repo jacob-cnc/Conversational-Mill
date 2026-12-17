@@ -66,6 +66,7 @@ class RecordForm(QWidget):
                 if sub is None:
                     continue
                 box = QGroupBox(meta.get("label") or pretty(f.name))
+                box.setProperty("inspectKey", f.name)      # F12 names (gui/inspect.py)
                 inner = RecordForm(sub, units, box)
                 inner.changing.connect(self.changing)
                 inner.changed.connect(lambda n, fn=f.name: self.changed.emit(f"{fn}.{n}"))
@@ -77,6 +78,7 @@ class RecordForm(QWidget):
             w = self._editor(f)
             if w is None:
                 continue
+            w.setProperty("inspectKey", f.name)
             label = QLabel(meta.get("label") or pretty(f.name))
             if meta.get("help"):
                 label.setToolTip(meta["help"])
@@ -127,6 +129,7 @@ class RecordForm(QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(6)
         edit = QLineEdit()
+        edit.setProperty("inspectKey", f.name)
         edit.setMinimumWidth(110)
         if kind == COUNT:
             edit.setValidator(QIntValidator(edit))

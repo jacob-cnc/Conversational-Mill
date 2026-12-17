@@ -66,8 +66,9 @@ class Inspector(QScrollArea):
         form.changed.connect(lambda name: self.changed.emit(name in ("name", "kind")))
         return form
 
-    def _group(self, lay, title, widget):
+    def _group(self, lay, title, widget, key=None):
         box = QGroupBox(title)
+        box.setProperty("inspectKey", key or title)   # F12 names (gui/inspect.py)
         inner = QVBoxLayout(box)
         inner.setContentsMargins(8, 6, 8, 8)
         inner.addWidget(widget)
@@ -100,7 +101,8 @@ class Inspector(QScrollArea):
             self._group(lay, "Tool", self._tool_picker(ws, op))
             self._group(lay, "Heights", self._form(op.heights, units))
             self._group(lay, "Feeds and speed", self._form(op.cutting, units))
-        self._group(lay, spec.label + " settings", self._form(op.params, units))
+        self._group(lay, spec.label + " settings", self._form(op.params, units),
+                    key="settings")
         if ctx is not None:
             self._group(lay, "Effective values", self._effective(ctx, units))
         row = QHBoxLayout()
@@ -117,6 +119,7 @@ class Inspector(QScrollArea):
         lay = QVBoxLayout(w)
         lay.setContentsMargins(0, 0, 0, 0)
         lst = QListWidget()
+        lst.setProperty("inspectKey", "features")
         lst.setFixedHeight(min(28 * max(len(ws.job.features), 2), 150))
         allowed = op.spec.feature_kinds
         for f in ws.job.features:
@@ -160,6 +163,7 @@ class Inspector(QScrollArea):
         lay = QFormLayout(w)
         lay.setContentsMargins(0, 0, 0, 0)
         combo = QComboBox()
+        combo.setProperty("inspectKey", "tool")
         combo.addItem("Not set", None)
         tools = ws.tools.tools if ws.tools else {}
         for n in sorted(tools):

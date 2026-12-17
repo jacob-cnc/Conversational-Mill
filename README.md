@@ -16,6 +16,17 @@ The headless core (everything except `convmill/gui`) uses only the Python standa
 
 Tests are intentionally light: `python -m pytest -q`.
 
+### Visual debug codes (F12)
+
+F12 shows a short code (`P3`, `I22`) on every panel and control so a change
+request can name the element; Shift+F12 opens a legend. Codes are kept in
+`convmill/gui/inspect_codes.json`, append-only, so a code never changes meaning.
+
+```text
+python -m convmill --demo --inspect-sheet DIR    # every tab with/without codes + names.txt
+python -m convmill.gui.inspect --update-codes    # register codes for new elements (commit the json)
+```
+
 ## Layout
 
 | Package | Owns |

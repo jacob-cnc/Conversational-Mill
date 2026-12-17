@@ -22,7 +22,7 @@ from convmill.app.workspace import GenerationBlocked, OutputConflict, Workspace
 from convmill.core import registry
 from convmill.core.persistence import JobFileError
 from convmill.core.units import fmt
-from convmill.gui import style
+from convmill.gui import inspect, style
 from convmill.gui.inspector import Inspector
 from convmill.gui.panels import FindingsPanel, GeometryPanel, ProgramPanel, SetupPanel
 from convmill.gui.viewport import Viewport
@@ -53,6 +53,7 @@ class MainWindow(QMainWindow):
         self._autosave.timeout.connect(self._write_recovery)
         self._autosave.start()
         self._build()
+        inspect.install(self)                 # F12 codes, Shift+F12 legend
         self.reload_all()
 
     # -- construction ----------------------------------------------------
@@ -417,6 +418,8 @@ class MainWindow(QMainWindow):
         ids = [o.id for o in job.operations]
         if oid not in ids:
             return
+        if action == "delete" and not self._confirm_delete_op(job.operation(oid)):
+            return
         self.ws.checkpoint()
         if action == "up":
             edits.move_operation(job, oid, ids.index(oid) - 1)
@@ -429,6 +432,17 @@ class MainWindow(QMainWindow):
             self.sel_ops = []
         self._show_inspector()
         self.edited()
+
+    def _confirm_delete_op(self, op) -> bool:
+        """Jacob, 2026-12-17: ask before a toolpath is deleted (Undo still works)."""
+        box = QMessageBox(QMessageBox.Question, "Delete toolpath",
+                          f"Delete the toolpath \"{op.name}\"?\n\nYou can bring it back "
+                          "with Undo (Ctrl+Z).", parent=self)
+        delete = box.addButton("Delete", QMessageBox.DestructiveRole)
+        box.addButton(QMessageBox.Cancel)
+        box.setDefaultButton(QMessageBox.Cancel)
+        box.exec_()
+        return box.clickedButton() is delete
 
     def _feature_action(self, action, fid):
         job = self.ws.job
