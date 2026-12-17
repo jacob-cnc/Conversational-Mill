@@ -72,6 +72,7 @@ Implementation status and open architecture questions: [agent-sync/claude-cam.md
 
 ## Design documents
 
+- [Operator guide](docs/operator-guide.md): using the app, install, update and rollback
 - [P1d adaptive and rest feasibility](docs/p1d-adaptive-rest.md): rest GO (done), adaptive deferred
 - [Acceptance status (interim)](docs/acceptance-status.md): A1 to A8 results by evidence level (offline, SIM, unavailable, deferred)
 

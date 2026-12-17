@@ -120,4 +120,4 @@ Run `convmill doctor` on any machine to check its runtime.
 1. Tool change `G53 G0 Z0 / T M6 / G43 H` stays provisional until a safe G53 Z is confirmed on the powered machine.
 2. Spindle range 3000 to 24000 rpm is a placeholder.
 3. Licence: the app is MIT (`LICENSE`, Jacob 2026-12-17). Bundled libraries: PyQt5 (GPL v3, so the Windows bundle as a whole is distributed under GPL v3 terms; the MIT code is compatible), ezdxf (MIT), pyclipper (MIT), numpy (BSD) and the Hershey fonts (permissive, see `convmill/geometry/fonts/NOTICE.txt`).
-4. Operator guide and rollback notes are still to be written for P6.
+4. Operator guide with install, update and rollback: [operator-guide.md](operator-guide.md). It still needs a pass on the target PC.
