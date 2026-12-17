@@ -200,6 +200,11 @@ foundation thread once this is agreed (vendor `convmill/link/`, a
 
 ## Change log
 
+- 2026-12-17: Fixtures (A7): Job.fixtures (block or cylinder, X/Y box,
+  bottom/top Z, repeat each_blank or once), edited in Setup. The material
+  simulation flags any cut or rapid that enters a fixture (op, fixture,
+  position); "once" fixtures are checked on the first blank only. CAM
+  never moves around fixtures by itself: this is a check, not avoidance.
 - 2026-12-17: Operation groups (A6): Job.groups (name, members, lock,
   enabled). Unlocked groups are organizational; a locked group's enabled
   members run together in authored order on each blank in every order

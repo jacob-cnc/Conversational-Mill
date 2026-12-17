@@ -143,6 +143,8 @@ class MaterialBar(QWidget):
         extra = []
         if b.rapids_in_material:
             extra.append(f"{len(b.rapids_in_material)} rapid(s) through material")
+        if b.fixture_hits:
+            extra.append(f"{len(b.fixture_hits)} fixture hit(s)")
         if res.not_simulated:
             extra.append(f"{len(res.not_simulated)} op(s) not simulated (no tool data)")
         if res.assumed_shape:
@@ -150,7 +152,9 @@ class MaterialBar(QWidget):
         self.info.setText("  ·  ".join([what] + extra))
         self.info.setToolTip("\n".join(res.notes + [
             f"Rapid through material in {op} near X{x:.4f} Y{y:.4f} Z{zz:.4f}"
-            for op, x, y, zz in b.rapids_in_material[:20]]))
+            for op, x, y, zz in b.rapids_in_material[:20]] + [
+            f"{'Rapid' if rapid else 'Cut'} into fixture {name} in {op} near X{x:.4f} Y{y:.4f} Z{zz:.4f}"
+            for op, name, x, y, zz, rapid in b.fixture_hits[:20]]))
 
     def remaining(self, x: float, y: float):
         res = self.result

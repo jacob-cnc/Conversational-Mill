@@ -198,7 +198,10 @@
   "setup.table.combo_g54_3": 35,
   "setup.table.combo_g55_3": 36,
   "setup.table.field_unnamed_5": 37,
-  "setup.table.field_unnamed_6": 38
+  "setup.table.field_unnamed_6": 38,
+  "setup.fix_add_btn": 39,
+  "setup.fix_del_btn": 40,
+  "setup.fixture_pick": 41
  },
  "V": {
   "view": 1

@@ -150,6 +150,24 @@ class Stock(Record):
 
 
 @dataclass
+class Fixture(Record):
+    """A clamp, vise jaw or plate the cutter must not touch (material
+    simulation only, A7). A block or a vertical cylinder inscribed in its
+    X/Y box, from Bottom Z to Top Z, in work coordinates. "each_blank"
+    repeats it at every work offset; "once" is checked at the first offset
+    only (other offsets' positions are not known to CAM)."""
+    name: str = fld("Clamp", label="Name", unit=TEXT)
+    shape: str = fld("block", label="Shape", unit=CHOICE, choices=("block", "cylinder"))
+    x_min: Optional[float] = fld(None, label="X min", unit=LENGTH)
+    y_min: Optional[float] = fld(None, label="Y min", unit=LENGTH)
+    x_max: Optional[float] = fld(None, label="X max", unit=LENGTH)
+    y_max: Optional[float] = fld(None, label="Y max", unit=LENGTH)
+    top_z: Optional[float] = fld(None, label="Top Z", unit=LENGTH)
+    bottom_z: Optional[float] = fld(-1.0, label="Bottom Z", unit=LENGTH)
+    repeat: str = fld("each_blank", label="Repeat", unit=CHOICE, choices=("each_blank", "once"))
+
+
+@dataclass
 class Group(Record):
     """Operations kept together (A6). Unlocked groups are organizational;
     a locked group's enabled members run together, in authored order, on
@@ -186,6 +204,7 @@ class Job(Record):
                                        help="Absolute Z for travel between operations")
     stock: Stock = fld(factory=Stock, record=Stock, form=True)
     groups: list = fld(factory=list, record=Group, many=True, form=False)
+    fixtures: list = fld(factory=list, record=Fixture, many=True, form=False)
     placements: list = fld(factory=list, record=Placement, many=True, form=False)
     features: list = fld(factory=list, record=Feature, many=True, form=False)
     operations: list = fld(factory=list, record=Operation, many=True, form=False)

@@ -98,6 +98,7 @@ class BlankSim:
     present: object                      # bool array [ny, nx]: stock exists there
     snapshots: list = field(default_factory=list)   # after each operation
     rapids_in_material: list = field(default_factory=list)   # (op id, x, y, z)
+    fixture_hits: list = field(default_factory=list)   # (op id, fixture name, x, y, z, rapid)
 
 
 @dataclass
@@ -119,13 +120,15 @@ class MaterialResult:
         return float(z[ij[1], ij[0]]) if z is not None else self.grid.top
 
 
-def make_grid(stock, smallest_radius: Optional[float] = None) -> Grid:
-    w, h = stock.x_max - stock.x_min, stock.y_max - stock.y_min
+def make_grid(stock, smallest_radius: Optional[float] = None, box=None) -> Grid:
+    """Cells over ``box`` (x0, y0, x1, y1; default the stock's X/Y box)."""
+    bx0, by0, bx1, by1 = box or (stock.x_min, stock.y_min, stock.x_max, stock.y_max)
+    w, h = bx1 - bx0, by1 - by0
     cell = max(math.sqrt(w * h / MAX_CELLS), MIN_CELL)
     if smallest_radius:
         cell = max(min(cell, smallest_radius / 2), math.sqrt(w * h / MAX_CELLS), MIN_CELL)
     nx, ny = max(1, math.ceil(w / cell)), max(1, math.ceil(h / cell))
-    return Grid(stock.x_min, stock.y_min, cell, nx, ny, stock.top_z, stock.bottom_z)
+    return Grid(bx0, by0, cell, nx, ny, stock.top_z, stock.bottom_z)
 
 
 def stock_problem(stock) -> str:
@@ -153,7 +156,12 @@ def simulate(plan, clearance: float = 0.5) -> MaterialResult:
     for oid, ctx in plan.contexts.items():
         cutters[oid] = cutter_for(ctx.tool)
     radii = [c.radius for c in cutters.values() if c]
-    g = res.grid = make_grid(stock, min(radii) if radii else None)
+    box = [stock.x_min, stock.y_min, stock.x_max, stock.y_max]
+    for f in getattr(plan.job, "fixtures", []) or []:
+        if None not in (f.x_min, f.y_min, f.x_max, f.y_max):
+            box = [min(box[0], f.x_min), min(box[1], f.y_min),
+                   max(box[2], f.x_max), max(box[3], f.y_max)]
+    g = res.grid = make_grid(stock, min(radii) if radii else None, tuple(box))
     xs = g.x0 + (np.arange(g.nx) + 0.5) * g.cell
     ys = g.y0 + (np.arange(g.ny) + 0.5) * g.cell
     if stock.shape == "cylinder":
@@ -161,15 +169,22 @@ def simulate(plan, clearance: float = 0.5) -> MaterialResult:
         r = min(stock.x_max - stock.x_min, stock.y_max - stock.y_min) / 2
         present = (xs[None, :] - cx) ** 2 + (ys[:, None] - cy) ** 2 <= r * r
     else:
-        present = np.ones((g.ny, g.nx), dtype=bool)
+        present = ((xs[None, :] >= stock.x_min) & (xs[None, :] <= stock.x_max)
+                   & (ys[:, None] >= stock.y_min) & (ys[:, None] <= stock.y_max))
     res.notes.append(f"Height map, {g.cell:.4f} in cells ({g.nx} x {g.ny}). Illustrative: "
                      "it cannot prove clearance.")
+    fixtures, skipped = _fixtures(plan.job, g, xs, ys)
+    res.notes += skipped
+    if any(f[0].repeat == "once" for f in fixtures) and len({oc.work_offset for oc in
+                                                                 plan.occurrences}) > 1:
+        res.notes.append("Fixtures set to 'once' are checked at the first work offset only.")
     drawn = {}
     by_wcs: dict = {}
     for oc in plan.occurrences:
         by_wcs.setdefault(oc.work_offset, []).append(oc)
-    for wcs, occs in by_wcs.items():
+    for k, (wcs, occs) in enumerate(by_wcs.items()):
         blank = BlankSim(wcs, present)
+        blank_fixtures = [f for f in fixtures if f[0].repeat == "each_blank" or k == 0]
         z = np.full((g.ny, g.nx), g.top, dtype=np.float32)
         for oc in occs:
             op = plan.job.operation(oc.op_id)
@@ -183,20 +198,47 @@ def simulate(plan, clearance: float = 0.5) -> MaterialResult:
                         res.assumed_shape.append(oc.op_id)
                     if oc.op_id not in drawn:
                         drawn[oc.op_id] = to_strokes(moves, start=(None, None, clearance))
-                    _run(z, present, g, xs, ys, drawn[oc.op_id], cut, oc.op_id, blank)
+                    _run(z, present, g, xs, ys, drawn[oc.op_id], cut, oc.op_id, blank,
+                         blank_fixtures)
             blank.snapshots.append(Snapshot(oc.op_id, op.name if op else oc.op_id, z.copy()))
         res.blanks.append(blank)
     return res
 
 
-def _run(z, present, g, xs, ys, strokes, cut, op_id, blank) -> None:
+def _fixtures(job, g, xs, ys):
+    """[(fixture, mask over the grid)] for complete fixtures; notes for the rest.
+    Fixtures outside the stock box are clipped to it (the grid covers the stock)."""
+    out, notes = [], []
+    for f in getattr(job, "fixtures", []) or []:
+        vals = (f.x_min, f.y_min, f.x_max, f.y_max, f.top_z, f.bottom_z)
+        if any(v is None for v in vals) or f.x_max <= f.x_min or f.y_max <= f.y_min \
+                or f.top_z <= f.bottom_z:
+            notes.append(f"Fixture {f.name} is incomplete and was not checked.")
+            continue
+        inx = (xs >= f.x_min) & (xs <= f.x_max)
+        iny = (ys >= f.y_min) & (ys <= f.y_max)
+        mask = iny[:, None] & inx[None, :]
+        if f.shape == "cylinder":
+            cx, cy = (f.x_min + f.x_max) / 2, (f.y_min + f.y_max) / 2
+            r = min(f.x_max - f.x_min, f.y_max - f.y_min) / 2
+            mask &= (xs[None, :] - cx) ** 2 + (ys[:, None] - cy) ** 2 <= r * r
+        if not mask.any():
+            notes.append(f"Fixture {f.name} is smaller than one cell and was not checked.")
+            continue
+        out.append((f, mask))
+    return out, notes
+
+
+def _run(z, present, g, xs, ys, strokes, cut, op_id, blank, fixtures=()) -> None:
     r = cut.radius
+    fix_top = max((f.top_z for f, _ in fixtures), default=None)
     for s in strokes:
         rapid = s.kind == "rapid"
         pts = s.points
         for (x0, y0, z0), (x1, y1, z1) in zip(pts, pts[1:]):
-            if min(z0, z1) >= g.top - EPS:
-                continue                         # above the stock
+            low = min(z0, z1)
+            if low >= g.top - EPS and (fix_top is None or low >= fix_top - EPS):
+                continue                         # above the stock and every fixture
             i0 = max(int((min(x0, x1) - r - g.x0) / g.cell), 0)
             i1 = min(int((max(x0, x1) + r - g.x0) / g.cell) + 1, g.nx)
             j0 = max(int((min(y0, y1) - r - g.y0) / g.cell), 0)
@@ -211,17 +253,26 @@ def _run(z, present, g, xs, ys, strokes, cut, op_id, blank) -> None:
             else:                                # vertical: the lowest point counts
                 t = np.full(np.broadcast_shapes(X.shape, Y.shape), 0.0 if z0 <= z1 else 1.0)
             d = np.hypot(X - (x0 + t * dx), Y - (y0 + t * dy))
-            inside = (d <= r) & present[j0:j1, i0:i1]
+            reach = d <= r
+            tool = (z0 + t * (z1 - z0)) + cut.lift(np.minimum(d, r))
+            tool = np.broadcast_to(tool, reach.shape)
+            for f, mask in fixtures:
+                hit = reach & mask[j0:j1, i0:i1] & (tool < f.top_z - EPS) & (tool > f.bottom_z)
+                if hit.any() and not any(h[0] == op_id and h[1] == f.name
+                                         for h in blank.fixture_hits):
+                    jj, ii = np.argwhere(hit)[0]
+                    blank.fixture_hits.append((op_id, f.name, float(xs[i0 + ii]),
+                                               float(ys[j0 + jj]), float(tool[jj, ii]), rapid))
+            if low >= g.top - EPS:
+                continue
+            inside = reach & present[j0:j1, i0:i1]
             if not inside.any():
                 continue
-            tool = (z0 + t * (z1 - z0)) + cut.lift(np.minimum(d, r))
             win = z[j0:j1, i0:i1]
             if rapid:
                 hit = inside & (win > tool + EPS)
                 if hit.any():
                     jj, ii = np.argwhere(hit)[0]
                     blank.rapids_in_material.append(
-                        (op_id, float(xs[i0 + ii]), float(ys[j0 + jj]), float(tool[jj, ii]
-                                                                             if tool.ndim == 2
-                                                                             else tool)))
+                        (op_id, float(xs[i0 + ii]), float(ys[j0 + jj]), float(tool[jj, ii])))
             np.minimum(win, np.where(inside, tool, win), out=win)

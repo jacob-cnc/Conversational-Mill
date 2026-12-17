@@ -317,3 +317,23 @@ def test_locked_group_runs_together_in_every_order_mode():
     assert all(o.op_id not in g.members for o in schedule(job))
     edits.delete_operation(job, other.id)
     assert job.groups[0].members == [t1[0].id]
+
+
+def test_material_simulation_flags_cuts_into_a_fixture():
+    import pytest
+    from convmill.core.model import Fixture
+    from convmill.simulation import material as M
+    if not M.available():
+        pytest.skip("numpy not installed")
+    ws = bracket()
+    ws.job.stock.enabled = True
+    # a clamp right on the cut-out path, at the left edge of the plate
+    ws.job.fixtures.append(Fixture(name="Left clamp", x_min=-0.6, x_max=0.1, y_min=1.2,
+                                   y_max=1.8, top_z=0.3, bottom_z=-0.5))
+    ws.job.fixtures.append(Fixture(name="Far clamp", x_min=8, x_max=9, y_min=8, y_max=9,
+                                   top_z=0.3, bottom_z=-0.5))
+    plan, _ = ws.check()
+    res = M.simulate(plan, ws.job.clearance_z)
+    hits = {(h[1]) for b in res.blanks for h in b.fixture_hits}
+    assert hits == {"Left clamp"}
+    assert res.blanks[0].present.sum() < res.blanks[0].present.size   # grid grew past stock

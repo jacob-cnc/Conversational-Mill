@@ -178,6 +178,24 @@ class SetupPanel(QWidget):
         row.addWidget(self.del_btn)
         row.addStretch(1)
         self.lay.addLayout(row)
+        t = QLabel("Fixtures (clamps and vises, checked by the material simulation)")
+        t.setObjectName("muted")
+        self.lay.addWidget(t)
+        frow = QHBoxLayout()
+        self.fixture_pick = QComboBox()
+        self.fixture_pick.currentIndexChanged.connect(self._show_fixture)
+        self.fix_add_btn = QPushButton("Add fixture")
+        self.fix_del_btn = QPushButton("Remove")
+        self.fix_add_btn.clicked.connect(self._add_fixture)
+        self.fix_del_btn.clicked.connect(self._remove_fixture)
+        frow.addWidget(self.fixture_pick, 1)
+        frow.addWidget(self.fix_add_btn)
+        frow.addWidget(self.fix_del_btn)
+        self.lay.addLayout(frow)
+        self.fixture_host = QVBoxLayout()
+        self.lay.addLayout(self.fixture_host)
+        self.fixture_form = None
+        self.units = "inch"
         t = QLabel("Tool table (read-only: edit tools in the mill)")
         t.setObjectName("muted")
         self.lay.addWidget(t)
@@ -189,6 +207,8 @@ class SetupPanel(QWidget):
 
     def fill(self, job, units, snapshot):
         self.job = job
+        self.units = units
+        self._fill_fixtures(self.fixture_pick.currentIndex())
         if self.form is not None:
             self.form.setParent(None)
         self.form = RecordForm(job, units)
@@ -231,6 +251,51 @@ class SetupPanel(QWidget):
             return
         self.changing.emit()
         setattr(placement, name, value)
+        self.changed.emit()
+
+    def _fill_fixtures(self, index):
+        self.fixture_pick.blockSignals(True)
+        self.fixture_pick.clear()
+        for f in self.job.fixtures:
+            self.fixture_pick.addItem(f.name or "Fixture")
+        if self.job.fixtures:
+            self.fixture_pick.setCurrentIndex(min(max(index, 0), len(self.job.fixtures) - 1))
+        self.fixture_pick.blockSignals(False)
+        self.fix_del_btn.setEnabled(bool(self.job.fixtures))
+        self._show_fixture()
+
+    def _show_fixture(self, *_):
+        if self.fixture_form is not None:
+            self.fixture_form.setParent(None)
+            self.fixture_form = None
+        i = self.fixture_pick.currentIndex()
+        if self.job is None or not 0 <= i < len(self.job.fixtures):
+            return
+        self.fixture_form = RecordForm(self.job.fixtures[i], self.units)
+        self.fixture_form.changing.connect(self.changing)
+        self.fixture_form.changed.connect(self._fixture_changed)
+        self.fixture_host.addWidget(self.fixture_form)
+
+    def _fixture_changed(self, _name=None):
+        i = self.fixture_pick.currentIndex()
+        if 0 <= i < len(self.job.fixtures):
+            self.fixture_pick.setItemText(i, self.job.fixtures[i].name or "Fixture")
+        self.changed.emit()
+
+    def _add_fixture(self):
+        from convmill.core.model import Fixture
+        self.changing.emit()
+        self.job.fixtures.append(Fixture(name=f"Clamp {len(self.job.fixtures) + 1}"))
+        self._fill_fixtures(len(self.job.fixtures) - 1)
+        self.changed.emit()
+
+    def _remove_fixture(self):
+        i = self.fixture_pick.currentIndex()
+        if not 0 <= i < len(self.job.fixtures):
+            return
+        self.changing.emit()
+        del self.job.fixtures[i]
+        self._fill_fixtures(i)
         self.changed.emit()
 
     def selected_placement_row(self) -> int:
