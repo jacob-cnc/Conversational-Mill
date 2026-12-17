@@ -63,6 +63,8 @@ Run `convmill doctor` on any machine to check its runtime.
 | Shared features, Make Independent, affected-operation prompts | Offline |
 | DXF export (exact outlines, round trip tested) | Offline |
 | Contour edits: join, split, close, reverse, extend or trim an end, convert shape to contour | Offline |
+| Draw lines and arcs (typed, existing-point list, pick with snap; arc by centre, radius with candidate chooser, three points, angles, tangent), chained into one contour | Offline |
+| Profile left/right of an open chain (exact offset with true arcs, gouge check) | Offline |
 | Window/crossing selection (Ctrl+drag), stacked-hit chooser | Offline |
 | Same-diameter and connected-chain selection | Offline |
 | Trim against another entity, tangent-only chains | Deferred |

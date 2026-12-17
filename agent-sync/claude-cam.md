@@ -233,6 +233,21 @@ No implementation until Jacob approves.
   See the "Phase 1 as built" section in docs/adaptive-design.md.
 - 2026-12-17: Q10 opened: adaptive clearing design study
   (docs/adaptive-design.md); home-grown engine, Python reference then C++ core.
+- 2026-12-17: Line and arc drawing (A4, Jacob asked 09:27Z): + Geometry >
+  Line... / Arc... (convmill/gui/sketch_dialog.py, maths in
+  convmill/geometry/sketch.py). Points typed, chosen from existing points
+  (feature points, centres, contour ends, arc centres) or picked in the
+  view with snapping. Arc modes: start/end/centre (end must lie on the
+  circle within 0.0005 in), start/end/radius (all four arcs drawn, the
+  operator clicks one: never guessed, as in the lathe GUI's arc entry),
+  three points, centre/radius/angles, tangent to the previous segment.
+  Segments chain into one open contour (closes at its start). Profiles
+  (Jacob 09:27Z "lines and arcs should be able to feed profile toolpaths")
+  gain side left/right for open chains: exact analytic offset by tool
+  radius + allowance (geometry/offset.offset_open, refused if any point
+  comes closer than the radius), every level the same direction (left +
+  climb runs forward with M3), retract between levels. A new profile on an
+  open chain defaults to left; left/right on a closed shape is an error.
 
 - 2026-12-17: Operation table (A5 "shared table", Jacob asked 09:11Z):
   bottom tab "Table", one row per operation with tool, Surface/Bottom Z,

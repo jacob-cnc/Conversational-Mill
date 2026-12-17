@@ -103,7 +103,10 @@ class PocketParams(Record):
 
 @dataclass
 class ProfileParams(Record):
-    side: str = fld("outside", label="Side", unit=CHOICE, choices=("outside", "inside", "on"))
+    side: str = fld("outside", label="Side", unit=CHOICE,
+                    choices=("outside", "inside", "on", "left", "right"),
+                    help="outside/inside: closed shapes. on/left/right: open lines and "
+                         "arcs, left or right of the drawn direction")
     direction: str = fld("climb", label="Direction", unit=CHOICE, choices=DIRECTIONS)
     stepdown: Optional[float] = fld(None, label="Depth per pass", unit=LENGTH, minimum=0)
     allowance: float = fld(0.0, label="Wall allowance", unit=LENGTH, minimum=0)

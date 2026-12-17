@@ -1,4 +1,4 @@
-"""Exact (analytic) offsets of closed line/arc chains.
+"""Exact (analytic) offsets of line/arc chains, closed or open.
 
 Lines shift along their normal, arcs change radius, convex corners get an
 arc of radius |d| about the original vertex and concave corners are trimmed
@@ -40,6 +40,39 @@ def offset_closed(path: Path, d: float) -> Optional[Path]:
     return result
 
 
+def offset_open(path: Path, d: float) -> Optional[Path]:
+    """Offset an open chain ``d`` to the right of travel (negative: left).
+
+    Joins are built as for closed chains; the ends stay square to the first
+    and last segment. ``None`` when a segment vanishes, a trim runs
+    backwards, or any point of the result comes closer than ``|d|`` to the
+    chain (a gouge), so the caller can refuse rather than cut wrong."""
+    if abs(d) < EPS:
+        return path
+    try:
+        out = _build(list(path.segments), d, closed=False)
+    except _Fail:
+        return None
+    result = Path(tuple(out), False)
+    from convmill.geometry.contour import TESS_TOL
+    src = path.sample(TESS_TOL)
+    mine = result.sample(TESS_TOL)
+    if _min_dist_open(mine[::max(1, len(mine) // 400)], src) < abs(d) - CHECK_TOL:
+        return None
+    return result
+
+
+def _min_dist_open(points, poly_pts):
+    best = math.inf
+    for x, y in points:
+        for (x0, y0), (x1, y1) in zip(poly_pts, poly_pts[1:]):
+            dx, dy = x1 - x0, y1 - y0
+            L2 = dx * dx + dy * dy
+            t = 0.0 if L2 == 0 else max(0.0, min(1.0, ((x - x0) * dx + (y - y0) * dy) / L2))
+            best = min(best, math.hypot(x - x0 - t * dx, y - y0 - t * dy))
+    return best
+
+
 def _tan_start(s):
     if isinstance(s, Line):
         L = s.length
@@ -67,13 +100,13 @@ def _shift(s, d):
     return Arc(s.cx, s.cy, r, s.a0, s.sweep)
 
 
-def _build(segs, d):
+def _build(segs, d, closed: bool = True):
     shifted = [_shift(s, d) for s in segs]
     n = len(segs)
     starts = [s.start for s in shifted]
     ends = [s.end for s in shifted]
     joins = [None] * n                        # arc inserted after segment i
-    for i in range(n):
+    for i in range(n if closed else n - 1):
         j = (i + 1) % n
         t0, t1 = _tan_end(segs[i]), _tan_start(segs[j])
         cross = t0[0] * t1[1] - t0[1] * t1[0]
@@ -100,7 +133,7 @@ def _build(segs, d):
         if joins[i] is not None:
             out.append(joins[i])
     # continuity check
-    for a, b in zip(out, out[1:] + out[:1]):
+    for a, b in zip(out, out[1:] + (out[:1] if closed else [])):
         if math.dist(a.end, b.start) > 1e-6:
             raise _Fail()
     return out

@@ -37,6 +37,8 @@ The mill's LinuxCNC tool table is the only tool list. On Windows use **Load tool
 | Task | How |
 | --- | --- |
 | Import a drawing | **+ Geometry › Import DXF...**: pick units, layers, offset, rotation and mirror. Text becomes editable engraving text |
+| Draw a line or an arc | **+ Geometry › Line...** or **Arc...**. Type X and Y, choose an existing point from the list, or press **Pick** and click in the view (it snaps to the marked points; Esc cancels). Arcs: start/end/centre, start/end/radius (all possible arcs are drawn: click the one you mean), three points, centre/radius/angles, or tangent to the previous segment. **Add** keeps the dialog open and the next segment continues from the end, as one open contour; it closes itself when you get back to the start |
+| Cut along a drawn line or arc | Add a **Profile** to it. Side **left** or **right** (of the drawn direction) runs beside it by the tool radius; **on** runs on the line. Climb or conventional picks the travel direction |
 | Hole positions from a list | **+ Geometry › Import CSV points...** |
 | Copies, arrays, mirror, scale, circular pattern | Select a shape, then **Duplicate...** in the inspector. A linked pattern is edited as one item |
 | Edit a contour | Inspector › **Contour**: Reverse, Close with a line, Open or Split at a vertex, Extend or Trim an end (± distance), Join with another open chain. **Convert to contour** first for a rectangle, circle or slot |

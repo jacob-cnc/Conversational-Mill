@@ -1,8 +1,15 @@
-"""Profiling: follow an offset of a closed shape at stepped depths.
+"""Profiling: follow an offset of a shape at stepped depths.
 
-Each level enters along a straight lead normal to the contour, runs the full
-loop and leaves along the same lead. An optional finish pass at full depth
-removes the wall allowance.
+Each level of a closed shape enters along a straight lead normal to the
+contour, runs the full loop and leaves along the same lead. An optional
+finish pass at full depth removes the wall allowance.
+
+Open chains (drawn lines and arcs, open DXF contours) are cut "on" the line,
+or beside it with side "left"/"right" of the drawn direction: the chain is
+offset by the tool radius plus allowance, keeping true arcs. With an M3
+spindle the material is right of travel when the tool runs on the left, so
+"left" climbs going forward and "right" climbs going backward; every level
+runs the same way, retracting between levels.
 """
 
 from __future__ import annotations
@@ -43,8 +50,8 @@ def _contour_targets(region, name, side, offset):
     the offset is zero or the contour is open."""
     if not region.closed or offset <= 1e-12:
         if not region.closed and side != "outside" and offset > 1e-12:
-            raise PlanError("open_contour", f"{name} is open: only 'on' profiles are "
-                                            "supported for open contours")
+            raise PlanError("open_contour", f"{name} is open: cut it 'on', 'left' or "
+                                            "'right' (outside and inside need a closed shape)")
         return [(region.path(), 0.0)]
     from convmill.geometry import polygon as poly
     from convmill.geometry.offset import offset_closed
@@ -104,10 +111,48 @@ def _open_chain(b, ctx, path, levels, feed, purpose) -> None:
         forward = not forward
 
 
+def _open_side(b: Builder, ctx, region, name, side, offset, direction, levels, feed,
+               purpose) -> None:
+    """An open chain cut beside the line, every level the same way."""
+    from convmill.geometry.offset import offset_open
+    path = offset_open(region.path(), offset if side == "right" else -offset)
+    if path is None:
+        raise PlanError("tool_too_large", f"{name}: the tool does not fit beside this chain "
+                                          f"(a corner is tighter than the tool radius)")
+    forward = (side == "left") == (direction == "climb")
+    if not forward:
+        path = path.reversed()
+    for z in levels:
+        if b.z is None or (b.x, b.y) != path.start:
+            approach(b, ctx, *path.start)
+        b.feed(z=z, f=ctx.feed_plunge, purpose=PLUNGE)
+        b.follow(path, f=feed, purpose=purpose)
+
+
 def _profile(b: Builder, ctx, region, name: str) -> None:
     p = ctx.params
     rt = ctx.tool_radius
     allow = p.allowance or 0.0
+    if p.side in ("left", "right"):
+        if not (isinstance(region, Contour) and not region.closed):
+            raise PlanError("closed_shape", f"{name} is closed: use outside or inside "
+                                            "(left and right are for open lines and arcs)")
+        levels = depth_levels(ctx.surface_z, ctx.bottom_z, p.stepdown)
+        if p.passes == "finish_only" and not p.finish_pass:
+            raise PlanError("incomplete", f"{name}: finish only, but there is no finish pass")
+        if p.passes != "finish_only":
+            _open_side(b, ctx, region, name, p.side, rt + allow, p.direction, levels,
+                       ctx.feed_xy, CUT)
+        if p.finish_pass:
+            rpm = p.wall_override.resolve_rpm(ctx.rpm)
+            if rpm and abs(rpm - ctx.rpm) > 1e-6:
+                b.moves.append(Spindle(rpm))
+            _open_side(b, ctx, region, name, p.side, rt, p.direction, [ctx.bottom_z],
+                       p.wall_override.resolve_feed(ctx.feed_xy), WALL)
+            if rpm and abs(rpm - ctx.rpm) > 1e-6:
+                b.moves.append(Spindle(ctx.rpm))
+        leave(b, ctx)
+        return
     off = 0.0 if p.side == "on" else rt + allow
     side = "outside" if p.side == "on" else p.side
     levels = depth_levels(ctx.surface_z, ctx.bottom_z, p.stepdown)
