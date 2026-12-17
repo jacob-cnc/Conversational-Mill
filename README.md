@@ -90,3 +90,7 @@ The agreed requirements and research are pinned to the original review for trace
 - [Backend capability matrix and adaptive feasibility](https://github.com/jacob-cnc/Mach3-to-LinuxCNC/blob/d2f2af8/docs/cam/backend-capabilities.md)
 - [DXF reuse](https://github.com/jacob-cnc/Mach3-to-LinuxCNC/blob/d2f2af8/docs/cam/dxf-reuse.md)
 - [Stock research](https://github.com/jacob-cnc/Mach3-to-LinuxCNC/blob/d2f2af8/docs/cam/stock-research.md)
+
+## Licence
+
+MIT, see [LICENSE](LICENSE). The Hershey fonts keep their own notice ([NOTICE.txt](convmill/geometry/fonts/NOTICE.txt)). The Windows bundle includes PyQt5, which is GPL v3.

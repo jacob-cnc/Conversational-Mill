@@ -73,6 +73,18 @@ def duplicate_operation(job: Job, oid: str) -> Operation:
     return copy
 
 
+def like_operations(job: Job, oid: str, by: str) -> list:
+    """Change All scope (A5): ids of the machining operations sharing this
+    one's tool (``by="tool"``) or kind (``by="kind"``), in program order."""
+    src = job.operation(oid)
+    if src is None or src.is_event:
+        return []
+    key = (lambda o: o.tool) if by == "tool" else (lambda o: o.kind)
+    if key(src) is None:
+        return [oid]
+    return [o.id for o in job.operations if not o.is_event and key(o) == key(src)]
+
+
 def finishes_of(op) -> list:
     """Finish passes an operation can hand to a separate operation (A5):
     "wall" and/or "floor" that are ticked and not already extracted."""

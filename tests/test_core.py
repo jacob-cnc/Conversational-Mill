@@ -373,3 +373,13 @@ def test_extract_finish_splits_the_wall_pass_into_its_own_operation():
     after = [(m.x, m.y, m.z) for m in fin if m.purpose == WALL]
     assert after[:-1] == before[:-1]                # the same lap (it then steps back off the wall)
     assert all(m.feed == new.cutting.feed_xy for m in fin if m.purpose == WALL)
+
+
+def test_change_all_scope_by_tool_and_kind():
+    from convmill.app import edits
+    job = bracket().job
+    drill = next(o for o in job.operations if o.kind == "drill")
+    by_kind = edits.like_operations(job, drill.id, "kind")
+    assert drill.id in by_kind and all(job.operation(i).kind == "drill" for i in by_kind)
+    by_tool = edits.like_operations(job, drill.id, "tool")
+    assert all(job.operation(i).tool == drill.tool for i in by_tool)

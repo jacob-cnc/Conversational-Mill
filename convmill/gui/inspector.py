@@ -195,6 +195,18 @@ class Inspector(QScrollArea):
             row.addWidget(b)
         row.addStretch(1)
         lay.addLayout(row)
+        if spec.category == "machining":
+            row = QHBoxLayout()
+            row.addWidget(QLabel("Change all with"))
+            same = (("same tool", "like_tool"), (f"same type ({spec.label})", "like_kind"))
+            for label, act in same[0 if op.tool is not None else 1:]:
+                b = QPushButton(label)
+                b.setProperty("inspectKey", act)
+                b.setToolTip("Select these operations and edit them together")
+                b.clicked.connect(lambda _=False, a=act: self.request.emit(a, op.id))
+                row.addWidget(b)
+            row.addStretch(1)
+            lay.addLayout(row)
         lay.addStretch(1)
 
     def _geometry_picker(self, ws, op):

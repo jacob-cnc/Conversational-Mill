@@ -159,7 +159,9 @@
   "inspector.box_dimensions.box_serial.field_start": 143,
   "inspector.box_dimensions.box_serial.field_suffix": 144,
   "inspector.b_extract_wall": 145,
-  "inspector.box_settings.combo_passes": 146
+  "inspector.box_settings.combo_passes": 146,
+  "inspector.b_like_kind": 147,
+  "inspector.b_like_tool": 148
  },
  "P": {
   "program": 1,

@@ -625,6 +625,13 @@ class MainWindow(QMainWindow):
             self._show_inspector()
         elif action == "template_op":
             self._save_template(ident)
+        elif action in ("like_tool", "like_kind"):
+            ids = edits.like_operations(self.ws.job, ident, action.split("_")[1])
+            self.left.setCurrentWidget(self.program)
+            self.program.fill(self.ws.job, {}, ids)
+            self._ops_selected(ids)
+            self.statusBar().showMessage(f"{len(ids)} operation(s) selected: edit them together "
+                                         "in the panel on the right.", 6000)
         elif action in ("extract_wall", "extract_floor"):
             self.ws.checkpoint()
             new = edits.extract_finish(self.ws.job, ident, action.split("_")[1])

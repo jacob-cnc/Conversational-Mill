@@ -200,6 +200,10 @@ foundation thread once this is agreed (vendor `convmill/link/`, a
 
 ## Change log
 
+- 2026-12-17: Change All scope: an operation's inspector offers "Change
+  all with same tool / same type", which selects those operations so the
+  bulk panel edits them in one undo step. MIT LICENSE added (Jacob
+  approved); Hershey NOTICE unchanged.
 - 2026-12-17: Finishing extraction (A5): pocket and profile get Passes
   (all / finish_only). "Extract wall/floor finish" moves a ticked finish
   into a new operation right after the source, same geometry and
