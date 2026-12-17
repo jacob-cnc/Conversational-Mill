@@ -61,3 +61,24 @@ def test_island_pocket_plans_and_avoids_the_island(tmp_path):
             dx = max(min(xs) - m.x, 0, m.x - max(xs))
             dy = max(min(ys) - m.y, 0, m.y - max(ys))
             assert math.hypot(dx, dy) > rt - 1e-3, (m.x, m.y)   # never gouges the island
+
+
+def test_contour_profile_keeps_true_arcs_and_dxf_handles(tmp_path):
+    p = tmp_path / "part.dxf"
+    drawing(str(p))
+    feats, _ = load(str(p), DxfOptions(units="mm", layers={"OUT"}))
+    (outline,) = feats
+    assert outline.source["handles"]                 # provenance back to the DXF entity
+    ws = Workspace()
+    ws.load_tools("examples/tool.tbl")
+    ws.job.features.append(outline)
+    op = edits.add_operation(ws.job, "profile", [outline.id])
+    op.tool, op.heights.surface_z, op.heights.bottom_z = 1, 0.0, -0.1
+    op.cutting.feed_xy, op.cutting.feed_plunge, op.cutting.rpm = 20, 8, 12000
+    for f in ws.check()[1]:
+        if f.severity == "approval":
+            ws.accept(f)
+    res = ws.generate(str(tmp_path / "o.ngc"), "inch")
+    code = [l for l in res.text.splitlines() if not l.startswith(";")]
+    assert any(l.startswith(("G2 ", "G3 ")) for l in code)
+    assert len(code) < 200                           # arcs posted, not tessellated

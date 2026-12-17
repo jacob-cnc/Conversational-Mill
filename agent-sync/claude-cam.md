@@ -22,8 +22,8 @@ Branch: `claude/project-thread-yn7n9i`. Implementation approved by Jacob on
 | GUI | PyQt5 workspace sized for 1920x1080: program/geometry/setup, viewport (top/front/iso/orbit), generated parameter forms, findings, sequence, output |
 | Windows | CI builds `Conversational-Mill-windows` (Python 3.13, PyQt5 5.15.11) |
 
-DXF import and irregular pockets with islands landed (Q7, optional ezdxf and
-pyclipper). Not done yet: P1b live mill connection (Send to Edit stays
+DXF import and irregular pockets with islands landed (Q7: ezdxf and
+pyclipper, bundled by default). Contour profiles post true G2/G3. Not done yet: P1b live mill connection (Send to Edit stays
 disabled offline), CSV import, engraving, adaptive/rest, stock and material
 simulation, groups and locks, serial numbers.
 
@@ -70,12 +70,23 @@ allow?
 `~/.local/share/conversational-mill` on Debian), keyed by job identity and
 file location. Ten explicit saves are kept. OK as the default?
 
-**Q7 · Libraries for P3 irregular geometry.** DXF import and irregular
-pockets/profiles need a DXF reader and robust polygon offsetting. Proposal:
-`ezdxf` (MIT, pure Python) for DXF and `pyclipper` (MIT, Clipper 1 wheels for
-Windows and Linux) for offsets, both optional imports so the core still runs
-with the standard library alone (forms keep working without them). The P1d
-Clipper2Z/Adaptive2d evaluation for adaptive clearing stays separate.
+**Q7 · Settled (Jacob, 2026-12-17): ezdxf + pyclipper, with Codex's
+conditions.** Check of the build against them:
+
+| Condition | Status |
+|---|---|
+| Native analytic geometry kept | Done. DXF lines/arcs/bulges stay Line/Arc segments with centre and radius; circles stay circle features. Tessellation happens only inside Clipper calls (pocket clearing rings). |
+| Genuine G2/G3 | Done. Contour profiles and chamfers use an analytic offset (`geometry/offset.py`: lines shift, arcs change radius, convex corners get arcs, concave corners trim) cross-checked against Clipper to 0.0002 in; on any disagreement it falls back to the Clipper ring. Analytic shapes were already exact. Pocket clearing rings are tessellated (to 0.00005 in). |
+| 0.002 mm cumulative import tolerance | Done. Endpoint join tolerance 0.002 mm; bulge and arc math exact; no simplification on import. |
+| Libraries behind replaceable interfaces | Done. Only `geometry/polygon.py` imports pyclipper and only `exchange/dxf.py` imports ezdxf. |
+| Bundled in normal installs and the exe | Done. Now default `dependencies` in pyproject; the Windows exe bundles both. The core still imports without them (forms and analytic features keep working). |
+| Adaptive clearing independent | Done. Nothing adaptive is built; P1d (Clipper2/Adaptive2d) stays a separate evaluation. |
+| Reuse proven DXF cleanup logic | **Blocked.** DXF-Tooling is outside this agent's repo access and has no license file at c779a7f, so nothing was copied. Ask: Jacob adds the repo to this project and states a license, then Claude ports the cleanup steps (duplicate/overlap removal, gap healing) behind `exchange/dxf.py`. Until then the importer reports open chains and branches and never heals gaps silently. |
+
+Also added: each DXF feature records its source entity handles in
+`feature.source.handles` for provenance. Follow-up (not a disagreement):
+area pocket wall-finish passes still use the tessellated ring; an analytic
+finish ring for single-boundary pockets is next.
 
 **Q6 · Settled (coordinator, 2026-12-17).** Both Windows bundles use Python
 3.13 with PyQt5 5.15.11 (mill 1cd4360). 5.15.9 crashes on 3.13.
@@ -95,5 +106,7 @@ Clipper2Z/Adaptive2d evaluation for adaptive clearing stays separate.
 
 ## Change log
 
+- 2026-12-17: Q7 conditions check: analytic contour offsets (G2/G3), DXF
+  handles in feature source, ezdxf/pyclipper default dependencies.
 - 2026-12-17: first implementation (headless core, LinuxCNC post, CLI, GUI,
   Windows CI build).

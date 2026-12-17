@@ -92,23 +92,25 @@ def load(path: str, opts: DxfOptions) -> tuple:
         except _Unsupported:
             rep.unsupported[t] = rep.unsupported.get(t, 0) + 1
             continue
+        handle = e.dxf.handle
         for kind, item in got:
             if kind == "circle":
-                circles.append((item, layer))
+                circles.append((item, layer, handle))
             else:
-                segs.append((item, layer))
+                segs.append((item, layer, handle))
     feats = []
-    for (cx, cy, r), layer in circles:
+    for (cx, cy, r), layer, handle in circles:
         f = Feature.new("circle", f"Circle D{2 * r:.4f}", center_x=cx, center_y=cy,
                         diameter=2 * r)
-        f.source = {"from": "dxf", "file": path, "layer": layer}
+        f.source = {"from": "dxf", "file": path, "layer": layer, "handles": [handle]}
         feats.append(f)
     rep.circles = len(circles)
-    for chain, closed, layer in _chain(segs, rep):
+    for chain, handles, closed, layer in _chain(segs, rep):
         f = Feature.new("contour", "", closed=closed,
                         segments=[segment_to_dict(s) for s in chain])
         f.name = f"{'Closed' if closed else 'Open'} contour ({layer})"
         f.source = {"from": "dxf", "file": path, "layer": layer,
+                    "handles": sorted(set(handles), key=handles.index),
                     **({} if closed else {"warning": "open chain"})}
         feats.append(f)
         if closed:
@@ -234,14 +236,17 @@ def _bulge(tf, mirror, x0, y0, x1, y1, b):
 
 
 def _chain(segs, rep):
-    """Greedy end-to-end chaining by layer. Splits at branches."""
+    """Greedy end-to-end chaining by layer. Splits at branches.
+
+    Yields (segments, source handles in chain order, closed, layer).
+    """
     by_layer: dict = {}
-    for s, layer in segs:
-        by_layer.setdefault(layer, []).append(s)
+    for s, layer, handle in segs:
+        by_layer.setdefault(layer, []).append((s, handle))
     for layer, items in by_layer.items():
         remaining = list(items)
         ends: dict = {}
-        for s in remaining:
+        for s, _ in remaining:
             for p in (s.start, s.end):
                 ends[_key(p)] = ends.get(_key(p), 0) + 1
         rep.branches += sum(1 for v in ends.values() if v > 2)
@@ -250,20 +255,26 @@ def _chain(segs, rep):
             grown = True
             while grown:
                 grown = False
-                for i, s in enumerate(remaining):
-                    if _near(chain[-1].end, s.start):
-                        chain.append(remaining.pop(i)); grown = True; break
-                    if _near(chain[-1].end, s.end):
-                        chain.append(remaining.pop(i).reversed()); grown = True; break
-                    if _near(chain[0].start, s.end):
-                        chain.insert(0, remaining.pop(i)); grown = True; break
-                    if _near(chain[0].start, s.start):
-                        chain.insert(0, remaining.pop(i).reversed()); grown = True; break
-                if grown and _near(chain[-1].end, chain[0].start) and len(chain) > 1:
+                head, tail = chain[0][0], chain[-1][0]
+                for i, (s, h) in enumerate(remaining):
+                    if _near(tail.end, s.start):
+                        chain.append(remaining.pop(i))
+                    elif _near(tail.end, s.end):
+                        remaining.pop(i); chain.append((s.reversed(), h))
+                    elif _near(head.start, s.end):
+                        chain.insert(0, remaining.pop(i))
+                    elif _near(head.start, s.start):
+                        remaining.pop(i); chain.insert(0, (s.reversed(), h))
+                    else:
+                        continue
+                    grown = True
                     break
-            closed = _near(chain[-1].end, chain[0].start) and (
-                len(chain) > 1 or isinstance(chain[0], Arc))
-            yield chain, closed, layer
+                if grown and _near(chain[-1][0].end, chain[0][0].start) and len(chain) > 1:
+                    break
+            segs_ = [s for s, _ in chain]
+            closed = _near(segs_[-1].end, segs_[0].start) and (
+                len(segs_) > 1 or isinstance(segs_[0], Arc))
+            yield segs_, [h for _, h in chain], closed, layer
 
 
 def _key(p):

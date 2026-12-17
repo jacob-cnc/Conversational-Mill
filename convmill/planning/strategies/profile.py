@@ -47,8 +47,12 @@ def _contour_targets(region, name, side, offset):
                                             "supported for open contours")
         return [(region.path(), 0.0)]
     from convmill.geometry import polygon as poly
+    from convmill.geometry.offset import offset_closed
+    exact = offset_closed(region.path(), -offset if side == "inside" else offset)
+    if exact is not None:
+        return [(exact, 0.0)]                 # true arcs: G2/G3 in the post
     if not poly.available():
-        raise PlanError("unavailable", "irregular profiles need the optional pyclipper package")
+        raise PlanError("unavailable", "this offset needs the pyclipper package")
     rings = poly.offset_ring(region.polygon(), -offset if side == "inside" else offset)
     if not rings:
         raise PlanError("tool_too_large", f"{name}: the tool does not fit inside")
