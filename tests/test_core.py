@@ -154,6 +154,7 @@ def test_linked_pattern_edits_as_one_and_posts_a_parameter_subroutine(tmp_path):
             ws.accept(f)
     text = ws.generate(str(tmp_path / "p.ngc"), "inch").text
     assert text.count("o100 sub") == 1 and "o100 call [0] [-6]" in text
+    assert "o100 call [0] [0]" in text              # both arguments always explicit (Codex R23)
     assert "X[#1+" in text and "Y[#2+" in text
     job.feature(src).params.width += 0.25          # edit the source: every instance follows
     plan2, _ = ws.check()
