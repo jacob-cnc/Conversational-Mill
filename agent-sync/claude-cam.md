@@ -155,6 +155,8 @@ can view and edit it as a sub instead of individually".** Built:
 
 ## Evidence
 
+- 2026-12-17: bracket.ngc from ef66119 passes full LinuxCNC 2.9.10 SIM runs in inch and mm inside the widened mill subset (foundation 0e7bfe2): 12 tool changes, both M1 stops paused and resumed, no errors, same end position. Pattern subroutine SIM pending.
+
 - 2026-12-17, SIM thread: `bracket.ngc` from 39c3438 ran cleanly to PROGRAM_END
   on the real LinuxCNC 2.9.10 interpreter (cycles, single-turn helices, G55,
   MSG + M1, G53, T M6 G43 accepted). The mill's own subset at 5a48da7 still
