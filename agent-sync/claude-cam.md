@@ -231,6 +231,15 @@ No implementation until Jacob approves.
 
 ## Change log
 
+- 2026-12-17: Last offline A4 items: trim/extend a contour end to another
+  entity (nearest meeting point along the end line or arc,
+  geometry/edit.to_entity), tangent-only chain selection, outline
+  (TrueType/OpenType) fonts via fontTools (already bundled with ezdxf):
+  text font "outline" + font_file, same layouts as Hershey; "Convert to
+  contours" freezes letters into contour features for pocket/profile
+  (counters become islands). Font files are per PC; converting removes the
+  dependency. Post: each operation restates G0/G1 and F at its start.
+
 - 2026-12-17 17:18Z: Q9 live link signed off by Jacob (design unchanged).
 
 - 2026-12-17: Adaptive phase 2: C++ core in native/ (pybind11 +

@@ -122,3 +122,66 @@ def test_left_climbs_forward_and_closed_shapes_refuse_left():
     op2.params.side = "left"
     op2.tool, op2.heights.surface_z, op2.heights.bottom_z = 1, 0.0, -0.1
     assert op2.id in ws.check()[0].errors
+
+
+def test_trim_and_extend_to_another_entity():
+    job = Workspace().job
+    wall = edits.add_segment(job, K.line((2, -1), (2, 3)))
+    circ = edits.add_feature(job, "circle", center_x=0, center_y=0, diameter=2)
+    ln = edits.add_segment(job, K.line((0.5, 0), (1.5, 0)))
+    edits.contour_edit(job, ln.id, "to_entity_end", wall.id)      # extend to the wall
+    assert ln.params.segments[0]["x1"] == pytest.approx(2.0)
+    edits.contour_edit(job, ln.id, "to_entity_start", circ.id)    # trim back to the circle
+    assert ln.params.segments[0]["x0"] == pytest.approx(1.0)
+    arc = edits.add_segment(job, K.arc_angles((0, 0), 1.5, 20, 30, ccw=True))
+    edits.contour_edit(job, arc.id, "to_entity_start", ln.id)     # arc start onto the line
+    a = arc.params.segments[0]
+    assert a["a0"] == pytest.approx(0.0, abs=1e-12)
+    axis = edits.add_segment(job, K.line((0, -3), (0, 3)))
+    edits.contour_edit(job, arc.id, "to_entity_end", axis.id)     # on round to x = 0
+    a = arc.params.segments[0]
+    assert a["sweep"] == pytest.approx(math.pi / 2)
+    with pytest.raises(ValueError):
+        far = edits.add_segment(job, K.line((5, 5), (6, 5)))
+        edits.contour_edit(job, far.id, "to_entity_end", circ.id)
+
+
+def test_tangent_chain_skips_corners():
+    job = Workspace().job
+    a = edits.add_segment(job, K.line((0, 0), (1, 0)))
+    b = edits.add_segment(job, K.arc_tangent((1, 0), (1, 0), (2, 1)))   # smooth
+    c = edits.add_segment(job, K.line((2, 1), (2, 3)))                   # smooth (arc ends +Y)
+    d = edits.add_segment(job, K.line((2, 3), (0, 3)))                   # 90 deg corner
+    assert set(edits.connected_chain(job, a.id)) == {a.id, b.id, c.id, d.id}
+    assert set(edits.connected_chain(job, a.id, tangent=True)) == {a.id, b.id, c.id}
+
+
+def test_outline_font_text_engraves_and_converts_to_pocketable_contours(tmp_path):
+    import glob
+    from convmill.geometry import outline_font
+    from convmill.geometry.text import strokes_of
+    fonts = sorted(glob.glob("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")
+                   + glob.glob("C:/Windows/Fonts/arial.ttf"))
+    if not fonts or not outline_font.available():
+        pytest.skip("no outline font or fontTools here")
+    pytest.importorskip("pyclipper")
+    ws = Workspace()
+    ws.load_tools("examples/tool.tbl")
+    t = edits.add_feature(ws.job, "text", text="OA", font="outline", font_file=fonts[0],
+                          height=1.0, x=0.0, y=0.0)
+    loops = strokes_of(t.params)
+    assert len(loops) == 4                            # O: 2 loops, A: 2 loops
+    assert all(math.dist(s[0], s[-1]) < 1e-9 for s in loops)
+    ys = [y for s in loops for _, y in s if s]
+    assert max(ys) == pytest.approx(1.0, abs=0.03)    # cap height ~ letter height
+    new = edits.text_to_contours(ws.job, t.id)
+    assert len(new) == 4 and all(g.params.closed for g in new)
+    op = edits.add_operation(ws.job, "pocket", [g.id for g in new])
+    op.tool, op.heights.surface_z, op.heights.bottom_z = 3, 0.0, -0.02
+    op.cutting.feed_xy, op.cutting.feed_plunge, op.cutting.rpm = 20, 8, 12000
+    plan, _ = ws.check()
+    assert not plan.errors, plan.errors              # counters become islands
+    t.params.font_file = str(tmp_path / "missing.ttf")
+    from convmill.geometry.features import GeometryIncomplete
+    with pytest.raises(GeometryIncomplete):
+        strokes_of(t.params)

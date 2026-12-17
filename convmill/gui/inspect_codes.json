@@ -186,7 +186,14 @@
   "inspector.box_settings.combo_strategy": 170,
   "inspector.box_settings.field_adaptive_limit": 171,
   "inspector.box_settings.field_adaptive_load": 172,
-  "inspector.box_settings.field_adaptive_tolerance": 173
+  "inspector.box_settings.field_adaptive_tolerance": 173,
+  "inspector.b_pick_font_file": 174,
+  "inspector.b_select_tangent_chain": 175,
+  "inspector.b_text_to_contours": 176,
+  "inspector.box_contour.b_cedit_to_end": 177,
+  "inspector.box_contour.b_cedit_to_start": 178,
+  "inspector.box_contour.combo_cedit_to_pick": 179,
+  "inspector.box_dimensions.field_font_file": 180
  },
  "P": {
   "program": 1,

@@ -42,6 +42,9 @@ The mill's LinuxCNC tool table is the only tool list. On Windows use **Load tool
 | Hole positions from a list | **+ Geometry › Import CSV points...** |
 | Copies, arrays, mirror, scale, circular pattern | Select a shape, then **Duplicate...** in the inspector. A linked pattern is edited as one item |
 | Edit a contour | Inspector › **Contour**: Reverse, Close with a line, Open or Split at a vertex, Extend or Trim an end (± distance), Join with another open chain. **Convert to contour** first for a rectangle, circle or slot |
+| Trim or extend to another shape | Inspector › **Contour** › **To** (pick the shape) › **Start** or **End**: the end runs along its line or arc to the nearest meeting point |
+| Select a smooth chain | **Select tangent chain** picks the pieces joined without a corner; **Select connected chain** takes every touching piece |
+| Outline lettering | Text › Font **outline**, then **Font file…** (a .ttf or .otf). Engrave follows the letter edges. **Convert to contours** makes the letters into contours to pocket or profile; the job then no longer needs the font file, which the mill PC may not have |
 | Select several shapes | Ctrl+drag. Left to right takes shapes wholly inside the box; right to left takes anything it touches. Where shapes overlap, a click asks which one you mean |
 | Send geometry to CAD | **+ Geometry › Export geometry as DXF...** (the selection, or everything) |
 

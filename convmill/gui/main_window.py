@@ -715,9 +715,13 @@ class MainWindow(QMainWindow):
             self.edited()
             self.inspector.show_feature(self.ws, self.ws.job.feature(ident))
             self.statusBar().showMessage(f"Next run starts at {n}. Undo reverts it.", 6000)
-        elif action in ("select_same_diameter", "select_chain"):
-            fn = edits.same_diameter if action == "select_same_diameter" else edits.connected_chain
-            self._boxed(fn(self.ws.job, ident))
+        elif action in ("select_same_diameter", "select_chain", "select_tangent_chain"):
+            if action == "select_same_diameter":
+                ids = edits.same_diameter(self.ws.job, ident)
+            else:
+                ids = edits.connected_chain(self.ws.job, ident,
+                                            tangent=action == "select_tangent_chain")
+            self._boxed(ids)
         elif action == "to_contour" or action.startswith("cedit:"):
             self.ws.checkpoint()
             try:
@@ -729,12 +733,39 @@ class MainWindow(QMainWindow):
                         raise ValueError("Enter a distance: positive extends, negative trims.")
                     edits.contour_edit(self.ws.job, ident, what, value or None)
             except ValueError as e:
+                self.ws.discard_checkpoint()      # nothing changed
                 QMessageBox.information(self, "Edit contour", str(e))
                 return
             self.edited()
             self._fill_lists()
             if self.ws.job.feature(ident):
                 self.inspector.show_feature(self.ws, self.ws.job.feature(ident))
+        elif action == "text_to_contours":
+            self.ws.checkpoint()
+            try:
+                new = edits.text_to_contours(self.ws.job, ident)
+            except (ValueError, GeometryIncomplete) as e:
+                self.ws.discard_checkpoint()
+                QMessageBox.information(self, "Convert to contours", str(e))
+                return
+            self.edited()
+            self._boxed([g.id for g in new])
+            self.statusBar().showMessage(
+                f"{len(new)} contour(s) added. Add a pocket or profile to them; the text "
+                "itself is unchanged (delete it or leave it unused).", 8000)
+        elif action == "pick_font_file":
+            import sys
+            f = self.ws.job.feature(ident)
+            start = f.params.font_file or ("C:/Windows/Fonts" if sys.platform == "win32"
+                                           else "/usr/share/fonts")
+            path, _ = QFileDialog.getOpenFileName(self, "Outline font", start,
+                                                  "Fonts (*.ttf *.otf *.TTF *.OTF);;All files (*)")
+            if not path:
+                return
+            self.ws.checkpoint()
+            f.params.font_file = path
+            self.edited()
+            self.inspector.show_feature(self.ws, f)
         elif action == "stock_outline":
             self.ws.checkpoint()
             try:

@@ -383,6 +383,23 @@ class Inspector(QScrollArea):
             row.addWidget(button("End", "cedit_extend_end", "extend_end", inch))
             row.addStretch(1)
             v.addLayout(row)
+            targets = [g for g in self.ws.job.features if g.id != f.id
+                       and g.kind in ("rectangle", "circle", "slot", "contour")]
+            if targets:
+                row = QHBoxLayout()
+                to = QComboBox()
+                to.setProperty("inspectKey", "cedit_to_pick")
+                to.setToolTip("Trim or extend the chosen end along its line or arc to where "
+                              "it meets this shape (the nearest meeting point)")
+                for g in targets:
+                    to.addItem(g.name, g.id)
+                row.addWidget(QLabel("To"))
+                row.addWidget(to, 1)
+                row.addWidget(button("Start", "cedit_to_start", "to_entity_start",
+                                     lambda: to.currentData()))
+                row.addWidget(button("End", "cedit_to_end", "to_entity_end",
+                                     lambda: to.currentData()))
+                v.addLayout(row)
             others = [g for g in self.ws.job.features
                       if g.kind == "contour" and g.id != f.id and not g.params.closed]
             if others:
@@ -449,8 +466,13 @@ class Inspector(QScrollArea):
             acts += (("Convert to contour", "to_contour"),)
         if f.kind == "circle":
             acts += (("Select same diameter", "select_same_diameter"),)
+        if f.kind == "text":
+            acts += (("Convert to contours", "text_to_contours"),)
+            if f.params.font == "outline":
+                acts += (("Font file…", "pick_font_file"),)
         if f.kind == "contour":
-            acts += (("Select connected chain", "select_chain"),)
+            acts += (("Select connected chain", "select_chain"),
+                     ("Select tangent chain", "select_tangent_chain"))
         for label, act in acts:
             b = QPushButton(label)
             b.setProperty("inspectKey", act)

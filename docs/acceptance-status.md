@@ -67,7 +67,7 @@ Run `convmill doctor` on any machine to check its runtime.
 | Profile left/right of an open chain (exact offset with true arcs, gouge check) | Offline |
 | Window/crossing selection (Ctrl+drag), stacked-hit chooser | Offline |
 | Same-diameter and connected-chain selection | Offline |
-| Trim against another entity, tangent-only chains | Deferred |
+| Trim or extend an end to another entity; tangent-only chain selection | Offline |
 
 ## A5. Machining intent
 
@@ -83,7 +83,7 @@ Run `convmill doctor` on any machine to check its runtime.
 | Change All by same tool or type (through the bulk panel) | Offline |
 | Serial carry-over to the next run (explicit Continue numbering) | Offline |
 | Spreadsheet-style operation table (multi-cell set, percent, shift; one undo) | Offline |
-| Outline (TrueType) fonts | Deferred |
+| Outline (TrueType/OpenType) fonts: engrave edges, convert to contours for pocket/profile (letter holes become islands) | Offline; font file must exist on the PC, or convert first |
 | Rest machining (pocket, previous tool diameter) | Offline; SIM 09:09Z ([P1d note](p1d-adaptive-rest.md): GO) |
 | Adaptive clearing | Offline, phase 1 Python reference engine ([design](adaptive-design.md)); C++ core is phase 2; not yet SIM-run |
 

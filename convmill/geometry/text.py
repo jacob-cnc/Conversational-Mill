@@ -61,9 +61,14 @@ def serial_text(s: "Serial", index: int) -> str:
 class TextParams(Record):
     text: str = fld("TEXT", label="Text", unit=TEXT,
                     help="With a serial number on, {SN} marks where the number goes")
-    font: str = fld("sans", label="Font", unit=CHOICE, choices=tuple(FONTS),
+    font: str = fld("sans", label="Font", unit=CHOICE, choices=tuple(FONTS) + ("outline",),
                     help="Single-stroke Hershey fonts; the _bold ones trace each "
-                         "letter with two or three lines")
+                         "letter with two or three lines. outline: a TrueType/OpenType "
+                         "file (below), engraved along the letter edges or converted "
+                         "to contours for pocketing")
+    font_file: str = fld("", label="Outline font file", unit=TEXT,
+                         help="Path of a .ttf or .otf file on this PC (font = outline). "
+                              "Convert to contours to keep the job independent of it")
     height: Optional[float] = fld(0.25, label="Letter height", unit=LENGTH, minimum=0,
                                   help="Height of capital letters")
     layout: str = fld("line", label="Layout", unit=CHOICE, choices=LAYOUTS,
@@ -114,9 +119,18 @@ class Glyph:
     strokes: tuple            # of tuples of (x, y), font units, y down
 
 
+def font_key(p: "TextParams") -> str:
+    """The font() key of a text: a Hershey name, or outline:<file>."""
+    return f"outline:{p.font_file}" if p.font == "outline" else p.font
+
+
 @functools.lru_cache(maxsize=None)
 def font(name: str) -> dict:
-    """Glyphs by character for a font key (FONTS) or file stem."""
+    """Glyphs by character for a font key (FONTS), file stem or
+    outline:<path>."""
+    if name.startswith("outline:"):
+        from convmill.geometry.outline_font import load
+        return load(name[len("outline:"):])
     stem = FONTS.get(name, name)
     with open(os.path.join(_DIR, stem + ".jhf"), encoding="ascii") as fh:
         return parse_jhf(fh.read())
@@ -180,10 +194,14 @@ def strokes_of(p: TextParams, index: int = 0) -> list:
         raise GeometryIncomplete(["height above 0"])
     if p.layout == "arc" and not p.arc_radius > 0:
         raise GeometryIncomplete(["arc radius above 0"])
+    if p.font == "outline" and not (p.font_file or "").strip():
+        raise GeometryIncomplete(["font_file"])
     try:
-        k = p.height / cap_metrics(p.font)[1]
-    except OSError:
-        raise GeometryIncomplete([f"a font installed here (\"{p.font}\" is missing)"])
+        k = p.height / cap_metrics(font_key(p))[1]
+    except OSError as e:
+        what = p.font_file if p.font == "outline" else p.font
+        raise GeometryIncomplete([f"a font installed here (\"{what}\" is missing or "
+                                  f"unreadable: {e})"])
     pitch = max(p.line_spacing or 150.0, 50.0) / 100.0 * p.height
     out = []
     for n, line in enumerate(text.replace("\r", "").split("\n")):
@@ -199,8 +217,8 @@ def strokes_of(p: TextParams, index: int = 0) -> list:
 
 def _line(p: TextParams, line: str, k: float) -> list:
     """One line's strokes in inches, baseline at v = 0, aligned at u = 0."""
-    glyphs = font(p.font)
-    base, cap = cap_metrics(p.font)
+    glyphs = font(font_key(p))
+    base, cap = cap_metrics(font_key(p))
     gap = (p.spacing or 0.0) / 100.0 * cap
     pen, raw = 0.0, []
     for ch in line:

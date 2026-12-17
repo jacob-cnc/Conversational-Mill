@@ -173,6 +173,21 @@ def contour_edit(job: Job, fid: str, action: str, value=None) -> list:
             raise ValueError("open the contour first (split it at a vertex)")
         _set_segments(f, E.extend(segs, action.split("_")[1], float(value)), False)
         return [f]
+    if action in ("to_entity_start", "to_entity_end"):
+        if closed:
+            raise ValueError("open the contour first (split it at a vertex)")
+        other = job.feature(value)
+        if other is None or other.id == f.id:
+            raise ValueError("pick the entity to trim or extend to")
+        from convmill.geometry.features import GeometryIncomplete, shape_of
+        try:
+            shp = shape_of(other)
+        except GeometryIncomplete:
+            raise ValueError(f"{other.name} has no lines or arcs to meet") from None
+        bsegs = shp.segments if other.kind == "contour" else shp.path().segments
+        new, _ = E.to_entity(segs, action.rsplit("_", 1)[1], bsegs)
+        _set_segments(f, new, False)
+        return [f]
     if action == "split":
         parts = E.split(segs, closed, int(value))
         _set_segments(f, parts[0], False)
@@ -201,6 +216,37 @@ def contour_edit(job: Job, fid: str, action: str, value=None) -> list:
         job.features.remove(other)
         return [f]
     raise ValueError(f"unknown edit {action}")
+
+
+def text_to_contours(job: Job, fid: str) -> list:
+    """Lay a text out and add each letter loop (outline fonts) or stroke
+    (single-stroke fonts) as a contour feature, so pockets and profiles can
+    cut it and the job no longer needs the font file. The text stays."""
+    import math
+    from convmill.geometry.text import strokes_of
+    f = job.feature(fid)
+    if f is None or f.kind != "text":
+        raise ValueError("pick a text")
+    if f.params.serial.enabled:
+        raise ValueError("a serial-numbered text differs per blank; turn the serial "
+                         "number off to convert it")
+    out = []
+    for n, pts in enumerate(strokes_of(f.params), 1):
+        pts = [q for i, q in enumerate(pts) if i == 0 or math.dist(q, pts[i - 1]) > 1e-9]
+        closed = len(pts) > 3 and math.dist(pts[0], pts[-1]) <= 1e-9
+        segs = [{"t": "L", "x0": a[0], "y0": a[1], "x1": b[0], "y1": b[1]}
+                for a, b in zip(pts, pts[1:])]
+        if not segs:
+            continue
+        g = Feature.new("contour", f"{f.name} loop {n}" if closed else f"{f.name} stroke {n}",
+                        closed=closed, segments=segs)
+        g.source = {"from": "text", "text": f.id}
+        out.append(g)
+    if not out:
+        raise ValueError(f"{f.name} has nothing to convert")
+    i = job.features.index(f) + 1
+    job.features[i:i] = out
+    return out
 
 
 def use_as_stock_outline(job: Job, fid: str) -> None:
@@ -250,22 +296,33 @@ def same_diameter(job: Job, fid: str, tol: float = 1e-6) -> list:
             and g.params.diameter is not None and abs(g.params.diameter - d) <= tol]
 
 
-def connected_chain(job: Job, fid: str, tol: float = 1e-6) -> list:
+def connected_chain(job: Job, fid: str, tol: float = 1e-6, tangent: bool = False) -> list:
     """Contours linked end to end with this one (A4 chain selection), so a
-    drawing split into pieces can be picked, joined or machined together."""
+    drawing split into pieces can be picked, joined or machined together.
+    With ``tangent`` only smooth joins (no corner, within 1 degree) count."""
     import math
+    from convmill.geometry.edit import tangent_at_join
     ends = {}
     for g in job.features:
         if g.kind == "contour" and g.params.segments:
             segs = _segments(g)
-            ends[g.id] = (segs[0].start, segs[-1].end)
+            ends[g.id] = segs
+
+    def links(a, b):
+        for sa in (a[0].reversed(), a[-1]):          # each end, travelling outwards
+            for sb in (b[0], b[-1].reversed()):      # each end of b, travelling inwards
+                if math.dist(sa.end, sb.start) <= tol and \
+                        (not tangent or tangent_at_join(sa, sb)):
+                    return True
+        return False
+
     if fid not in ends:
         return [fid]
     out, todo = [fid], [fid]
     while todo:
         cur = todo.pop()
-        for gid, pts in ends.items():
-            if gid not in out and any(math.dist(a, b) <= tol for a in ends[cur] for b in pts):
+        for gid, segs in ends.items():
+            if gid not in out and links(ends[cur], segs):
                 out.append(gid)
                 todo.append(gid)
     return out

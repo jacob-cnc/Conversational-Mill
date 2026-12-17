@@ -449,6 +449,7 @@ def _update_codes_main() -> int:
         app.processEvents()
         names.update(assign_names(win))
     text = edits.add_feature(job, "text")         # kinds the demo job lacks
+    edits.add_feature(job, "text", font="outline")   # outline font buttons
     edits.add_operation(job, "engrave", [text.id])
     for k in range(2):                            # open contours: every drawing-edit control
         edits.add_feature(job, "contour", closed=False, segments=[
