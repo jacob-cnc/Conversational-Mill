@@ -659,6 +659,9 @@ class MainWindow(QMainWindow):
             self._op_action("duplicate", ident)
         elif action == "delete_op":
             self._op_action("delete", ident)
+        elif action in ("select_same_diameter", "select_chain"):
+            fn = edits.same_diameter if action == "select_same_diameter" else edits.connected_chain
+            self._boxed(fn(self.ws.job, ident))
         elif action == "to_contour" or action.startswith("cedit:"):
             self.ws.checkpoint()
             try:

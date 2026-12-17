@@ -324,3 +324,18 @@ def test_rest_machining_cuts_only_the_corners_the_big_tool_left():
     op.params.rest_from = 2 * rt                     # same size: refused
     plan, _ = ws.check()
     assert op.id in plan.errors
+
+
+def test_select_same_diameter_and_connected_chain():
+    job = Workspace().job
+    a = edits.add_feature(job, "circle", center_x=0, center_y=0, diameter=0.25)
+    b = edits.add_feature(job, "circle", center_x=1, center_y=0, diameter=0.25)
+    edits.add_feature(job, "circle", center_x=2, center_y=0, diameter=0.3)
+    assert edits.same_diameter(job, a.id) == [a.id, b.id]
+    def line(x0, y0, x1, y1):
+        return edits.add_feature(job, "contour", closed=False, segments=[
+            {"t": "L", "x0": x0, "y0": y0, "x1": x1, "y1": y1}])
+    p, q, r = line(0, 0, 1, 0), line(1, 0, 1, 1), line(0, 1, 1, 1)
+    far = line(5, 5, 6, 5)
+    assert set(edits.connected_chain(job, p.id)) == {p.id, q.id, r.id}
+    assert edits.connected_chain(job, far.id) == [far.id]

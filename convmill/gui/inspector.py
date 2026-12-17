@@ -434,6 +434,10 @@ class Inspector(QScrollArea):
             acts += (("Use as stock outline", "stock_outline"),)
         if f.kind in ("rectangle", "circle", "slot"):
             acts += (("Convert to contour", "to_contour"),)
+        if f.kind == "circle":
+            acts += (("Select same diameter", "select_same_diameter"),)
+        if f.kind == "contour":
+            acts += (("Select connected chain", "select_chain"),)
         for label, act in acts:
             b = QPushButton(label)
             b.setProperty("inspectKey", act)

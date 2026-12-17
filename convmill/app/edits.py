@@ -166,6 +166,37 @@ def use_as_stock_outline(job: Job, fid: str) -> None:
         raise
 
 
+def same_diameter(job: Job, fid: str, tol: float = 1e-6) -> list:
+    """Circle features with this circle's diameter (A4 selection)."""
+    f = job.feature(fid)
+    d = getattr(f.params, "diameter", None) if f is not None and f.kind == "circle" else None
+    if d is None:
+        return [fid]
+    return [g.id for g in job.features if g.kind == "circle"
+            and g.params.diameter is not None and abs(g.params.diameter - d) <= tol]
+
+
+def connected_chain(job: Job, fid: str, tol: float = 1e-6) -> list:
+    """Contours linked end to end with this one (A4 chain selection), so a
+    drawing split into pieces can be picked, joined or machined together."""
+    import math
+    ends = {}
+    for g in job.features:
+        if g.kind == "contour" and g.params.segments:
+            segs = _segments(g)
+            ends[g.id] = (segs[0].start, segs[-1].end)
+    if fid not in ends:
+        return [fid]
+    out, todo = [fid], [fid]
+    while todo:
+        cur = todo.pop()
+        for gid, pts in ends.items():
+            if gid not in out and any(math.dist(a, b) <= tol for a in ends[cur] for b in pts):
+                out.append(gid)
+                todo.append(gid)
+    return out
+
+
 def like_operations(job: Job, oid: str, by: str) -> list:
     """Change All scope (A5): ids of the machining operations sharing this
     one's tool (``by="tool"``) or kind (``by="kind"``), in program order."""
