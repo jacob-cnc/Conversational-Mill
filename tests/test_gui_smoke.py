@@ -43,6 +43,27 @@ def test_workspace_opens_and_plans(tmp_path, monkeypatch):
     monkeypatch.setattr(QMessageBox, "exec_", lambda self: 0)    # dialog dismissed
     win._op_action("delete", ws.job.operations[0].id)
     assert len(ws.job.operations) == n
+
+    # Draw: a line from an existing point, then a radius arc picked in the view.
+    win.draw("line")
+    d = win._sketch
+    d.points["start"]._snapped(1)                 # first existing point
+    d.points["end"].set_point(5.0, 0.25)
+    n_f = len(ws.job.features)
+    d._add()
+    assert len(ws.job.features) == n_f + 1 and d.chain.currentData() == ws.job.features[-1].id
+    d.kind.setCurrentIndex(1)
+    d.mode.setCurrentIndex(d.mode.findData("radius"))
+    d.radius.setText("0.5")
+    d._pick(d.points["end"])
+    win.viewport.pointPicked.emit(5.5, 0.75, "")
+    assert d.seg is not None and len(d.chooser.cands) == 4
+    d._chosen("cw", "long")
+    assert d.seg.sweep < -3.2
+    d._add()
+    assert len(ws.job.features[-1].params.segments) == 2
+    d.close()
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.Discard)
     win.close()
 
 

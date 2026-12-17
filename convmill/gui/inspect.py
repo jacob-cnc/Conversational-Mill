@@ -470,6 +470,15 @@ def _update_codes_main() -> int:
                 tabs.setCurrentIndex(i)
                 app.processEvents()
                 names.update(assign_names(win))
+    win.draw("arc")                               # Geometry > Line / Arc, every mode
+    sk = win._sketch
+    for kind in (1, 0):
+        sk.kind.setCurrentIndex(kind)
+        for i in range(sk.mode.count()):
+            sk.mode.setCurrentIndex(i)
+            app.processEvents()
+            names.update(assign_names(win))
+    sk.close()
     added = update_codes(names)
     print(f"{added} new code(s); {len(names)} elements; {CODES_FILE}", flush=True)
     os._exit(0)                                # skip a slow Qt teardown in a script

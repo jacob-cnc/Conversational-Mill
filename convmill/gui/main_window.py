@@ -42,6 +42,7 @@ class MainWindow(QMainWindow):
     def __init__(self, ws: Workspace, from_mill: bool = False, link: bool = False,
                  link_endpoint=None):
         super().__init__()
+        self._sketch = None                     # Geometry > Line / Arc dialog
         self.link = None                        # LinkBridge when connected to the mill
         self.link_state = ("offline", "link off")
         self._pending_review = None             # request id awaiting review_result
@@ -114,6 +115,9 @@ class MainWindow(QMainWindow):
         for k in registry.feature_kinds():
             if k.kind not in ("contour", "pattern"):     # made by import / Duplicate
                 geo_menu.addAction(k.label, lambda kind=k.kind: self.add_feature(kind))
+        geo_menu.addSeparator()
+        geo_menu.addAction("Line...", lambda: self.draw("line"))
+        geo_menu.addAction("Arc...", lambda: self.draw("arc"))
         geo_menu.addSeparator()
         geo_menu.addAction("Import DXF...", self.import_dxf)
         geo_menu.addAction("Import CSV points...", self.import_csv)
@@ -370,6 +374,41 @@ class MainWindow(QMainWindow):
             self._fill_lists()
         self._title()
         self.refresh()
+        if self._sketch is not None and self._sketch.isVisible():
+            self._sketch.refresh_job()
+
+    # -- drawing lines and arcs (Geometry > Line / Arc) ---------------------
+    @property
+    def job(self):
+        return self.ws.job
+
+    def snap_points(self):
+        from convmill.geometry.sketch import snap_points
+        return snap_points(self.ws.job.features)
+
+    def add_segment(self, seg, chain_to=None):
+        self.ws.checkpoint()
+        try:
+            f = edits.add_segment(self.ws.job, seg, chain_to)
+        except ValueError:
+            self.ws.discard_checkpoint()          # refused before anything changed
+            raise
+        self.sel_features, self.sel_ops = [f.id], []
+        self.left.setCurrentWidget(self.geometry)
+        self.edited()
+        self._picked(f.id)
+        return f
+
+    def draw(self, kind: str):
+        from convmill.gui.sketch_dialog import SketchDialog
+        if self._sketch is not None and self._sketch.isVisible():
+            self._sketch.kind.setCurrentIndex(1 if kind == "arc" else 0)
+            self._sketch.raise_()
+            return
+        self._sketch = SketchDialog(self, kind, self)
+        self._sketch.setAttribute(Qt.WA_DeleteOnClose)
+        self._sketch.destroyed.connect(lambda *_: setattr(self, "_sketch", None))
+        self._sketch.show()
 
     # -- selection ---------------------------------------------------------
     def _ops_selected(self, ids):

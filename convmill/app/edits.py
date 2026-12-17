@@ -31,6 +31,55 @@ def add_feature(job: Job, kind: str, **values) -> Feature:
     return f
 
 
+def _profile_side_for(job: Job, op: Operation) -> None:
+    """Open lines and arcs can't be cut outside/inside, and closed shapes
+    have no left/right: pick the nearest side that fits the geometry."""
+    feats = [job.feature(fid) for fid in op.feature_ids]
+    feats = [f for f in feats if f is not None]
+    if not feats:
+        return
+    open_ = [f.kind == "contour" and not f.params.closed for f in feats]
+    side = op.params.side
+    if all(open_) and side in ("outside", "inside"):
+        op.params.side = "left"
+    elif not any(open_) and side in ("left", "right"):
+        op.params.side = "outside"
+
+
+def add_segment(job: Job, seg, chain_to: Optional[str] = None, name: str = "",
+                tol: float = 0.0005) -> Feature:
+    """Add a drawn line or arc (geometry/sketch.py). With ``chain_to`` (an
+    open contour whose end is the segment's start) it is appended to that
+    contour, which closes when the chain gets back to its start; otherwise
+    it becomes a new open contour named Line n / Arc n."""
+    import math
+    from convmill.geometry.contour import segment_to_dict
+    from convmill.geometry.path import Line
+    if chain_to is not None:
+        f = job.feature(chain_to)
+        if f is None or f.kind != "contour" or f.params.closed or not f.params.segments:
+            raise ValueError("Can only continue an open contour")
+        segs = list(_segments(f))
+        if math.dist(segs[-1].end, seg.start) > tol:
+            raise ValueError(f"{f.name} ends at ({segs[-1].end[0]:.4f}, {segs[-1].end[1]:.4f}), "
+                             "not at this start point")
+        segs.append(seg)
+        closed = math.dist(seg.end, segs[0].start) <= tol
+        f.params.segments = [segment_to_dict(x) for x in segs]
+        f.params.closed = closed
+        return f
+    label = "Line" if isinstance(seg, Line) else "Arc"
+    existing = {f.name for f in job.features}
+    n = 1
+    while f"{label} {n}" in existing:
+        n += 1
+    f = Feature.new("contour", name or f"{label} {n}", closed=False,
+                    segments=[segment_to_dict(seg)])
+    f.source = {"from": "sketch"}
+    job.features.append(f)
+    return f
+
+
 def add_operation(job: Job, kind: str, feature_ids=(), after: Optional[str] = None) -> Operation:
     spec = registry.operation_kind(kind)
     compatible = [fid for fid in feature_ids
@@ -50,6 +99,8 @@ def add_operation(job: Job, kind: str, feature_ids=(), after: Optional[str] = No
         for key in skip:
             data[key] = fresh.get(key)
         op.params = type(op.params).from_dict(data)
+    if kind == "profile":
+        _profile_side_for(job, op)
     names = {o.name for o in job.operations}
     base = op.name
     n = 2

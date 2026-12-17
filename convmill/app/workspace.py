@@ -109,6 +109,11 @@ class Workspace:
         del self._undo[:-UNDO_LIMIT]
         self._redo.clear()
 
+    def discard_checkpoint(self) -> None:
+        """Drop the last checkpoint when the edit it guarded was refused."""
+        if self._undo:
+            self._undo.pop()
+
     def undo(self) -> bool:
         if not self._undo:
             return False

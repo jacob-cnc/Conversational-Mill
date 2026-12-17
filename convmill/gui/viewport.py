@@ -19,6 +19,7 @@ from convmill.geometry.pattern import base_id
 
 from convmill.gui import style
 
+SNAP_PX = 12.0
 VIEWS = {"top": (0.0, 90.0), "front": (0.0, 0.0), "iso": (-35.0, 32.0)}
 LEGEND = (("rapid", "Rapid"), ("cut", "Cut"), ("plunge", "Plunge"), ("ramp", "Entry"),
           ("lead", "Lead"), ("wall_finish", "Wall finish"), ("floor_finish", "Floor finish"))
@@ -29,6 +30,8 @@ class Viewport(QWidget):
     pickedFeature = pyqtSignal(str)
     regionPicked = pyqtSignal(float, float, float, float)   # Shift+drag box, top view
     featuresBoxed = pyqtSignal(list)                         # Ctrl+drag window/crossing
+    pointPicked = pyqtSignal(float, float, str)   # pick mode: world X, Y, snap label ("" = free)
+    pickCancelled = pyqtSignal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -50,6 +53,9 @@ class Viewport(QWidget):
         self.material = None              # (QImage, x0, y0, x1, y1) drawn under the top view
         self._box = None                  # Shift+drag region in world X/Y (top view)
         self._sel = None                  # Ctrl+drag selection box, screen points
+        self.snaps = None                 # pick mode: [(label, x, y)] or None
+        self._snap_hot = None             # snap under the cursor
+        self.sketch = []                  # preview polylines [(points, kind)] kind: main/alt/mark
 
     # -- data ------------------------------------------------------------
     def set_content(self, features, strokes, selected_ops=(), selected_features=(), scope=""):
@@ -150,8 +156,75 @@ class Viewport(QWidget):
             p.setBrush(Qt.NoBrush)
             p.drawRect(QRectF(QPointF(a), QPointF(b)).normalized())
         self._paths(p)
+        self._sketch(p)
         self._overlay(p)
         p.end()
+
+    # -- point picking and drawing preview (Geometry > Line / Arc) ---------
+    def start_pick(self, snaps) -> None:
+        """Next left click in the top view picks a point: the nearest snap
+        within SNAP_PX, else the clicked position. Esc cancels."""
+        self.snaps = list(snaps)
+        self._snap_hot = None
+        if self.view_name != "top":
+            self.set_view("top")
+        self.setCursor(Qt.CrossCursor)
+        self.setFocus()
+        self.update()
+
+    def stop_pick(self) -> None:
+        self.snaps = None
+        self._snap_hot = None
+        self.unsetCursor()
+        self.update()
+
+    def set_sketch(self, items) -> None:
+        self.sketch = list(items)
+        self.update()
+
+    def _snap_at(self, pos):
+        best, bd = None, SNAP_PX
+        for snap in self.snaps or ():
+            q = self.pt(snap[1], snap[2])
+            d = math.hypot(q.x() - pos.x(), q.y() - pos.y())
+            if d <= bd:
+                best, bd = snap, d
+        return best
+
+    def _sketch(self, p: QPainter) -> None:
+        for pts, kind in self.sketch:
+            if kind == "mark":
+                c = self.pt(*pts[0])
+                p.setPen(QPen(QColor(style.ACCENT), 1.5))
+                p.drawLine(c + QPointF(-6, -6), c + QPointF(6, 6))
+                p.drawLine(c + QPointF(-6, 6), c + QPointF(6, -6))
+                continue
+            pen = QPen(QColor(style.ACCENT if kind == "main" else style.MUTED),
+                       2.2 if kind == "main" else 1, Qt.SolidLine if kind == "main" else Qt.DashLine)
+            p.setPen(pen)
+            p.drawPolyline(QPolygonF([self.pt(x, y) for x, y in pts]))
+            if kind == "main" and len(pts) > 1:       # green start, red end
+                for (x, y), col in ((pts[0], "#4caf50"), (pts[-1], "#e05555")):
+                    p.setBrush(QColor(col))
+                    p.drawEllipse(self.pt(x, y), 3.5, 3.5)
+                p.setBrush(Qt.NoBrush)
+        if self.snaps is None:
+            return
+        p.setPen(QPen(QColor(style.WARN), 1.2))
+        p.setBrush(Qt.NoBrush)
+        for _, x, y in self.snaps:
+            c = self.pt(x, y)
+            p.drawPolygon(QPolygonF([c + QPointF(0, -4), c + QPointF(4, 0), c + QPointF(0, 4),
+                                     c + QPointF(-4, 0)]))
+        hot = self._snap_hot
+        if hot is not None:
+            c = self.pt(hot[1], hot[2])
+            p.setPen(QPen(QColor(style.ACCENT), 2))
+            p.drawRect(QRectF(c.x() - 6, c.y() - 6, 12, 12))
+            p.drawText(QRectF(c.x() + 9, c.y() - 20, 320, 16), Qt.AlignLeft, hot[0])
+        p.setPen(QColor(style.ACCENT))
+        p.drawText(QRectF(12, 44, 700, 18), Qt.AlignLeft,
+                   "Click a point (snaps to marked points) or Esc to cancel")
 
     def _grid(self, p: QPainter) -> None:
         step = _nice_step(60 / max(self.scale, 1e-6))
@@ -264,6 +337,12 @@ class Viewport(QWidget):
                 self.pan[1] - (pos.y() - self.height() / 2) / self.scale)
 
     def mousePressEvent(self, e):
+        if self.snaps is not None and e.button() == Qt.LeftButton:
+            snap = self._snap_at(e.pos())
+            x, y = (snap[1], snap[2]) if snap else self._world(e.pos())
+            self.stop_pick()
+            self.pointPicked.emit(x, y, snap[0] if snap else "")
+            return
         if e.button() == Qt.LeftButton and e.modifiers() & Qt.ControlModifier:
             self._sel = (e.pos(), e.pos())
             self._drag = None
@@ -285,6 +364,11 @@ class Viewport(QWidget):
             self._box = (self._box[0], self._world(e.pos()))
             self.update()
             return
+        if self.snaps is not None:
+            hot = self._snap_at(e.pos())
+            if hot != self._snap_hot:
+                self._snap_hot = hot
+                self.update()
         if self._drag is None:
             if self.view_name == "top":
                 u = self.pan[0] + (e.x() - self.width() / 2) / self.scale
@@ -334,6 +418,10 @@ class Viewport(QWidget):
         self.fit()
 
     def keyPressEvent(self, e):
+        if e.key() == Qt.Key_Escape and self.snaps is not None:
+            self.stop_pick()
+            self.pickCancelled.emit()
+            return
         key = {Qt.Key_T: "top", Qt.Key_F: "front", Qt.Key_I: "iso"}.get(e.key())
         if key:
             self.set_view(key)
