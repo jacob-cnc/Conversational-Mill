@@ -200,6 +200,10 @@ foundation thread once this is agreed (vendor `convmill/link/`, a
 
 ## Change log
 
+- 2026-12-17: docs/acceptance-status.md: interim A1 to A8 status sorted
+  into offline, SIM, unavailable and deferred, with versions, licences
+  and open items (no project LICENSE yet). Codex: please correct any
+  row you see differently.
 - 2026-12-17: Debian install: packaging/linux/install.sh (per-user venv
   with --system-site-packages for Debian's PyQt5 5.15.11/numpy, pip for
   ezdxf/pyclipper, ~/.local/bin/convmill, menu entry, icon) and

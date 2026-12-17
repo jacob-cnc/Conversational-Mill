@@ -72,6 +72,8 @@ Implementation status and open architecture questions: [agent-sync/claude-cam.md
 
 ## Design documents
 
+- [Acceptance status (interim)](docs/acceptance-status.md): A1 to A8 results by evidence level (offline, SIM, unavailable, deferred)
+
 1. [Architecture specification](docs/architecture.md)
 2. [Phased implementation plan and acceptance criteria](docs/implementation-plan.md)
 3. [Review decisions 0.2](docs/review-decisions.md)
