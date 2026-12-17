@@ -90,7 +90,8 @@ class Inspector(QScrollArea):
             return
         lay.addWidget(self._form(op, units))
         for f in findings:
-            msg = QLabel(f"{f.severity.upper()}: {f.message}")
+            done = " (accepted)" if f.accepted else ""
+            msg = QLabel(f"{f.severity.upper()}{done}: {f.message}")
             msg.setWordWrap(True)
             msg.setStyleSheet(f"color: {style.SEVERITY[f.severity]};")
             lay.addWidget(msg)
@@ -206,6 +207,26 @@ class Inspector(QScrollArea):
             lay.addRow(n)
         return w
 
+    def _contour_info(self, f, units):
+        from convmill.geometry.features import GeometryIncomplete, shape_of
+        w = QWidget()
+        lay = QFormLayout(w)
+        lay.setContentsMargins(0, 0, 0, 0)
+        segs = f.params.segments or []
+        arcs = sum(1 for s in segs if s.get("t") == "A")
+        lay.addRow("Segments", QLabel(f"{len(segs)} ({arcs} arcs)"))
+        lay.addRow("Closed", QLabel("yes" if f.params.closed else "no (open chain)"))
+        try:
+            x0, y0, x1, y1 = shape_of(f).bounds()
+            lay.addRow("Size", QLabel(f"{fmt(x1 - x0, LENGTH, units)} x {fmt(y1 - y0, LENGTH, units)}"))
+            lay.addRow("From", QLabel(f"X {fmt(x0, LENGTH, units, False)}  Y {fmt(y0, LENGTH, units, False)}"))
+        except GeometryIncomplete:
+            pass
+        src = f.source or {}
+        if src.get("from") == "dxf":
+            lay.addRow("Source", QLabel(f"DXF layer {src.get('layer', '?')}"))
+        return w
+
     # -- feature ---------------------------------------------------------
     def show_feature(self, ws, f):
         self.ws, self.subject = ws, ("feature", f.id)
@@ -214,7 +235,9 @@ class Inspector(QScrollArea):
         k = registry.feature_kind(f.kind)
         self._title(lay, f.name, k.label if k else f.kind)
         lay.addWidget(self._form(f, units))
-        if k is not None:
+        if f.kind == "contour":
+            self._group(lay, "Contour", self._contour_info(f, units))
+        elif k is not None:
             self._group(lay, "Dimensions", self._form(f.params, units))
         users = ws.job.users_of(f.id)
         text = ("Used by: " + ", ".join(o.name for o in users)) if users else \

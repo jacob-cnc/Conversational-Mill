@@ -1,0 +1,63 @@
+"""DXF import and island pockets (skipped without the optional libraries)."""
+
+import math
+
+import pytest
+
+ezdxf = pytest.importorskip("ezdxf")
+pytest.importorskip("pyclipper")
+
+from convmill.app import edits  # noqa: E402
+from convmill.app.workspace import Workspace  # noqa: E402
+from convmill.exchange.dxf import DxfOptions, load  # noqa: E402
+
+
+def drawing(path):
+    doc = ezdxf.new(units=4)                         # millimetres
+    msp = doc.modelspace()
+    msp.add_lwpolyline([(0, 0, 0), (100, 0, 0), (100, 50, math.tan(math.pi / 8)), (75, 75, 0), (0, 75, 0)],
+                       format="xyb", close=True, dxfattribs={"layer": "OUT"})
+    msp.add_lwpolyline([(40, 25), (60, 25), (60, 45), (40, 45)], close=True,
+                       dxfattribs={"layer": "ISL"})
+    msp.add_circle((10, 10), 3, dxfattribs={"layer": "HOLES"})
+    msp.add_line((0, 90), (50, 90))
+    msp.add_line((50.0005, 90), (80, 95))           # 0.0005 mm gap: joined
+    msp.add_text("x")
+    doc.saveas(path)
+
+
+def test_dxf_units_chains_and_report(tmp_path):
+    p = tmp_path / "part.dxf"
+    drawing(str(p))
+    feats, rep = load(str(p), DxfOptions(units="mm"))
+    assert rep.units == "mm" and rep.circles == 1 and rep.closed_chains == 2
+    assert rep.open_chains == 1 and rep.unsupported == {"TEXT": 1}
+    circle = next(f for f in feats if f.kind == "circle")
+    assert circle.params.diameter == pytest.approx(6 / 25.4)
+    arc = next(s for f in feats if f.kind == "contour" for s in f.params.segments
+               if s["t"] == "A")
+    assert arc["r"] == pytest.approx(25 / 25.4, abs=1e-9)
+
+
+def test_island_pocket_plans_and_avoids_the_island(tmp_path):
+    p = tmp_path / "part.dxf"
+    drawing(str(p))
+    feats, _ = load(str(p), DxfOptions(units="mm", layers={"OUT", "ISL"}))
+    ws = Workspace()
+    ws.load_tools("examples/tool.tbl")
+    ws.job.features += feats
+    op = edits.add_operation(ws.job, "pocket", [f.id for f in feats])
+    op.tool, op.heights.surface_z, op.heights.bottom_z = 1, 0.0, -0.1
+    op.cutting.feed_xy, op.cutting.feed_plunge, op.cutting.rpm = 20, 8, 12000
+    plan, _ = ws.check()
+    assert not plan.errors
+    island = next(f for f in feats if "ISL" in f.name)
+    xs = [s["x0"] for s in island.params.segments]
+    ys = [s["y0"] for s in island.params.segments]
+    rt = 0.125
+    from convmill.planning.moves import Feed
+    for m in plan.op_moves[op.id]:
+        if isinstance(m, Feed) and m.z is not None and m.z < 0:
+            dx = max(min(xs) - m.x, 0, m.x - max(xs))
+            dy = max(min(ys) - m.y, 0, m.y - max(ys))
+            assert math.hypot(dx, dy) > rt - 1e-3, (m.x, m.y)   # never gouges the island

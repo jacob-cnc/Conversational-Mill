@@ -93,7 +93,10 @@ class MainWindow(QMainWindow):
 
         geo_menu = QMenu(self)
         for k in registry.feature_kinds():
-            geo_menu.addAction(k.label, lambda kind=k.kind: self.add_feature(kind))
+            if k.kind != "contour":
+                geo_menu.addAction(k.label, lambda kind=k.kind: self.add_feature(kind))
+        geo_menu.addSeparator()
+        geo_menu.addAction("Import DXF...", self.import_dxf)
         self._menu_button(tb, "+ Geometry", geo_menu)
         op_menu = QMenu(self)
         for k in registry.operation_kinds():
@@ -577,6 +580,39 @@ class MainWindow(QMainWindow):
         self._adopt(ws)
         if ws.report.notes:
             QMessageBox.information(self, "Opened", "\n".join(ws.report.notes))
+
+    def import_dxf(self):
+        from convmill.exchange import dxf
+        from convmill.gui.dxf_dialog import DxfDialog
+        if not dxf.available():
+            QMessageBox.information(self, "Import DXF", "DXF import needs the optional ezdxf "
+                                    "package, which is not installed in this build.")
+            return
+        path, _ = QFileDialog.getOpenFileName(self, "Import DXF", self._dir(),
+                                              "DXF drawing (*.dxf)")
+        if not path:
+            return
+        try:
+            report = dxf.scan(path)
+        except Exception as e:                    # noqa: BLE001 - shown to the operator
+            QMessageBox.warning(self, "Import DXF", f"Could not read {path}:\n{e}")
+            return
+        dlg = DxfDialog(report, self.ws.job.display_units, self)
+        if dlg.exec_() != dlg.Accepted:
+            return
+        feats, rep = dxf.load(path, dlg.options)
+        if not feats:
+            QMessageBox.information(self, "Import DXF", "Nothing to import from the chosen layers.")
+            return
+        self.ws.checkpoint()                      # one undo step for the whole import
+        self.ws.job.features.extend(feats)
+        self.sel_features, self.sel_ops = [f.id for f in feats], []
+        self.left.setCurrentWidget(self.geometry)
+        self.viewport._fitted = False
+        self.edited()
+        lines = [f"Imported {rep.circles} circle(s), {rep.closed_chains} closed and "
+                 f"{rep.open_chains} open contour(s)."] + rep.notes
+        QMessageBox.information(self, "Import DXF", "\n".join(lines))
 
     def open_example(self, name):
         """Open a bundled example as an unsaved draft with its tool table."""

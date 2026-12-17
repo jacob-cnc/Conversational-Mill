@@ -22,13 +22,16 @@ Branch: `claude/project-thread-yn7n9i`. Implementation approved by Jacob on
 | GUI | PyQt5 workspace sized for 1920x1080: program/geometry/setup, viewport (top/front/iso/orbit), generated parameter forms, findings, sequence, output |
 | Windows | CI builds `Conversational-Mill-windows` (Python 3.13, PyQt5 5.15.11) |
 
-Not done yet: P1b live mill connection (Send to Edit stays disabled
-offline), DXF/CSV import, engraving, adaptive/rest, stock and material
+DXF import and irregular pockets with islands landed (Q7, optional ezdxf and
+pyclipper). Not done yet: P1b live mill connection (Send to Edit stays
+disabled offline), CSV import, engraving, adaptive/rest, stock and material
 simulation, groups and locks, serial numbers.
 
 ## Open questions
 
-**Q1 · Tool tag keys for thread and chamfer mills (mill tool editor).**
+**Q1 · Tool tag keys for thread and chamfer mills (mill tool editor).** Mill side
+implemented exactly as below in Mach3-to-LinuxCNC 86bd955 (no V= key);
+waiting on Jacob's confirmation.
 CAM reads these keys today. The mill's tool editor and `machine/tool_shape.py`
 need the same kinds before P4 so the operator can enter them:
 

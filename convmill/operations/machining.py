@@ -15,7 +15,7 @@ from convmill.core.record import (ANGLE, BOOL, CHOICE, COUNT, FEED, LENGTH, PERC
 from convmill.core.registry import register_operation
 
 POINT_FEATURES = ("points", "bolt_circle", "grid", "circle")
-REGION_FEATURES = ("rectangle", "circle", "slot")
+REGION_FEATURES = ("rectangle", "circle", "slot", "contour")
 
 DIRECTIONS = ("climb", "conventional")
 OVERRIDE_MODES = ("inherit", "percent", "absolute")

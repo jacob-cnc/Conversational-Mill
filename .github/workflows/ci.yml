@@ -28,7 +28,7 @@ jobs:
           python -m convmill generate examples/bracket.json --tools examples/tool.tbl --units mm -o /tmp/bracket.ngc --no-update-job
       - name: Tests
         run: |
-          python -m pip install pytest PyQt5==5.15.11
+          python -m pip install pytest PyQt5==5.15.11 ezdxf==1.4.5 pyclipper==1.4.0
           QT_QPA_PLATFORM=offscreen python -m pytest -q
 
   windows:

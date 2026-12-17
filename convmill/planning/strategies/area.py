@@ -1,0 +1,238 @@
+"""Region clearing for irregular pockets and pockets with islands.
+
+Used when a pocket refers to a general contour or to several closed features
+(the largest boundaries are outer walls, features inside them are islands).
+Offsets come from Clipper (``geometry.polygon``).
+
+Per depth level the rings are cut inside-out. The first ring of each
+connected area enters by ramping along the ring itself from just above the
+previous floor, so the entry always starts over cleared material and never
+needs a relocated plunge. Moves between rings stay at depth only when the
+straight link stays inside the cleared region; otherwise the tool lifts and
+travels at a height that is clear for that line.
+"""
+
+from __future__ import annotations
+
+import math
+
+from convmill.geometry import polygon as poly
+from convmill.geometry.contour import Contour, point_in_polygon
+from convmill.geometry.features import GeometryIncomplete, shape_of
+from convmill.planning.builder import Builder, PlanError, depth_levels
+from convmill.planning.moves import CUT, FLOOR, LINK, RAMP, WALL, Spindle
+from convmill.planning.strategies.common import leave
+
+SAMPLE = 0.005
+
+
+def outline(shape) -> list:
+    if isinstance(shape, Contour):
+        if not shape.closed:
+            raise PlanError("open_contour", "a pocket boundary must be a closed contour")
+        return shape.polygon()
+    return Contour(shape.path().segments, True).polygon()
+
+
+def split_islands(features) -> tuple:
+    """(outers, islands, names) by containment of each feature's centre."""
+    shapes = []
+    for f in features:
+        try:
+            shapes.append((f, shape_of(f)))
+        except GeometryIncomplete as e:
+            raise PlanError("incomplete", f"{f.name} {e}") from e
+    rings = [(f, s, outline(s)) for f, s in shapes]
+    rings.sort(key=lambda r: -abs(poly._area(r[2])))
+    outers, islands = [], []
+    for f, s, ring in rings:
+        cx, cy = ring[0]
+        inside = [o for o in outers if point_in_polygon(cx, cy, o)]
+        (islands if len(inside) % 2 else outers).append(ring)
+    return outers, islands
+
+
+def island_ids(features) -> set:
+    """IDs of closed features that lie inside another feature (islands)."""
+    rings = []
+    for f in features:
+        try:
+            rings.append((f.id, outline(shape_of(f))))
+        except (GeometryIncomplete, PlanError):
+            continue
+    rings.sort(key=lambda r: -abs(poly._area(r[1])))
+    out, outers = set(), []
+    for fid, ring in rings:
+        x, y = ring[0]
+        if sum(point_in_polygon(x, y, o) for o in outers) % 2:
+            out.add(fid)
+        else:
+            outers.append(ring)
+    return out
+
+
+def plan_pocket(b: Builder, ctx) -> None:
+    if not poly.available():
+        raise PlanError("unavailable", "irregular pockets need the optional pyclipper "
+                                       "package, which is not installed")
+    p = ctx.params
+    rt = ctx.tool_radius
+    wa, fa = p.wall_allowance or 0.0, p.floor_allowance or 0.0
+    outers, islands = split_islands(ctx.features)
+    base = poly.region(outers, islands)
+    rough = poly.offset(base, -(rt + wa))
+    if rough.empty:
+        raise PlanError("tool_too_large", "the tool (plus wall allowance) does not fit")
+    step = max(p.stepover, 1.0) / 100.0 * 2 * rt
+    levels_xy = []
+    k = 0
+    while True:
+        r = poly.offset(rough, -k * step) if k else rough
+        if r.empty or k > 2000:
+            break
+        levels_xy.append(r)
+        k += 1
+    climb = p.direction == "climb"
+    rings = []                       # inside-out
+    for r in reversed(levels_xy):
+        for ring in r.rings():
+            rings.append(ring if climb else list(reversed(ring)))
+    angle = math.radians(max(p.entry_angle, 0.5))
+    gap = ctx.feed_start_z - ctx.surface_z
+    entry_feed = p.entry_override.resolve_feed(ctx.feed_xy)
+    rough_floor = ctx.bottom_z + fa
+    z_levels = depth_levels(ctx.surface_z, rough_floor, p.stepdown)
+
+    start = rings[0][0]
+    b.rapid_xy(*start)
+    b.rapid_z(ctx.retract_z, purpose="position")
+    b.rapid_z(ctx.feed_start_z, purpose="position")
+    prev = ctx.surface_z
+    for z in z_levels:
+        _clear(b, ctx, rough, rings, prev, z, gap, angle, entry_feed, ctx.feed_xy, CUT)
+        prev = z
+    if p.floor_finish and fa > 1e-9:
+        rpm = p.floor_override.resolve_rpm(ctx.rpm)
+        _rpm(b, rpm, ctx.rpm)
+        _clear(b, ctx, rough, rings, rough_floor, ctx.bottom_z, gap, angle, entry_feed,
+               p.floor_override.resolve_feed(ctx.feed_xy), FLOOR)
+        _rpm(b, ctx.rpm, rpm)
+    if p.wall_finish:
+        final = poly.offset(base, -rt)
+        rpm = p.wall_override.resolve_rpm(ctx.rpm)
+        _rpm(b, rpm, ctx.rpm)
+        wf = p.wall_override.resolve_feed(ctx.feed_xy)
+        for ring in final.rings():
+            ring = ring if climb else list(reversed(ring))
+            _goto_ring(b, ctx, rough, ring, b.z, b.z + gap, wf)
+            _lap(b, ring, wf, WALL)
+        _rpm(b, ctx.rpm, rpm)
+    leave(b, ctx)
+
+
+def _rpm(b, rpm, current):
+    if rpm and current and abs(rpm - current) > 1e-6:
+        b.moves.append(Spindle(rpm))
+
+
+def _clear(b, ctx, rough, rings, prev, z, gap, angle, entry_feed, feed, purpose):
+    above = min(prev + gap, ctx.feed_start_z)
+    done = []
+    for ring in rings:
+        i = poly.nearest_index(ring, b.x, b.y)
+        target = ring[i]
+        if done and _inside_line(rough, (b.x, b.y), target):
+            b.feed(*target, f=feed, purpose=LINK)
+            ring = poly.rotate_to(ring, i)
+            _lap(b, ring, feed, purpose)
+        else:
+            ring = poly.rotate_to(ring, i)
+            _travel(b, ctx, rough, ring[0], above)
+            _ramp(b, ring, above, z, angle, entry_feed)
+            _lap(b, poly.rotate_to(ring, poly.nearest_index(ring, b.x, b.y)), feed, purpose)
+        done.append(ring)
+    b.rapid_z(above, purpose="position")
+
+
+def _travel(b, ctx, rough, xy, above):
+    if b.z is not None and b.z < above:
+        b.rapid_z(above, purpose="position")
+    if not _inside_line(rough, (b.x, b.y), xy):
+        b.rapid_z(ctx.feed_start_z, purpose="position")
+    b.rapid_xy(*xy)
+    if b.z > above:
+        b.rapid_z(above, purpose="position")
+
+
+def _goto_ring(b, ctx, rough, ring, z, above, feed):
+    i = poly.nearest_index(ring, b.x, b.y)
+    ring[:] = poly.rotate_to(ring, i)
+    if _inside_line(rough, (b.x, b.y), ring[0]):
+        b.feed(*ring[0], f=feed, purpose=LINK)
+    else:
+        _travel(b, ctx, rough, ring[0], above)
+        b.feed(z=z, f=ctx.feed_plunge, purpose=LINK)
+
+
+def _ramp(b, ring, z_top, z_bot, angle, feed):
+    """Descend along the ring from its first point until z_bot."""
+    if z_top <= z_bot + 1e-9:
+        return
+    slope = math.tan(angle)
+    z = z_top
+    pts = ring[1:] + ring[:1]
+    i = 0
+    guard = 0
+    while z > z_bot + 1e-9 and guard < 100000:
+        x, y = pts[i % len(pts)]
+        d = math.dist((b.x, b.y), (x, y))
+        nz = z - d * slope
+        if nz <= z_bot:
+            t = (z - z_bot) / max(d * slope, 1e-12)
+            mx, my = b.x + (x - b.x) * t, b.y + (y - b.y) * t
+            b.feed(mx, my, z_bot, f=feed, purpose=RAMP)
+            return
+        b.feed(x, y, nz, f=feed, purpose=RAMP)
+        z = nz
+        i += 1
+        guard += 1
+
+
+def _lap(b, ring, feed, purpose):
+    """One full lap from the ring's first point."""
+    b.feed(*ring[0], f=feed, purpose=purpose)
+    for x, y in ring[1:] + ring[:1]:
+        b.feed(x, y, f=feed, purpose=purpose)
+
+
+def _inside(rough, x, y) -> bool:
+    for outer, holes in rough.parts:
+        if point_in_polygon(x, y, outer) and not any(point_in_polygon(x, y, h) for h in holes):
+            return True
+    return False
+
+
+def _inside_line(rough, a, c) -> bool:
+    """True when the straight XY line stays inside the tool-centre region
+    (so it never crosses an island or the wall)."""
+    if a[0] is None:
+        return False
+    n = max(2, int(math.dist(a, c) / SAMPLE))
+    tol = 1e-4
+    for k in range(n + 1):
+        t = k / n
+        x, y = a[0] + (c[0] - a[0]) * t, a[1] + (c[1] - a[1]) * t
+        if not _inside(rough, x, y) and not _near_ring(rough, x, y, tol):
+            return False
+    return True
+
+
+def _near_ring(rough, x, y, tol) -> bool:
+    for ring in rough.rings():
+        for (x0, y0), (x1, y1) in zip(ring, ring[1:] + ring[:1]):
+            dx, dy = x1 - x0, y1 - y0
+            L2 = dx * dx + dy * dy
+            t = 0.0 if L2 == 0 else max(0.0, min(1.0, ((x - x0) * dx + (y - y0) * dy) / L2))
+            if math.hypot(x - (x0 + t * dx), y - (y0 + t * dy)) < tol:
+                return True
+    return False

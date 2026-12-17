@@ -65,12 +65,20 @@ class SlotParams(Record):
     width: Optional[float] = fld(None, label="Width", unit=LENGTH, minimum=0)
 
 
+@dataclass
+class ContourParams(Record):
+    """A chain of lines and arcs (DXF import or drawing). Not edited by form."""
+    closed: bool = fld(True, label="Closed", unit=NONE, form=False)
+    segments: list = fld([], unit=NONE, form=False)
+
+
 register_feature("points", PointsParams, "Point list", "points")
 register_feature("bolt_circle", BoltCircleParams, "Bolt circle", "points")
 register_feature("grid", GridParams, "Hole grid", "points")
 register_feature("rectangle", RectangleParams, "Rectangle", "region")
 register_feature("circle", CircleParams, "Circle", "region")
 register_feature("slot", SlotParams, "Straight slot", "region")
+register_feature("contour", ContourParams, "Contour", "region")
 
 
 class GeometryIncomplete(ValueError):
@@ -133,4 +141,9 @@ def shape_of(feature) -> Shape:
     if k == "slot":
         _need(p, "x1", "y1", "x2", "y2", "width")
         return Stadium(p.x1, p.y1, p.x2, p.y2, p.width / 2)
+    if k == "contour":
+        from convmill.geometry.contour import Contour, segment_from_dict
+        if not p.segments:
+            raise GeometryIncomplete(["segments"])
+        return Contour(tuple(segment_from_dict(d) for d in p.segments), bool(p.closed))
     raise GeometryIncomplete([f"{feature.kind} has no closed shape"])

@@ -12,8 +12,8 @@ a = Analysis(
            (os.path.join(ROOT, "convmill", "profiles", "factory"),
             os.path.join("convmill", "profiles", "factory"))],
     hiddenimports=["convmill.operations", "convmill.geometry.features",
-                   "convmill.gui.app", "convmill.cli"],
-    excludes=["tkinter", "matplotlib", "scipy", "numpy", "IPython", "pytest", "linuxcnc", "hal"],
+                   "convmill.gui.app", "convmill.cli", "pyclipper", "ezdxf"],
+    excludes=["tkinter", "matplotlib", "scipy", "IPython", "pytest", "linuxcnc", "hal"],
     noarchive=False,
 )
 # Qt translations and unused plugins are not needed and only slow down swaps.

@@ -1,0 +1,274 @@
+"""DXF import (A4): planar lines, arcs, circles and polylines into features.
+
+Native circles stay circle features (drilling picks their centres). Other
+entities are chained end to end into contour features, closed where the
+chain closes. Nothing is silently closed, dropped or approximated: gaps,
+branches and unsupported entities are listed in the report and highlighted.
+
+Optional: needs ``ezdxf``. Block references are exploded with their
+transforms. Units come from $INSUNITS when present, otherwise the caller
+must say.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+from typing import Optional
+
+from convmill.core.model import Feature
+from convmill.core.units import MM_PER_IN
+from convmill.geometry.contour import segment_to_dict
+from convmill.geometry.path import Arc, Line
+
+JOIN_TOL = 0.002 / MM_PER_IN     # inch: endpoints closer than 0.002 mm are joined
+SUPPORTED = {"LINE", "ARC", "CIRCLE", "LWPOLYLINE", "POLYLINE", "INSERT"}
+
+try:
+    import ezdxf  # type: ignore
+    from ezdxf import bbox as _bbox  # noqa: F401
+except ImportError:          # pragma: no cover
+    ezdxf = None
+
+
+class DxfUnavailable(RuntimeError):
+    pass
+
+
+@dataclass
+class DxfReport:
+    path: str = ""
+    units: Optional[str] = None           # from $INSUNITS: "inch", "mm" or None
+    layers: dict = field(default_factory=dict)        # layer -> entity count
+    unsupported: dict = field(default_factory=dict)   # type -> count
+    open_chains: int = 0
+    closed_chains: int = 0
+    circles: int = 0
+    branches: int = 0
+    notes: list = field(default_factory=list)
+
+
+@dataclass
+class DxfOptions:
+    units: str = "inch"                   # what one drawing unit means
+    layers: Optional[set] = None          # None = all
+    offset_x: float = 0.0                 # inch, added after scaling
+    offset_y: float = 0.0
+    rotate_deg: float = 0.0
+    mirror_x: bool = False
+
+
+def available() -> bool:
+    return ezdxf is not None
+
+
+def scan(path: str) -> DxfReport:
+    """Read the drawing's units, layers and entity mix without importing."""
+    doc = _read(path)
+    rep = DxfReport(path=path, units=_units(doc))
+    for e in _entities(doc):
+        rep.layers[e.dxf.layer] = rep.layers.get(e.dxf.layer, 0) + 1
+        t = e.dxftype()
+        if t not in SUPPORTED:
+            rep.unsupported[t] = rep.unsupported.get(t, 0) + 1
+    return rep
+
+
+def load(path: str, opts: DxfOptions) -> tuple:
+    """(features, report). Features carry DXF provenance in ``source``."""
+    doc = _read(path)
+    rep = DxfReport(path=path, units=_units(doc))
+    scale = 1.0 / MM_PER_IN if opts.units == "mm" else 1.0
+    tf = _transform(opts, scale)
+    segs, circles = [], []
+    for e in _entities(doc):
+        layer = e.dxf.layer
+        rep.layers[layer] = rep.layers.get(layer, 0) + 1
+        if opts.layers is not None and layer not in opts.layers:
+            continue
+        t = e.dxftype()
+        try:
+            got = _convert(e, tf, opts.mirror_x)
+        except _Unsupported:
+            rep.unsupported[t] = rep.unsupported.get(t, 0) + 1
+            continue
+        for kind, item in got:
+            if kind == "circle":
+                circles.append((item, layer))
+            else:
+                segs.append((item, layer))
+    feats = []
+    for (cx, cy, r), layer in circles:
+        f = Feature.new("circle", f"Circle D{2 * r:.4f}", center_x=cx, center_y=cy,
+                        diameter=2 * r)
+        f.source = {"from": "dxf", "file": path, "layer": layer}
+        feats.append(f)
+    rep.circles = len(circles)
+    for chain, closed, layer in _chain(segs, rep):
+        f = Feature.new("contour", "", closed=closed,
+                        segments=[segment_to_dict(s) for s in chain])
+        f.name = f"{'Closed' if closed else 'Open'} contour ({layer})"
+        f.source = {"from": "dxf", "file": path, "layer": layer,
+                    **({} if closed else {"warning": "open chain"})}
+        feats.append(f)
+        if closed:
+            rep.closed_chains += 1
+        else:
+            rep.open_chains += 1
+    if rep.open_chains:
+        rep.notes.append(f"{rep.open_chains} open chain(s): gaps are not closed automatically")
+    if rep.branches:
+        rep.notes.append(f"{rep.branches} branch point(s): chains were split there")
+    if rep.unsupported:
+        kinds = ", ".join(f"{k} x{v}" for k, v in sorted(rep.unsupported.items()))
+        rep.notes.append(f"Not imported: {kinds}")
+    return feats, rep
+
+
+# -- internals -----------------------------------------------------------------
+class _Unsupported(Exception):
+    pass
+
+
+def _read(path):
+    if ezdxf is None:
+        raise DxfUnavailable("DXF import needs the optional ezdxf package")
+    return ezdxf.readfile(path)
+
+
+def _units(doc) -> Optional[str]:
+    code = doc.header.get("$INSUNITS", 0)
+    return {1: "inch", 4: "mm"}.get(code)
+
+
+def _entities(doc):
+    for e in doc.modelspace():
+        if e.dxftype() == "INSERT":
+            try:
+                yield from e.virtual_entities()
+            except Exception:                       # noqa: BLE001 - reported below
+                yield e
+        else:
+            yield e
+
+
+def _transform(opts: DxfOptions, scale: float):
+    a = math.radians(opts.rotate_deg)
+    c, s = math.cos(a), math.sin(a)
+
+    def tf(x, y):
+        x, y = float(x) * scale, float(y) * scale
+        if opts.mirror_x:
+            x = -x
+        return (x * c - y * s + opts.offset_x, x * s + y * c + opts.offset_y)
+    tf.scale, tf.angle = scale, a
+    return tf
+
+
+def _planar(e):
+    ext = getattr(e.dxf, "extrusion", None)
+    if ext is not None and (abs(ext[0]) > 1e-9 or abs(ext[1]) > 1e-9 or ext[2] < 0):
+        raise _Unsupported()
+
+
+def _arc(tf, mirror, cx, cy, r, a0_deg, a1_deg):
+    """DXF arcs run CCW from start to end angle."""
+    sweep = math.radians((float(a1_deg) - float(a0_deg)) % 360 or 360)
+    a0 = math.radians(float(a0_deg))
+    x, y = tf(cx, cy)
+    rr = float(r) * tf.scale
+    if mirror:
+        a0, sweep = math.pi - a0, -sweep
+    return Arc(x, y, rr, a0 + tf.angle, sweep)
+
+
+def _convert(e, tf, mirror):
+    t = e.dxftype()
+    if t == "LINE":
+        _planar(e)
+        (x0, y0), (x1, y1) = tf(e.dxf.start.x, e.dxf.start.y), tf(e.dxf.end.x, e.dxf.end.y)
+        return [("seg", Line(x0, y0, x1, y1))]
+    if t == "ARC":
+        _planar(e)
+        return [("seg", _arc(tf, mirror, e.dxf.center.x, e.dxf.center.y, e.dxf.radius,
+                             e.dxf.start_angle, e.dxf.end_angle))]
+    if t == "CIRCLE":
+        _planar(e)
+        x, y = tf(e.dxf.center.x, e.dxf.center.y)
+        return [("circle", (x, y, float(e.dxf.radius) * tf.scale))]
+    if t in ("LWPOLYLINE", "POLYLINE"):
+        _planar(e)
+        if t == "POLYLINE" and not e.is_2d_polyline:
+            raise _Unsupported()
+        pts = list(e.get_points("xyb")) if t == "LWPOLYLINE" else \
+            [(v.dxf.location.x, v.dxf.location.y, v.dxf.get("bulge", 0)) for v in e.vertices]
+        closed = e.closed if t == "LWPOLYLINE" else e.is_closed
+        if closed and pts:
+            pts = pts + [pts[0]]
+        out = []
+        for (x0, y0, b), (x1, y1, _b) in zip(pts, pts[1:]):
+            out.append(("seg", _bulge(tf, mirror, x0, y0, x1, y1, b)))
+        return out
+    raise _Unsupported()
+
+
+def _bulge(tf, mirror, x0, y0, x1, y1, b):
+    if abs(b) < 1e-12:
+        (a, c), (d, e) = tf(x0, y0), tf(x1, y1)
+        return Line(a, c, d, e)
+    theta = 4 * math.atan(b)                        # signed included angle
+    chord = math.hypot(x1 - x0, y1 - y0)
+    r = chord / (2 * math.sin(abs(theta) / 2))
+    mx, my = (x0 + x1) / 2, (y0 + y1) / 2
+    h = r * math.cos(theta / 2)                     # centre distance from chord midpoint
+    ux, uy = (x1 - x0) / chord, (y1 - y0) / chord
+    nx, ny = -uy, ux
+    s = 1 if b > 0 else -1
+    cx, cy = mx + nx * h * s, my + ny * h * s
+    a0 = math.degrees(math.atan2(y0 - cy, x0 - cx))
+    if b > 0:
+        a1 = a0 + math.degrees(theta)
+        return _arc(tf, mirror, cx, cy, r, a0, a1)
+    arc = _arc(tf, mirror, cx, cy, r, math.degrees(math.atan2(y1 - cy, x1 - cx)), a0)
+    return arc.reversed()
+
+
+def _chain(segs, rep):
+    """Greedy end-to-end chaining by layer. Splits at branches."""
+    by_layer: dict = {}
+    for s, layer in segs:
+        by_layer.setdefault(layer, []).append(s)
+    for layer, items in by_layer.items():
+        remaining = list(items)
+        ends: dict = {}
+        for s in remaining:
+            for p in (s.start, s.end):
+                ends[_key(p)] = ends.get(_key(p), 0) + 1
+        rep.branches += sum(1 for v in ends.values() if v > 2)
+        while remaining:
+            chain = [remaining.pop(0)]
+            grown = True
+            while grown:
+                grown = False
+                for i, s in enumerate(remaining):
+                    if _near(chain[-1].end, s.start):
+                        chain.append(remaining.pop(i)); grown = True; break
+                    if _near(chain[-1].end, s.end):
+                        chain.append(remaining.pop(i).reversed()); grown = True; break
+                    if _near(chain[0].start, s.end):
+                        chain.insert(0, remaining.pop(i)); grown = True; break
+                    if _near(chain[0].start, s.start):
+                        chain.insert(0, remaining.pop(i).reversed()); grown = True; break
+                if grown and _near(chain[-1].end, chain[0].start) and len(chain) > 1:
+                    break
+            closed = _near(chain[-1].end, chain[0].start) and (
+                len(chain) > 1 or isinstance(chain[0], Arc))
+            yield chain, closed, layer
+
+
+def _key(p):
+    return (round(p[0] / JOIN_TOL), round(p[1] / JOIN_TOL))
+
+
+def _near(a, b) -> bool:
+    return math.dist(a, b) <= JOIN_TOL

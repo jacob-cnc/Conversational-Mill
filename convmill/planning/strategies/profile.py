@@ -7,6 +7,8 @@ removes the wall allowance.
 
 from __future__ import annotations
 
+from convmill.geometry.contour import Contour
+from convmill.geometry.path import Line, Path
 from convmill.planning.builder import Builder, PlanError, depth_levels
 from convmill.planning.context import shape
 from convmill.planning.moves import CUT, LEAD, PLUNGE, WALL, Spindle
@@ -23,29 +25,79 @@ def plan(ctx) -> list:
 
 def contour(b: Builder, ctx, region, name: str, side: str, offset: float, direction: str,
             levels, feed: float, purpose: str, lead=None) -> None:
-    """Shared by profile and chamfer: loops of one offset contour."""
+    """Shared by profile and chamfer: loops of offset contours."""
     inside = side == "inside"
+    if isinstance(region, Contour):
+        for path, room in _contour_targets(region, name, side, offset):
+            _loops(b, ctx, path, room, inside, direction, levels, feed, purpose, lead)
+        return
     target = region.offset(-offset if inside else offset)
     if target is None:
         raise PlanError("tool_too_large", f"{name}: the tool does not fit inside")
-    base = target.path()                       # CCW
+    _loops(b, ctx, target.path(), target.inradius, inside, direction, levels, feed, purpose,
+           lead)
+
+
+def _contour_targets(region, name, side, offset):
+    """Offset paths of a general contour (Clipper), or its exact path when
+    the offset is zero or the contour is open."""
+    if not region.closed or offset <= 1e-12:
+        if not region.closed and side != "outside" and offset > 1e-12:
+            raise PlanError("open_contour", f"{name} is open: only 'on' profiles are "
+                                            "supported for open contours")
+        return [(region.path(), 0.0)]
+    from convmill.geometry import polygon as poly
+    if not poly.available():
+        raise PlanError("unavailable", "irregular profiles need the optional pyclipper package")
+    rings = poly.offset_ring(region.polygon(), -offset if side == "inside" else offset)
+    if not rings:
+        raise PlanError("tool_too_large", f"{name}: the tool does not fit inside")
+    out = []
+    for ring in rings:
+        pts = ring + ring[:1]
+        segs = tuple(Line(x0, y0, x1, y1) for (x0, y0), (x1, y1) in zip(pts, pts[1:])
+                     if (x0, y0) != (x1, y1))
+        path = Path(segs, True)
+        if not path.is_ccw:
+            path = path.reversed()
+        out.append((path, 0.0))
+    return out
+
+
+def _loops(b, ctx, base, room, inside, direction, levels, feed, purpose, lead) -> None:
+    """Cut a closed CCW path (or an open one, 'on') at each level."""
+    if not base.closed:
+        _open_chain(b, ctx, base, levels, feed, purpose)
+        return
     nx, ny = outward_normal(base)
     sx, sy = base.start
     lead = ctx.tool_radius if lead is None else lead
     if inside:
-        lead = min(lead, max(target.inradius - 1e-4, 0.0))
+        limit = room - 1e-4 if room > 0 else 0.5 * ctx.tool_radius
+        lead = min(lead, max(limit, 0.0))
         lx, ly = sx - nx * lead, sy - ny * lead
     else:
         lx, ly = sx + nx * lead, sy + ny * lead
     path = oriented(base, climb_ccw(direction, inside))
-    first = b.z is None or (b.x, b.y) != (lx, ly)
-    if first:
+    if b.z is None or (b.x, b.y) != (lx, ly):
         approach(b, ctx, lx, ly)
     for z in levels:
         b.feed(z=z, f=ctx.feed_plunge, purpose=PLUNGE)
         b.feed(sx, sy, f=feed, purpose=LEAD)
         b.follow(path, f=feed, purpose=purpose)
         b.feed(lx, ly, f=feed, purpose=LEAD)
+
+
+def _open_chain(b, ctx, path, levels, feed, purpose) -> None:
+    """An open chain cut 'on' the line, zig-zagging between levels."""
+    if b.z is None or (b.x, b.y) != path.start:
+        approach(b, ctx, *path.start)
+    forward = True
+    for z in levels:
+        p = path if forward else path.reversed()
+        b.feed(z=z, f=ctx.feed_plunge, purpose=PLUNGE)
+        b.follow(p, f=feed, purpose=purpose)
+        forward = not forward
 
 
 def _profile(b: Builder, ctx, region, name: str) -> None:

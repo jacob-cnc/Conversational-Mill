@@ -134,7 +134,13 @@ def _op_rules(job, op, profile, tools, plan, add) -> None:
                     f"{name}: no depth per pass, so the full {depth:.4f} in is cut in one "
                     "pass (deeper than the tool diameter)", oid))
     if op.kind == "pocket" or (op.kind == "profile" and p.side == "inside"):
+        skip = set()
+        if op.kind == "pocket" and len(ctx.features) > 1:
+            from convmill.planning.strategies.area import island_ids
+            skip = island_ids(ctx.features)       # island corners are reachable
         for f in ctx.features:
+            if f.id in skip:
+                continue
             try:
                 s = shape_of(f)
             except GeometryIncomplete:
