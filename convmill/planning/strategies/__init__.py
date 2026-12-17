@@ -5,7 +5,7 @@ ends at the operation's retract height. It raises ``PlanError`` rather than
 silently relocating an entry or skipping geometry.
 """
 
-from convmill.planning.strategies import (chamfer, drill, face, pocket, profile,
+from convmill.planning.strategies import (chamfer, drill, engrave, face, pocket, profile,
                                           thread)
 
 STRATEGIES = {
@@ -15,4 +15,5 @@ STRATEGIES = {
     "face": face.plan,
     "thread_mill": thread.plan,
     "chamfer": chamfer.plan,
+    "engrave": engrave.plan,
 }

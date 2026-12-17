@@ -157,11 +157,12 @@ def offsets(job, f) -> list:
 def centre_of(feature) -> tuple:
     """A feature's centre (inch): shape centre, else the middle of its
     points; the origin while it has none yet."""
-    from convmill.geometry.features import GeometryIncomplete, points_of, shape_of
+    from convmill.geometry.features import GeometryIncomplete, outline_of, points_of, shape_of
     try:
         if feature.kind in ("rectangle", "circle", "slot", "contour"):
             return shape_of(feature).center
-        pts = points_of(feature)
+        lines = outline_of(feature)
+        pts = [q for line in lines for q in line] if lines is not None else points_of(feature)
         xs, ys = [q[0] for q in pts], [q[1] for q in pts]
         return ((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2)
     except (GeometryIncomplete, ValueError, AttributeError):

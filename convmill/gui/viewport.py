@@ -14,10 +14,9 @@ from PyQt5.QtCore import QPointF, QRectF, Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QFont, QPainter, QPen, QPolygonF
 from PyQt5.QtWidgets import QWidget
 
-from convmill.geometry.features import GeometryIncomplete, points_of, shape_of
+from convmill.geometry.features import GeometryIncomplete, outline_of, points_of
 from convmill.geometry.pattern import base_id
 
-OUTLINED = ("rectangle", "circle", "slot", "contour")
 from convmill.gui import style
 
 VIEWS = {"top": (0.0, 90.0), "front": (0.0, 0.0), "iso": (-35.0, 32.0)}
@@ -87,9 +86,11 @@ class Viewport(QWidget):
     def _all_points(self):
         for f in self.features:
             try:
-                if f.kind in OUTLINED:
-                    for x, y in shape_of(f).path().sample(0.01):
-                        yield (x, y, 0.0)
+                lines = outline_of(f)
+                if lines is not None:
+                    for line in lines:
+                        for x, y in line:
+                            yield (x, y, 0.0)
                 else:
                     for x, y in points_of(f):
                         yield (x, y, 0.0)
@@ -164,9 +165,10 @@ class Viewport(QWidget):
                 pen.setColor(QColor(207, 214, 221, 150))
             p.setPen(pen)
             try:
-                if f.kind in OUTLINED:
-                    pts = shape_of(f).path().sample(0.002)
-                    p.drawPolyline(QPolygonF([self.pt(x, y) for x, y in pts]))
+                lines = outline_of(f, 0.002)
+                if lines is not None:
+                    for pts in lines:
+                        p.drawPolyline(QPolygonF([self.pt(x, y) for x, y in pts]))
                 else:
                     for x, y in points_of(f):
                         c = self.pt(x, y)
@@ -273,10 +275,8 @@ class Viewport(QWidget):
         best, best_d = None, 9.0
         for f in self.features:
             try:
-                if f.kind in OUTLINED:
-                    pts = shape_of(f).path().sample(0.01)
-                else:
-                    pts = points_of(f)
+                lines = outline_of(f)
+                pts = [q for line in lines for q in line] if lines is not None else points_of(f)
             except GeometryIncomplete:
                 continue
             for x, y in pts:

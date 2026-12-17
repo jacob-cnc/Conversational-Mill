@@ -11,6 +11,8 @@ a = Analysis(
     datas=[(os.path.join(ROOT, "examples"), "examples"),
            (os.path.join(ROOT, "convmill", "profiles", "factory"),
             os.path.join("convmill", "profiles", "factory")),
+           (os.path.join(ROOT, "convmill", "geometry", "fonts"),
+            os.path.join("convmill", "geometry", "fonts")),
            (os.path.join(ROOT, "convmill", "gui", "inspect_codes.json"),
             os.path.join("convmill", "gui"))],
     hiddenimports=["convmill.operations", "convmill.geometry.features",

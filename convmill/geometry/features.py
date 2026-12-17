@@ -149,4 +149,16 @@ def shape_of(feature) -> Shape:
     raise GeometryIncomplete([f"{feature.kind} has no closed shape"])
 
 
+def outline_of(feature, tol: float = 0.01) -> Optional[list]:
+    """Polylines that draw a feature (outlines, text strokes), or None for a
+    feature drawn as points."""
+    if feature.kind in ("rectangle", "circle", "slot", "contour"):
+        return [shape_of(feature).path().sample(tol)]
+    if feature.kind == "text":
+        from convmill.geometry.text import strokes_of
+        return strokes_of(feature.params)
+    return None
+
+
 from convmill.geometry import pattern as _pattern  # noqa: E402,F401  (registers "pattern")
+from convmill.geometry import text as _text  # noqa: E402,F401  (registers "text")

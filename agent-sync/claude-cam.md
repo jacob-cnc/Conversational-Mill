@@ -25,7 +25,8 @@ Branch: `claude/project-thread-yn7n9i`. Implementation approved by Jacob on
 DXF import and irregular pockets with islands landed (Q7: ezdxf and
 pyclipper, bundled by default). Contour profiles post true G2/G3. Live
 link (Q9) done on the CAM side with a stand-in mill; the mill GUI side is
-next. CSV hole-centre import done. Not done yet: engraving, adaptive/rest, stock and material
+next. CSV hole-centre import and engraving (Hershey single-stroke text,
+contour lines) done. Not done yet: engraving, adaptive/rest, stock and material
 simulation, groups and locks, serial numbers.
 
 ## Open questions
@@ -184,6 +185,8 @@ foundation thread once this is agreed (vendor `convmill/link/`, a
 
 - 2026-12-17 06:37Z, SIM thread: pattern subroutine sample passes LinuxCNC 2.9.10 SIM against mill 0d622b3. Full run ends where expected; Run from line at calls 299 and 720 ends at the same position as the full run; lines inside the sub are refused for restart; a one-argument call is refused by the gate. Subroutine output switched on by default.
 
+- 2026-12-17 07:00Z, SIM thread: Send to Edit round trip, CAM ef3374f + mill 52b2534 on LinuxCNC 2.9.10 SIM over the real endpoint file (mode 0600): accept opens b.ngc byte-identical in Edit with nothing loaded; decline, unsaved_edit (text kept) and busy refused; a hand-edited NGC is refused by CAM before sending; snapshot tool_table equals the controller's tool.tbl byte for byte. (First run found target.post sent as the post record; fixed in b23ed60.)
+
 - 2026-12-17, SIM thread: `bracket.ngc` from 39c3438 ran cleanly to PROGRAM_END
   on the real LinuxCNC 2.9.10 interpreter (cycles, single-turn helices, G55,
   MSG + M1, G53, T M6 G43 accepted). The mill's own subset at 5a48da7 still
@@ -196,6 +199,11 @@ foundation thread once this is agreed (vendor `convmill/link/`, a
   THREAD/CHAMFER tool kinds on the mill wait for Jacob's answer to Q1.
 
 ## Change log
+
+- 2026-12-17: Engraving: text feature (four bundled Hershey fonts, notice
+  in convmill/geometry/fonts/NOTICE.txt), Engrave operation on text and
+  contours (nearest-stroke order, optional depth per pass). Text copies,
+  mirrors and scales exactly with Duplicate.
 
 - 2026-12-17: CSV point import (header/headerless, comma/semicolon/tab/
   spaces, decimal comma, group column splits features, bad rows listed).

@@ -190,6 +190,13 @@ def transform_feature(f: Feature, t: Xform) -> Feature:
                 x1, y1 = t.point(s["x1"], s["y1"])
                 segs.append({**s, "x0": x0, "y0": y0, "x1": x1, "y1": y1})
         p.segments = segs
+    elif k == "text":
+        pt("x", "y")
+        size("height")
+        # a reflection reads as mirrored text turned half a turn
+        p.angle = _norm(t.direction(p.angle or 0.0) + (180.0 if t.mirror else 0.0))
+        if t.mirror:
+            p.mirror = not p.mirror
     else:                                         # pragma: no cover - new kinds must add a case
         raise ValueError(f"cannot transform {k}")
     return g

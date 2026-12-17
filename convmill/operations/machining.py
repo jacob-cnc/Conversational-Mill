@@ -126,9 +126,19 @@ class ChamferParams(Record):
     direction: str = fld("climb", label="Direction", unit=CHOICE, choices=DIRECTIONS)
 
 
+@dataclass
+class EngraveParams(Record):
+    stepdown: Optional[float] = fld(None, label="Depth per pass", unit=LENGTH, minimum=0,
+                                    help="Blank: full depth in one pass")
+    order: str = fld("shortest", label="Stroke order", unit=CHOICE,
+                     choices=("shortest", "as_drawn"),
+                     help="shortest: nearest stroke next, either way round")
+
+
 register_operation("drill", DrillParams, "Drill", feature_kinds=POINT_FEATURES)
 register_operation("pocket", PocketParams, "Pocket", feature_kinds=REGION_FEATURES)
 register_operation("profile", ProfileParams, "Profile", feature_kinds=REGION_FEATURES)
 register_operation("face", FaceParams, "Facing", feature_kinds=("rectangle", "circle"))
 register_operation("thread_mill", ThreadParams, "Thread mill", feature_kinds=POINT_FEATURES)
 register_operation("chamfer", ChamferParams, "Chamfer", feature_kinds=REGION_FEATURES)
+register_operation("engrave", EngraveParams, "Engrave", feature_kinds=("text", "contour"))

@@ -116,3 +116,30 @@ def test_csv_points_header_groups_decimal_comma_and_bad_rows():
     assert feats[0].source["rows"] == [2] and res.duplicates == 1 and res.skipped[0][0] == 5
     plain = C.scan("1.5 2\n3 4.25\n")
     assert not plain.header and (plain.x_col, plain.y_col) == (0, 1)
+
+
+def test_engrave_text_posts_and_transforms_exactly(tmp_path):
+    from test_core import bracket
+    from convmill.app import edits
+    from convmill.geometry import transform as T
+    from convmill.geometry.text import strokes_of, width_of
+    ws = bracket()
+    job = ws.job
+    t = edits.add_feature(job, "text", text="CAM 3040", height=0.2, x=1.0, y=0.5)
+    assert abs(width_of(t.params) / 0.2 - 7.0) < 1.5           # roughly 7 letter heights
+    m = T.transform_feature(t, T.mirror_about_y(1.0))           # mirrored copy, exact
+    a = [T.mirror_about_y(1.0).point(*q) for s in strokes_of(t.params) for q in s]
+    b = [q for s in strokes_of(m.params) for q in s]
+    assert max(abs(x - u) + abs(y - v) for (x, y), (u, v) in zip(a, b)) < 1e-12
+    op = edits.add_operation(job, "engrave", [t.id])
+    op.tool = 3
+    op.heights.surface_z, op.heights.bottom_z = 0.0, -0.01
+    op.cutting.feed_xy, op.cutting.feed_plunge, op.cutting.rpm = 20.0, 5.0, 18000.0
+    ws.record_tool(op)
+    plan, findings = ws.check(only=[op.id])
+    assert not plan.errors, plan.errors
+    for f in findings:
+        if f.severity == "approval":
+            ws.accept(f)
+    text = ws.generate(str(tmp_path / "e.ngc"), "inch").text
+    assert "Engrave" in text and "Z-0.01" in text
