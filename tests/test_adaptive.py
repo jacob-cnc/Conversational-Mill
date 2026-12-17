@@ -124,6 +124,7 @@ def test_adaptive_pocket_posts_arcs_full_depth_and_finish(tmp_path):
             ws.accept(f)
     text = ws.generate(str(tmp_path / "a.ngc"), "inch").text
     assert "G2 " in text or "G3 " in text
+    assert "adaptive: " + adaptive.engine_name() + " engine" in text   # traceability (SIM ask)
 
 
 def test_adaptive_never_falls_back_silently(monkeypatch):

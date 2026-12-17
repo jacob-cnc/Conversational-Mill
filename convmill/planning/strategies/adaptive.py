@@ -15,7 +15,7 @@ from convmill.geometry import adaptive
 from convmill.geometry import polygon as poly
 from convmill.geometry.path import Arc
 from convmill.planning.builder import Builder, PlanError, depth_levels
-from convmill.planning.moves import CUT, FLOOR, LINK, PLUNGE, RAMP, WALL
+from convmill.planning.moves import Comment, CUT, FLOOR, LINK, PLUNGE, RAMP, WALL
 from convmill.planning.strategies.area import _goto_ring, _lap, _rpm, _travel, split_islands
 from convmill.planning.strategies.common import leave
 
@@ -71,6 +71,9 @@ def plan_adaptive(b: Builder, ctx) -> None:
         f"{sum(1 for q in res.passes + res.laps if q.link == 'lift')} lifts; clean-up depth "
         f"{res.lap_depth:.4f} in")
 
+    b.moves.append(Comment(
+        f"adaptive: {res.engine} engine, target {res.target_deg:.0f} deg, limit "
+        f"{res.limit_deg:.0f} deg, checked max {res.max_deg:.0f} deg"))
     rough = poly.offset(base, -(rt + wa))
     climb = p.direction == "climb"
     angle = math.radians(max(p.entry_angle, 0.5))
