@@ -480,6 +480,8 @@ class MainWindow(QMainWindow):
                 xforms = dlg.xforms()
                 if dlg.is_linked():
                     self.ws.checkpoint()
+                    if dlg.original_move() is not None:     # onto the pattern's circle
+                        edits.move_feature(job, fid, dlg.original_move())
                     pat = edits.make_pattern(job, fid, dlg.add_ops.isChecked(),
                                              **dlg.pattern_values())
                     self.sel_features = [pat.id]
@@ -488,7 +490,7 @@ class MainWindow(QMainWindow):
                     return
                 self.ws.checkpoint()
                 copies = edits.pattern_feature(job, fid, xforms, dlg.label(),
-                                               dlg.add_ops.isChecked())
+                                               dlg.add_ops.isChecked(), dlg.original_move())
             except GeometryIncomplete as e:
                 QMessageBox.warning(self, "Duplicate", f"{f.name} needs its values first "
                                     f"({', '.join(e.fields)}) to be turned or mirrored.")

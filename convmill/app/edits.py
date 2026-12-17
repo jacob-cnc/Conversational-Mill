@@ -83,8 +83,13 @@ def duplicate_feature(job: Job, fid: str) -> Feature:
     return copy
 
 
-def pattern_feature(job: Job, fid: str, xforms, label: str, add_to_ops: bool = True) -> list:
+def pattern_feature(job: Job, fid: str, xforms, label: str, add_to_ops: bool = True,
+                    move_source=None) -> list:
     """Copies of a feature, one per transform (geometry/transform.py).
+
+    ``move_source`` (a transform) then moves the original itself, e.g. onto
+    the circle of a circular pattern; the copies' transforms are relative to
+    where the original was.
 
     Copies go right after the original, named "<name> (2)", "(3)"...; with
     ``add_to_ops`` every operation that used the original also gets them,
@@ -98,6 +103,8 @@ def pattern_feature(job: Job, fid: str, xforms, label: str, add_to_ops: bool = T
         c.name = f"{src.name} ({i})"
         c.source = {"from": label, "of": src.id, "transform": t.to_dict()}
         copies.append(c)
+    if move_source is not None:
+        move_feature(job, fid, move_source)
     at = job.features.index(src) + 1
     job.features[at:at] = copies
     if add_to_ops:
@@ -105,6 +112,15 @@ def pattern_feature(job: Job, fid: str, xforms, label: str, add_to_ops: bool = T
             k = op.feature_ids.index(fid) + 1
             op.feature_ids[k:k] = [c.id for c in copies]
     return copies
+
+
+def move_feature(job: Job, fid: str, xform) -> Feature:
+    """Moves a feature in place (same id, so operations keep it)."""
+    from convmill.geometry.transform import transform_feature
+    f = job.feature(fid)
+    moved = transform_feature(f, xform)
+    f.kind, f.params = moved.kind, moved.params        # a turned grid becomes points
+    return f
 
 
 def make_pattern(job: Job, fid: str, use_in_ops: bool = True, **values) -> Feature:

@@ -86,9 +86,40 @@ def grid(columns: int, rows: int, dx: float, dy: float) -> list:
             if (i, j) != (0, 0)]
 
 
-def circular(count: int, cx: float, cy: float, step_deg: float) -> list:
-    """``count`` instances in total, including the original."""
-    return [about(cx, cy, Xform(angle=i * step_deg)) for i in range(1, count)]
+def circular(count: int, cx: float, cy: float, step_deg: float,
+             place: "Xform | None" = None) -> list:
+    """``count`` instances in total, including the original. ``place`` (see
+    onto_circle) first puts the original on the circle; the copies follow it."""
+    first = place or Xform()
+    return [first.then(about(cx, cy, Xform(angle=i * step_deg))) for i in range(1, count)]
+
+
+def polar(x: float, y: float, cx: float, cy: float) -> tuple:
+    """(distance, angle in degrees) of the point (x, y) from (cx, cy)."""
+    return math.hypot(x - cx, y - cy), math.degrees(math.atan2(y - cy, x - cx))
+
+
+def onto_circle(x: float, y: float, cx: float, cy: float,
+                radius: "float | None" = None, start_deg: "float | None" = None) -> Xform:
+    """Moves the point (x, y), a feature's centre, onto the circle about
+    (cx, cy): turned about the centre to ``start_deg`` (so the feature keeps
+    its attitude to the circle), then pushed out to ``radius``. None keeps
+    the current angle or distance. A point at the centre has no direction,
+    so it goes out along ``start_deg`` (or +X) without turning."""
+    d, a = polar(x, y, cx, cy)
+    if d < 1e-9:
+        a = start_deg or 0.0
+        r = radius or 0.0
+        return Xform(cx + r * math.cos(math.radians(a)) - x,
+                     cy + r * math.sin(math.radians(a)) - y)
+    t = Xform()
+    if start_deg is not None and abs(start_deg - a) > 1e-12:
+        t = about(cx, cy, Xform(angle=start_deg - a))
+        a = start_deg
+    if radius is not None:
+        push = radius - d
+        t = t.then(Xform(push * math.cos(math.radians(a)), push * math.sin(math.radians(a))))
+    return t
 
 
 # -- applying -------------------------------------------------------------

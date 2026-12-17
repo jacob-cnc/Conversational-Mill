@@ -13,6 +13,7 @@ from PyQt5.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QD
 
 from convmill.core.units import LENGTH, from_display, suffix, to_display
 from convmill.geometry import transform as T
+from convmill.geometry.pattern import centre_of
 
 MODES = (("copy", "Copy with offset"), ("linear", "Linear array"), ("grid", "Grid array"),
          ("circular", "Circular pattern"), ("mirror", "Mirror"), ("scale", "Scale"))
@@ -52,6 +53,15 @@ class PatternDialog(QDialog):
             s.valueChanged.connect(self._summary)
             return s
 
+        def angle(lo, hi, v):
+            s = QDoubleSpinBox()
+            s.setRange(lo, hi)
+            s.setDecimals(3)
+            s.setSuffix(" deg")
+            s.setValue(v)
+            s.valueChanged.connect(self._summary)
+            return s
+
         def page(rows):
             w = QWidget()
             f = QFormLayout(w)
@@ -67,15 +77,33 @@ class PatternDialog(QDialog):
         self.grid_dx, self.grid_dy = length(1.0), length(1.0)
         page((("Columns", self.grid_c), ("Rows", self.grid_r),
               ("Spacing X", self.grid_dx), ("Spacing Y", self.grid_dy)))
+        # Circle size (radius or diameter) and start angle start at where the
+        # original sits now and follow the centre until the user types one
+        # (Jacob, 2026-12-17: "circular patterns needs a field to define rad
+        # or dia"). Changing them moves the original onto the circle too.
+        self.origin = centre_of(feature)
         self.cir_n = count(6, lo=2)
         self.cir_cx, self.cir_cy = length(), length()
-        self.cir_total = QDoubleSpinBox()
-        self.cir_total.setRange(-360, 360)
-        self.cir_total.setValue(360)
-        self.cir_total.setSuffix(" deg")
-        self.cir_total.valueChanged.connect(self._summary)
+        self.cir_size_as = QComboBox()
+        self.cir_size_as.addItem("Radius", "radius")
+        self.cir_size_as.addItem("Diameter", "diameter")
+        self.cir_size = length()
+        self.cir_size.setMinimum(0)
+        self.cir_start = angle(-360, 360, 0)
+        self.cir_total = angle(-360, 360, 360)
+        self._size_touched = False
+        self.cir_size.valueChanged.connect(self._size_edited)
+        self.cir_start.valueChanged.connect(self._size_edited)
+        self.cir_size_as.currentIndexChanged.connect(self._size_as_changed)
+        self.cir_cx.valueChanged.connect(self._follow_centre)
+        self.cir_cy.valueChanged.connect(self._follow_centre)
         page((("Instances (with original)", self.cir_n), ("Centre X", self.cir_cx),
-              ("Centre Y", self.cir_cy), ("Total angle", self.cir_total)))
+              ("Centre Y", self.cir_cy), ("Size as", self.cir_size_as),
+              ("Radius", self.cir_size), ("Start angle", self.cir_start),
+              ("Total angle", self.cir_total)))
+        self._size_label = self.pages.widget(self.pages.count() - 1).layout() \
+            .labelForField(self.cir_size)
+        self._follow_centre()
         self.mir_axis = QComboBox()
         self.mir_axis.addItem("About the X axis (flip Y)", "x")
         self.mir_axis.addItem("About the Y axis (flip X)", "y")
@@ -88,7 +116,7 @@ class PatternDialog(QDialog):
         self.sc_pct.setSuffix(" %")
         self.sc_pct.setValue(200)
         self.sc_pct.valueChanged.connect(self._summary)
-        cx, cy = _centre(feature)
+        cx, cy = self.origin
         self.sc_cx, self.sc_cy = length(to_display(cx, LENGTH, units)), \
             length(to_display(cy, LENGTH, units))
         page((("Scale", self.sc_pct), ("About X", self.sc_cx), ("About Y", self.sc_cy)))
@@ -114,6 +142,54 @@ class PatternDialog(QDialog):
         self.mode.currentIndexChanged.connect(self._summary)
         self._summary()
 
+    # -- circle size -------------------------------------------------------
+    def _set_quietly(self, box, value):
+        box.blockSignals(True)
+        box.setValue(value)
+        box.blockSignals(False)
+
+    def _follow_centre(self, *_):
+        """Until the user sets a size, show the original's own distance and
+        angle from the centre, so OK keeps it where it is."""
+        if self._size_touched:
+            return
+        d, a = T.polar(*self.origin, self._len(self.cir_cx), self._len(self.cir_cy))
+        if self.cir_size_as.currentData() == "diameter":
+            d *= 2
+        self._set_quietly(self.cir_size, to_display(d, LENGTH, self.units))
+        self._set_quietly(self.cir_start, round(a, 3))
+        self._summary()
+
+    def _size_edited(self, *_):
+        self._size_touched = True
+        self._summary()
+
+    def _size_as_changed(self, *_):
+        """Same circle, other measure: the number doubles or halves."""
+        dia = self.cir_size_as.currentData() == "diameter"
+        self._size_label.setText("Diameter" if dia else "Radius")
+        self._set_quietly(self.cir_size, self.cir_size.value() * (2 if dia else 0.5))
+        self._summary()
+
+    def circle_radius(self) -> float:
+        r = self._len(self.cir_size)
+        return r / 2 if self.cir_size_as.currentData() == "diameter" else r
+
+    def _placement(self):
+        """Moves the original onto the circle; None while the user has not
+        set a size or angle (the original stays put)."""
+        if not self._size_touched:
+            return None
+        return T.onto_circle(*self.origin, self._len(self.cir_cx), self._len(self.cir_cy),
+                             self.circle_radius(), self.cir_start.value())
+
+    def original_move(self):
+        """For separate copies: the move that puts the original on the circle
+        (None when it stays where it is)."""
+        if self.mode.currentData() != "circular":
+            return None
+        return self._placement()
+
     def _len(self, box) -> float:
         return from_display(box.value(), LENGTH, self.units)
 
@@ -132,7 +208,8 @@ class PatternDialog(QDialog):
         if m == "circular":
             n, total = self.cir_n.value(), self.cir_total.value()
             step = total / n if abs(abs(total) - 360) < 1e-9 else total / (n - 1)
-            return T.circular(n, self._len(self.cir_cx), self._len(self.cir_cy), step)
+            return T.circular(n, self._len(self.cir_cx), self._len(self.cir_cy), step,
+                              self._placement())
         if m == "scale":
             return [T.scaled(self.sc_pct.value() / 100.0, self._len(self.sc_cx),
                              self._len(self.sc_cy))]
@@ -152,9 +229,18 @@ class PatternDialog(QDialog):
             return {"layout": "grid", "columns": self.grid_c.value(), "rows": self.grid_r.value(),
                     "spacing_x": self._len(self.grid_dx), "spacing_y": self._len(self.grid_dy)}
         if m == "circular":
-            return {"layout": "circular", "count": self.cir_n.value(),
-                    "center_x": self._len(self.cir_cx), "center_y": self._len(self.cir_cy),
-                    "total_angle": self.cir_total.value()}
+            values = {"layout": "circular", "count": self.cir_n.value(),
+                      "center_x": self._len(self.cir_cx), "center_y": self._len(self.cir_cy),
+                      "total_angle": self.cir_total.value(),
+                      "size_as": self.cir_size_as.currentData()}
+            if self._size_touched:
+                size, start = self._len(self.cir_size), self.cir_start.value()
+            else:                                   # exact, so the source does not creep
+                size, start = T.polar(*self.origin, values["center_x"], values["center_y"])
+                if values["size_as"] == "diameter":
+                    size *= 2
+            values.update(size=size, start_angle=start)
+            return values
         if m == "scale":
             return {"layout": "scale", "scale_percent": self.sc_pct.value(),
                     "center_x": self._len(self.sc_cx), "center_y": self._len(self.sc_cy)}
@@ -162,6 +248,8 @@ class PatternDialog(QDialog):
                 "axis_at": self._len(self.mir_at)}
 
     def _summary(self, *_):
+        if not hasattr(self, "info"):               # still building the dialog
+            return
         self.linked.setEnabled(self.mode.currentData() != "copy")
         n = len(self.xforms())
         if self.is_linked():
@@ -172,15 +260,3 @@ class PatternDialog(QDialog):
             self.info.setText(f"Creates {n} separate cop{'y' if n == 1 else 'ies'}. Undo "
                               "removes them all at once.")
 
-
-def _centre(feature) -> tuple:
-    """The feature's centre (inch), or the origin if it has none yet."""
-    from convmill.geometry.features import GeometryIncomplete, points_of, shape_of
-    try:
-        if feature.kind in ("rectangle", "circle", "slot", "contour"):
-            return shape_of(feature).center
-        pts = points_of(feature)
-        xs, ys = [p[0] for p in pts], [p[1] for p in pts]
-        return ((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2)
-    except (GeometryIncomplete, ValueError, AttributeError):
-        return (0.0, 0.0)

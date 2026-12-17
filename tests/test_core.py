@@ -187,3 +187,22 @@ def test_scaled_duplicate_scales_every_size():
     ss = [segment_from_dict(d) for d in T.transform_feature(c, t).params.segments]
     assert ss[1].r == 0.5
     assert max(math.dist(ss[i].end, ss[(i + 1) % 4].start) for i in range(4)) < 1e-12
+
+
+def test_circular_pattern_size_puts_every_instance_on_the_circle():
+    import math
+    from convmill.app import edits
+    from convmill.core.model import Feature
+    from convmill.geometry import pattern
+    ws = bracket()
+    job = ws.job
+    c = Feature.new("circle", "Hole", center_x=1.0, center_y=0.0, diameter=0.25)
+    job.features.append(c)
+    pat = edits.make_pattern(job, c.id, False, layout="circular", count=4, center_x=0.0,
+                             center_y=0.0, size_as="diameter", size=3.0, start_angle=90.0)
+    centres = [(round(f.params.center_x, 9), round(f.params.center_y, 9))
+               for f in pattern.instances(job, pat)]
+    assert centres == [(0.0, 1.5), (-1.5, 0.0), (0.0, -1.5), (1.5, 0.0)]
+    pat.params.size_as, pat.params.size, pat.params.start_angle = "radius", None, None
+    first = pattern.instances(job, pat)[0].params       # blank: where the source is
+    assert math.isclose(first.center_x, 1.0) and abs(first.center_y) < 1e-12

@@ -119,7 +119,10 @@
   "inspector.box_pattern.field_columns": 103,
   "inspector.box_pattern.field_rows": 104,
   "inspector.box_pattern.field_scale_percent": 105,
-  "inspector.box_pattern.field_total_angle": 106
+  "inspector.box_pattern.field_total_angle": 106,
+  "inspector.box_pattern.combo_size_as": 107,
+  "inspector.box_pattern.field_size": 108,
+  "inspector.box_pattern.field_start_angle": 109
  },
  "P": {
   "program": 1,
