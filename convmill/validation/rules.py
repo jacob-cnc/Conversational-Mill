@@ -43,6 +43,8 @@ def validate(job: Job, profile: Optional[MachineProfile], tools: Optional[ToolSn
         for oid, ctx in plan.contexts.items():
             for note in ctx.notes:
                 add(Finding(WARNING, "note", f"{ctx.op.name}: {note}", oid))
+            for note in ctx.info:
+                add(Finding(INFO, "info", f"{ctx.op.name}: {note}", oid))
         if job.order_mode == "by_tool" and reordered(job, plan.occurrences):
             order = [oc.key for oc in plan.occurrences]
             add(Finding(APPROVAL, "reorder",
@@ -134,7 +136,9 @@ def _op_rules(job, op, profile, tools, plan, add) -> None:
     rt = ctx.tool_radius
     stepdown = getattr(p, "stepdown", "absent")
     depth = ctx.surface_z - ctx.bottom_z
-    if stepdown is None and depth > 2 * rt + 1e-9 and op.kind in ("pocket", "profile", "face"):
+    adaptive = op.kind == "pocket" and getattr(p, "strategy", "offset") == "adaptive"
+    if (stepdown is None and depth > 2 * rt + 1e-9 and op.kind in ("pocket", "profile", "face")
+            and not adaptive):
         add(Finding(WARNING, "full_depth",
                     f"{name}: no depth per pass, so the full {depth:.4f} in is cut in one "
                     "pass (deeper than the tool diameter)", oid))

@@ -83,7 +83,7 @@ Run `convmill doctor` on any machine to check its runtime.
 | Spreadsheet-style operation table (multi-cell set, percent, shift; one undo) | Offline |
 | Outline (TrueType) fonts | Deferred |
 | Rest machining (pocket, previous tool diameter) | Offline; SIM 09:09Z ([P1d note](p1d-adaptive-rest.md): GO) |
-| Adaptive clearing | Deferred ([P1d note](p1d-adaptive-rest.md): LGPL FreeCAD Adaptive2d as a separate optional engine after commissioning) |
+| Adaptive clearing | Offline, phase 1 Python reference engine ([design](adaptive-design.md)); C++ core is phase 2; not yet SIM-run |
 
 ## A6. Scheduling, output and review
 

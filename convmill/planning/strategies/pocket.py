@@ -18,6 +18,10 @@ from convmill.planning.strategies.common import approach, climb_ccw, leave, orie
 
 def plan(ctx) -> list:
     b = Builder()
+    if getattr(ctx.params, "strategy", "offset") == "adaptive":
+        from convmill.planning.strategies.adaptive import plan_adaptive
+        plan_adaptive(b, ctx)
+        return b.moves
     if (len(ctx.features) > 1 or any(f.kind == "contour" for f in ctx.features)
             or getattr(ctx.params, "rest_from", None)):
         from convmill.planning.strategies.area import plan_pocket

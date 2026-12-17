@@ -1,7 +1,8 @@
 # Adaptive clearing: design study | 2026-12-17
 
-Status: **proposal, not approved.** Nothing here is built yet. Jacob picks a
-direction first (see "Decision asked" at the end).
+Status: **approved 2026-12-17 09:20Z** (Jacob: Python reference, then C++
+core). Phase 1 is built: `convmill/geometry/adaptive/` and
+`planning/strategies/adaptive.py`; see "Phase 1 as built" at the end.
 
 ## Why this note exists
 
@@ -254,3 +255,46 @@ A person working alone would need about 2 to 4 weeks for phases 1 and 2.
 3. Offset rings with hotspot relief only (approach A), in Python. Fast to
    build, but not truly adaptive.
 4. Keep adaptive deferred until the machine is commissioned.
+
+## Phase 1 as built (2026-12-17)
+
+- **Modules.** `geometry/adaptive/` holds `raster.py` (bitmap),
+  `walker.py` (reference walker), `fit.py` (lines/arcs) and `check.py`
+  (independent check). `__init__.py` is the facade and caches results.
+  Pockets get a **Clearing** choice (offset or adaptive), **Adaptive load**,
+  **Engagement limit** and **Adaptive arc fit tolerance**.
+- **Walker details found while tuning.**
+  - Cell size is D/80.
+  - Each step uses a ±35° fan. A ±75° fan is a fallback for sliding along a
+    wall.
+  - Between the target and the limit, pushing on is preferred to turning
+    away.
+  - Steps that cut nothing are held back and dropped if no material follows.
+    They are never stamped, so the bitmap stays honest.
+  - The first step of a pass may take any heading.
+  - These rules took a 3 in square from 544 passes and 83 lifts to 81 passes
+    and 2 lifts.
+- **Laps.** Laps follow the tool-centre boundary pulled in by the fit
+  tolerance, so a fitted arc never passes the wall allowance. They are
+  checked as radial depth (finishing-like). The walker passes are checked
+  as engagement angle.
+- **Checks.** The check runs on a second bitmap with different cells. An
+  error is raised if the measured maximum is more than 5° over the limit,
+  or if a stay-down link meets material.
+- **Measured** (1/4 in tool, 10% load: target 37°, limit 55°):
+
+  | Pocket | Time | Max engagement | Passes | Lifts |
+  |---|---|---|---|---|
+  | 3 in square | ~6 s | 48° | 81 | 2 |
+  | 3 in square, centred island | ~6 s | 51° | 157 | 8 |
+  | L | 3 s | 57° (one sample) | 144 | 5 |
+  | 0.4 in slot | 0.8 s | 45° | trochoid-like arcs with return links | |
+  | 8 × 6 in | 38 s | 48° | | |
+
+  The 8 × 6 in time is the case for the C++ core.
+- **Not yet:**
+  - stock awareness (open sides)
+  - rest machining with adaptive (refused with a message)
+  - smoothing before fitting. About 20 segments per inch of path at
+    0.0005 in.
+  - a busy indicator while the GUI recalculates.

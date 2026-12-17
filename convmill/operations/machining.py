@@ -64,6 +64,10 @@ class DrillParams(Record):
 
 @dataclass
 class PocketParams(Record):
+    strategy: str = fld("offset", label="Clearing", unit=CHOICE, choices=("offset", "adaptive"),
+                        help="offset: rings stepping out from the middle. adaptive: an "
+                             "engagement-limited path for deep cuts at a small radial step "
+                             "(uses Adaptive load and Engagement limit, not Stepover)")
     stepover: float = fld(40.0, label="Stepover (% of tool)", unit=PERCENT, minimum=1)
     stepdown: Optional[float] = fld(None, label="Depth per pass", unit=LENGTH, minimum=0)
     direction: str = fld("climb", label="Direction", unit=CHOICE, choices=DIRECTIONS)
@@ -83,6 +87,15 @@ class PocketParams(Record):
     passes: str = fld("all", label="Passes", unit=CHOICE, choices=("all", "finish_only"),
                       help="finish_only: only the ticked finish passes, after a roughing "
                            "operation on the same geometry (Extract finish makes one)")
+    adaptive_load: float = fld(10.0, label="Adaptive load (% of tool)", unit=PERCENT, minimum=1,
+                               help="Radial width of a straight cut at the target engagement. "
+                                    "10% of the diameter is about 37 deg of engagement")
+    adaptive_limit: Optional[float] = fld(None, label="Engagement limit (blank = 1.5 x target)",
+                                          unit=ANGLE, minimum=1,
+                                          help="The adaptive path never wraps more of the "
+                                               "tool than this; checked independently")
+    adaptive_tolerance: float = fld(0.0005, label="Adaptive arc fit tolerance", unit=LENGTH,
+                                    minimum=0.00005)
     entry_override: Override = _ov()
     wall_override: Override = _ov()
     floor_override: Override = _ov()
