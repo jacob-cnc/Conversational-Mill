@@ -10,6 +10,7 @@ python -m convmill --demo                # open the bracket example as an unsave
 python -m convmill inspect  examples/bracket.json
 python -m convmill validate examples/bracket.json --tools examples/tool.tbl
 python -m convmill generate examples/bracket.json --tools examples/tool.tbl --units inch -o bracket.ngc
+python -m convmill send     examples/bracket.json      # Send to Edit (running mill GUI), prints its answer
 ```
 
 The headless core (everything except `convmill/gui`) uses only the Python standard library and runs on Python 3.11 and 3.13. The GUI needs PyQt5 5.15 (Debian 13: `python3-pyqt5`). On Windows, CI builds a self-contained bundle (artifact `Conversational-Mill-windows`), or run `packaging\build_windows.bat`.

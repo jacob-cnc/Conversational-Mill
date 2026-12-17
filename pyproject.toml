@@ -10,7 +10,7 @@ gui = ["PyQt5>=5.15.9,<5.16"]          # Debian 13 ships python3-pyqt5 5.15.11
 test = ["pytest"]
 
 [project.scripts]
-convmill = "convmill.cli:main"
+convmill = "convmill.__main__:main"   # GUI, or the CLI when given a subcommand
 
 [tool.setuptools.packages.find]
 include = ["convmill*"]

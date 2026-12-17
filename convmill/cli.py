@@ -117,6 +117,57 @@ def cmd_generate(args) -> int:
     return 0
 
 
+def cmd_send(args) -> int:
+    """Send to Edit without the GUI (SIM round trips, scripts): offer the
+    job's last generated program to the running mill GUI and print its
+    review_result. Exit 0 accepted, 1 rejected, 4 not sendable/unanswered."""
+    import threading
+
+    from convmill.app import handoff
+    from convmill.link.peer import CamClient
+    ws = _workspace(args)
+    try:
+        body = handoff.review_request(ws)
+    except handoff.NotSendable as e:
+        print(f"not sendable: {e}", file=sys.stderr)
+        return 4
+    done, box = threading.Event(), {}
+
+    def state(s, detail):
+        box["state"] = (s, detail)
+        if s == "connected":
+            done.set()
+
+    def got(msg):
+        if msg["kind"] == "review_result" and msg["body"]["request"] == body["request"]:
+            box["result"] = msg["body"]
+            done.set()
+
+    client = CamClient(__version__, got, state, args.endpoint, retry=0.5)
+    client.start()
+    try:
+        if not done.wait(args.timeout):
+            print(f"mill not connected: {box.get('state', ('', 'timeout'))[1]}",
+                  file=sys.stderr)
+            return 4
+        done.clear()
+        client.send("open_for_review", body)
+        print(f"offered {body['program']['path']} (revision {body['program']['revision']}, "
+              f"sha256 {body['program']['digest'][:12]}); waiting for the mill...", flush=True)
+        if not done.wait(args.answer_timeout):
+            print("no review_result (the mill may still be showing its dialog)", file=sys.stderr)
+            return 4
+    finally:
+        client.stop()
+    res = box["result"]
+    if args.json:
+        print(json.dumps(res, indent=2))
+    else:
+        print(f"{res['outcome']}{' (' + res['reason'] + ')' if res['reason'] else ''}: "
+              f"{res['message']}")
+    return 0 if res["outcome"] == "accepted" else 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="convmill", description="Conversational Mill CAM")
     ap.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
@@ -138,6 +189,15 @@ def build_parser() -> argparse.ArgumentParser:
                            help="replace an existing NGC even if it was edited")
             p.add_argument("--no-update-job", action="store_true",
                            help="do not record the generation in the job file")
+    p = sub.add_parser("send", help="Send to Edit: offer the last generated program "
+                                    "to the running mill GUI (never loads or starts it)")
+    p.add_argument("job")
+    p.add_argument("--endpoint", help="mill endpoint file (default: the usual one)")
+    p.add_argument("--timeout", type=float, default=10.0, help="seconds to wait for the mill")
+    p.add_argument("--answer-timeout", type=float, default=300.0,
+                   help="seconds to wait for the operator's answer")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(fn=cmd_send)
     return ap
 
 
