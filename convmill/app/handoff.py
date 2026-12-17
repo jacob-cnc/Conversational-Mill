@@ -49,7 +49,11 @@ def review_request(ws) -> dict:
                 "identity": gen.get("input_identity", "")},
         "target": {"profile_id": str(profile.get("id", ws.job.profile_id or "")),
                    "profile_identity": digest.of(profile) if profile else "",
-                   "post": str(gen.get("post", ""))},
+                   "post": str(gen.get("post", "")),
+                   # extra key (allowed by link v1): the mill compares it with its
+                   # snapshot's machine_id; copies of a profile keep it
+                   "machine_id": str(profile.get("machine_id")
+                                     or (ws.profile.machine_id if ws.profile else ""))},
         "restart_candidates": [] if omitted else restart,
         "restart_omitted": omitted,
     }

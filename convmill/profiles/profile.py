@@ -53,6 +53,7 @@ class MachineProfile(Record):
     name: str = fld("", label="Name", unit=TEXT)
     model: str = fld("", label="Model", unit=TEXT)
     controller: str = fld("linuxcnc", form=False)
+    machine_id: str = fld("", form=False)     # the mill GUI's snapshot machine_id (link)
     post: str = fld("linuxcnc", form=False)
     machine_units: str = fld("inch", form=False)
     travel: Travel = fld(factory=Travel, record=Travel, form=False)
@@ -72,7 +73,8 @@ class MachineProfile(Record):
         return capability in self.capabilities
 
     def identity(self) -> dict:
-        return {"id": self.id, "revision": self.revision, "name": self.name, "post": self.post}
+        return {"id": self.id, "revision": self.revision, "name": self.name, "post": self.post,
+                "machine_id": self.machine_id}
 
     def duplicate(self, name: Optional[str] = None) -> "MachineProfile":
         copy = MachineProfile.from_dict(self.to_dict())

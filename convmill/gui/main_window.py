@@ -112,6 +112,7 @@ class MainWindow(QMainWindow):
                 geo_menu.addAction(k.label, lambda kind=k.kind: self.add_feature(kind))
         geo_menu.addSeparator()
         geo_menu.addAction("Import DXF...", self.import_dxf)
+        geo_menu.addAction("Import CSV points...", self.import_csv)
         self._menu_button(tb, "+ Geometry", geo_menu)
         op_menu = QMenu(self)
         for k in registry.operation_kinds():
@@ -693,6 +694,44 @@ class MainWindow(QMainWindow):
         lines = [f"Imported {rep.circles} circle(s), {rep.closed_chains} closed and "
                  f"{rep.open_chains} open contour(s)."] + rep.notes
         QMessageBox.information(self, "Import DXF", "\n".join(lines))
+
+    def import_csv(self):
+        from convmill.exchange import csv_points
+        from convmill.gui.csv_dialog import CsvDialog
+        path, _ = QFileDialog.getOpenFileName(self, "Import CSV points", self._dir(),
+                                              "Point lists (*.csv *.txt *.tsv);;All files (*)")
+        if not path:
+            return
+        try:
+            report = csv_points.read(path)
+        except OSError as e:
+            QMessageBox.warning(self, "Import CSV", f"Could not read {path}:\n{e}")
+            return
+        if not report.rows:
+            QMessageBox.information(self, "Import CSV", "The file has no data rows.")
+            return
+        dlg = CsvDialog(report, self.ws.job.display_units, self)
+        if dlg.exec_() != dlg.Accepted:
+            return
+        feats, res = csv_points.load(report, dlg.options)
+        if not feats:
+            QMessageBox.information(self, "Import CSV", "No row had both an X and a Y number.")
+            return
+        self.ws.checkpoint()                      # one undo step for the whole import
+        self.ws.job.features.extend(feats)
+        self.sel_features, self.sel_ops = [f.id for f in feats], []
+        self.left.setCurrentWidget(self.geometry)
+        self.viewport._fitted = False
+        self.edited()
+        lines = [f"Imported {res.points} point(s) into {len(feats)} feature(s)."]
+        if res.duplicates:
+            lines.append(f"{res.duplicates} repeated point(s) left out.")
+        if res.skipped:
+            lines.append(f"{len(res.skipped)} row(s) skipped:")
+            lines += [f"  row {n}: {why}" for n, why in res.skipped[:10]]
+            if len(res.skipped) > 10:
+                lines.append(f"  ... and {len(res.skipped) - 10} more")
+        QMessageBox.information(self, "Import CSV", "\n".join(lines))
 
     def open_example(self, name):
         """Open a bundled example as an unsaved draft with its tool table."""

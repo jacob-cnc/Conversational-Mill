@@ -25,7 +25,7 @@ Branch: `claude/project-thread-yn7n9i`. Implementation approved by Jacob on
 DXF import and irregular pockets with islands landed (Q7: ezdxf and
 pyclipper, bundled by default). Contour profiles post true G2/G3. Live
 link (Q9) done on the CAM side with a stand-in mill; the mill GUI side is
-next. Not done yet: CSV import, engraving, adaptive/rest, stock and material
+next. CSV hole-centre import done. Not done yet: engraving, adaptive/rest, stock and material
 simulation, groups and locks, serial numbers.
 
 ## Open questions
@@ -196,6 +196,12 @@ foundation thread once this is agreed (vendor `convmill/link/`, a
   THREAD/CHAMFER tool kinds on the mill wait for Jacob's answer to Q1.
 
 ## Change log
+
+- 2026-12-17: CSV point import (header/headerless, comma/semicolon/tab/
+  spaces, decimal comma, group column splits features, bad rows listed).
+  Profiles carry machine_id ("industry-mill-3040"); open_for_review sends
+  it as target.machine_id (extra key, link v1 allows it) so the mill can
+  match copies of the profile.
 
 - 2026-12-17: Q9 opened: live link (Send to Edit) built on the CAM side
   with a stand-in mill. Circular patterns get a radius/diameter size and a

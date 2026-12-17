@@ -104,3 +104,15 @@ def test_dxf_cleanup_merges_duplicates_and_fits_splines(tmp_path):
     assert any(s["t"] == "A" for s in spline.params.segments)
     outline = next(f for f in feats if f.params.closed)
     assert len(outline.source["handles"]) == 6      # absorbed entities stay traceable
+
+
+def test_csv_points_header_groups_decimal_comma_and_bad_rows():
+    from convmill.exchange import csv_points as C
+    rep = C.scan("Hole;X (mm);Y (mm)\nA;25,4;0\nB;0;50,8\nA;25,4;0\nA;x;1\n", "h.csv")
+    assert (rep.delimiter, rep.decimal_comma, rep.header) == (";", True, True)
+    assert (rep.x_col, rep.y_col, rep.group_col) == (1, 2, 0)
+    feats, res = C.load(rep, C.CsvOptions(units="mm", x_col=1, y_col=2, group_col=0))
+    assert [f.params.points for f in feats] == [[[1.0, 0.0]], [[0.0, 2.0]]]
+    assert feats[0].source["rows"] == [2] and res.duplicates == 1 and res.skipped[0][0] == 5
+    plain = C.scan("1.5 2\n3 4.25\n")
+    assert not plain.header and (plain.x_col, plain.y_col) == (0, 1)
