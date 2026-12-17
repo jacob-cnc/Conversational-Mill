@@ -2,6 +2,14 @@
 
 Standalone, general-purpose conversational milling CAM for 2.5D work. The first supported machine will be the **3040 mill running LinuxCNC**. This repository currently contains planning documents only.
 
+## Design review 0.1
+
+1. [Formal architecture specification](docs/architecture.md)
+2. [Phased implementation plan and acceptance criteria](docs/implementation-plan.md)
+3. [Claude review brief and open decisions](docs/claude-review.md)
+
+The design is ready for review. Implementation awaits Jacob's approval.
+
 ## Operator workflow
 
 Launch directly for offline programming or select Conversational in the mill GUI to open or focus the same workspace. Create geometry from forms, basic drawing, DXF or structured imports. Edit operations, review a selected operation or sequence and generate a full program. The editable JSON and generated NGC remain separate. Send to Edit requests review in the mill GUI. It never loads or starts the machine.
