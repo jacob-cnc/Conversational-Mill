@@ -200,6 +200,10 @@ foundation thread once this is agreed (vendor `convmill/link/`, a
 
 ## Change log
 
+- 2026-12-17: Append job (toolbar Append, exchange/append.py): equal
+  geometry is shared, equal operations skipped, patterns remapped, new ids
+  and unique names, one undo step.
+
 - 2026-12-17: Operation templates (named JSON in app data/templates):
   kind, tool number, feeds/speed, feed start/retract references and kind
   settings; never surface/bottom Z or thread/chamfer sizes. + Operation >

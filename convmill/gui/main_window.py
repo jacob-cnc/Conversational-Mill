@@ -93,7 +93,10 @@ class MainWindow(QMainWindow):
         self.a_save_as = act("Save As", self.save_job_as, "Ctrl+Shift+S")
         self.a_undo = act("Undo", self.undo, "Ctrl+Z")
         self.a_redo = act("Redo", self.redo, "Ctrl+Y")
-        for a in (self.a_new, self.a_open, self.a_save, self.a_save_as):
+        self.a_append = act("Append", self.append_job,
+                            tip="Add another job's geometry and operations to this one "
+                                "(equal geometry is shared, equal operations skipped)")
+        for a in (self.a_new, self.a_open, self.a_append, self.a_save, self.a_save_as):
             tb.addAction(a)
         ex_menu = QMenu(self)
         ex_menu.addAction("Bracket (fully programmed)", lambda: self.open_example("bracket.json"))
@@ -746,6 +749,31 @@ class MainWindow(QMainWindow):
         self._adopt(ws)
         if ws.report.notes:
             QMessageBox.information(self, "Opened", "\n".join(ws.report.notes))
+
+    def append_job(self):
+        from convmill.core.persistence import load_job
+        from convmill.exchange.append import append_job
+        path, _ = QFileDialog.getOpenFileName(self, "Append job", self._dir(),
+                                              "Conversational Mill job (*.json)")
+        if not path:
+            return
+        try:
+            other, _report = load_job(path)
+        except (JobFileError, OSError, ValueError, TypeError) as e:
+            QMessageBox.warning(self, "Append job", f"Could not open {path}:\n{e}")
+            return
+        self.ws.checkpoint()                      # one undo step
+        rep = append_job(self.ws.job, other)
+        self.sel_ops = list(rep.operations_added)
+        self.sel_features = list(rep.features_added)
+        self.viewport._fitted = False
+        self.edited()
+        self._show_inspector()
+        lines = [f"From {other.name}: {len(rep.features_added)} geometry added, "
+                 f"{rep.features_reused} already here (shared); "
+                 f"{len(rep.operations_added)} operation(s) added, "
+                 f"{len(rep.operations_skipped)} already here (skipped)."] + rep.notes
+        QMessageBox.information(self, "Append job", "\n".join(lines))
 
     def import_dxf(self):
         from convmill.exchange import dxf

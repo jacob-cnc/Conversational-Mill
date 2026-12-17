@@ -271,3 +271,26 @@ def test_operation_template_round_trip_carries_settings_not_dimensions(tmp_path)
     assert op.heights.surface_z is None and op.heights.bottom_z is None
     assert op.params.pitch is None and op.params.form_angle == thread.params.form_angle
     assert store.delete("1/4-20 internal") and not store.names()
+
+
+def test_append_job_reuses_equal_geometry_and_skips_equal_operations():
+    from convmill.core.model import Job
+    from convmill.exchange.append import append_job
+    ws, other = bracket(), bracket()
+    job = ws.job
+    nf, no = len(job.features), len(job.operations)
+    rep = append_job(job, other.job)                        # the same job: nothing new
+    assert (len(job.features), len(job.operations)) == (nf, no)
+    assert rep.features_reused == nf and len(rep.operations_skipped) == no
+    pocket = next(o for o in other.job.operations if o.name == "Bearing pocket")
+    pocket.cutting.feed_xy = (pocket.cutting.feed_xy or 10) * 2   # a variant: appended
+    rep = append_job(job, other.job)
+    added = job.operation(rep.operations_added[0])
+    assert len(rep.operations_added) == 1 and added.name == "Bearing pocket (2)"
+    assert added.feature_ids == next(o for o in job.operations
+                                     if o.name == "Bearing pocket").feature_ids
+    empty = Job.new("E")
+    rep = append_job(empty, other.job)
+    assert len(empty.features) == nf and len(empty.operations) == no
+    ids = {f.id for f in empty.features}
+    assert all(set(o.feature_ids) <= ids for o in empty.operations)

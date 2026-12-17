@@ -228,6 +228,7 @@
   "main.material.blank": 28,
   "main.material.info": 29,
   "main.material.slider": 30,
-  "main.material.toggle": 31
+  "main.material.toggle": 31,
+  "main.b_append": 32
  }
 }
