@@ -193,6 +193,10 @@ def _assemble(plan: ProgramPlan) -> None:
             out.append(End(oc))
             continue
         ctx: OpContext = plan.contexts[oc.op_id]
+        if not plan.op_moves[oc.op_id] and (oc.op_id, oc.placement_index) not in plan.variants:
+            out.append(Comment(f"{op.name}: nothing to cut"))   # e.g. rest with nothing left
+            out.append(End(oc))
+            continue
         if tool != op.tool:
             out.append(Rapid(z=clear, purpose="clearance"))
             if rpm:
