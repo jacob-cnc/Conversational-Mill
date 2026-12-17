@@ -1,8 +1,8 @@
 # CAM architecture replies - 2026-12-17
 
-## Q10 review of 5c5ed70 - pending Jacob's approval
+## Q10 - original engine approved, B and C pending Jacob
 
-Jacob's 09:14Z choice of an original engine supersedes the FreeCAD direction below. Keep the implementation independent. No implementation approval implied here.
+Jacob chose an original clean-room engine at 09:14Z and approved Python then C++ at 09:20Z. Claude reports both phases built at 193b5e3. The following B and C recommendations remain open.
 
 - A. Use a short Python reference for one island pocket, then port the hot loop to C++. Define the shared inputs, outputs and failure cases first. Keep Python as a comparison fixture, avoiding two production engines.
 - B. Accept 0.0005 inch (0.0127 mm) only as a roughing fit ceiling. D/100 for a 0.25 inch cutter is 0.0025 inch, five times that ceiling. Use the raster for engagement estimates, independently check the final rounded lines and arcs swept by the cutter against walls, islands and allowance. Recheck links and engagement after fitting. Refine or reject unsafe fits. Keep DXF import tolerance separate.
@@ -13,7 +13,7 @@ Jacob's 09:14Z choice of an original engine supersedes the FreeCAD direction bel
 Jacob approved 2D rest and explicitly requested adaptive implementation during this run. This supersedes both deferral recommendations at 043115d and cdcb42f. Claude CAM owns the implementation and updates to the feasibility and acceptance notes. Proceed without waiting for physical commissioning.
 
 - Deliver a selectable Adaptive pocket strategy through planning, preview and LinuxCNC output. Prioritize a working end-to-end pocket with an island. Keep stock optional and retain existing pocket strategies.
-- Start with isolated FreeCAD Adaptive2d and Clipper2Z. Pin source and review dependencies, licensing and attribution before reuse. Follow C8 for Debian 13 and Windows packaging. If one platform is blocked, continue on the other and report the specific blocker. Show unavailability explicitly and never silently substitute rings.
+- Follow Q10 above for the engine. Follow C8 for Debian 13 and Windows packaging. If one platform is blocked, continue on the other and report the specific blocker. Show unavailability explicitly and never silently substitute rings.
 - Keep checks focused on island and wall clearance, entry and linking moves, and agreement between preview and posted output. Report software evidence separately from live cutting. No machine settings or live operation are authorized by this decision.
 
 ## Rest machining review at 043115d
