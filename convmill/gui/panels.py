@@ -29,7 +29,7 @@ class ProgramPanel(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(6, 6, 6, 6)
         self.tree = QTreeWidget()
-        self.tree.setHeaderLabels(["", "#", "Operation", "Tool", ""])
+        self.tree.setHeaderLabels(["", "#", "Operation", "Tool", "", "Grp"])
         self.tree.setRootIsDecorated(False)
         self.tree.setAlternatingRowColors(True)
         self.tree.setSelectionMode(QAbstractItemView.ExtendedSelection)
@@ -39,7 +39,7 @@ class ProgramPanel(QWidget):
         h.setStretchLastSection(False)
         for col, mode in ((0, QHeaderView.ResizeToContents), (1, QHeaderView.ResizeToContents),
                           (2, QHeaderView.Stretch), (3, QHeaderView.ResizeToContents),
-                          (4, QHeaderView.ResizeToContents)):
+                          (4, QHeaderView.ResizeToContents), (5, QHeaderView.ResizeToContents)):
             h.setSectionResizeMode(col, mode)
         self.tree.itemSelectionChanged.connect(
             lambda: self.selected.emit([i.data(0, ROLE_ID) for i in self.tree.selectedItems()]))
@@ -66,14 +66,21 @@ class ProgramPanel(QWidget):
             tool = "" if op.is_event or op.tool is None else f"T{op.tool}"
             sev = status.get(op.id, "")
             mark = {"error": "!", "approval": "?", "warning": "~"}.get(sev, "")
-            it = QTreeWidgetItem(["", f"{n:02d}", op.name, tool, mark])
+            grp = job.group_of(op.id)
+            glabel = "" if grp is None else \
+                f"G{job.groups.index(grp) + 1}" + ("L" if grp.lock else "")
+            it = QTreeWidgetItem(["", f"{n:02d}", op.name, tool, mark, glabel])
             it.setData(0, ROLE_ID, op.id)
             it.setFlags(it.flags() | Qt.ItemIsUserCheckable | Qt.ItemIsDragEnabled)
             it.setFlags(it.flags() & ~Qt.ItemIsDropEnabled)
             it.setCheckState(0, Qt.Checked if op.enabled else Qt.Unchecked)
             if sev:
                 it.setForeground(4, QBrush(QColor(style.SEVERITY[sev])))
-            if not op.enabled:
+            if grp is not None:
+                it.setForeground(5, QBrush(QColor(style.MUTED)))
+                it.setToolTip(5, f"{grp.name}{' (locked: runs together)' if grp.lock else ''}"
+                                 f"{'' if grp.enabled else ' (suppressed)'}")
+            if not op.enabled or (grp is not None and not grp.enabled):
                 for c in range(1, 4):
                     it.setForeground(c, QBrush(QColor(style.MUTED)))
             if op.is_event:

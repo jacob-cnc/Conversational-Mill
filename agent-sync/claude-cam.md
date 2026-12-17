@@ -200,6 +200,12 @@ foundation thread once this is agreed (vendor `convmill/link/`, a
 
 ## Change log
 
+- 2026-12-17: Operation groups (A6): Job.groups (name, members, lock,
+  enabled). Unlocked groups are organizational; a locked group's enabled
+  members run together in authored order on each blank in every order
+  mode (by_tool places it by its first machining member's tool); a disabled
+  group suppresses its members. Program list column "Grp" (G1, G1L locked).
+
 - 2026-12-17: Append job (toolbar Append, exchange/append.py): equal
   geometry is shared, equal operations skipped, patterns remapped, new ids
   and unique names, one undo step.

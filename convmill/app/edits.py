@@ -153,6 +153,10 @@ def delete_operation(job: Job, oid: str) -> None:
     """Deleting an operation keeps its geometry (A4)."""
     job.operations = [o for o in job.operations if o.id != oid]
     job.approvals = [a for a in job.approvals if a.subject != oid]
+    for g in job.groups:
+        if oid in g.members:
+            g.members.remove(oid)
+    job.groups = [g for g in job.groups if g.members]
 
 
 def delete_feature(job: Job, fid: str) -> list:
@@ -225,3 +229,27 @@ def bulk_edit(job: Job, op_ids, changes) -> tuple:
         if touched:
             changed.append(oid)
     return changed, skipped
+
+
+# -- groups (A6) ----------------------------------------------------------
+def make_group(job: Job, op_ids, name: str = "", lock: bool = False):
+    """Group operations (taken out of any other group). Members keep the
+    job's order. Returns the group."""
+    from convmill.core.model import Group
+    ids = [o.id for o in job.operations if o.id in set(op_ids)]
+    if not ids:
+        raise ValueError("no operations to group")
+    for g in job.groups:
+        g.members = [m for m in g.members if m not in ids]
+    job.groups = [g for g in job.groups if g.members]
+    taken = {g.name for g in job.groups}
+    n = 1
+    while not name and f"Group {n}" in taken:
+        n += 1
+    g = Group(id=new_id("grp"), name=name or f"Group {n}", members=ids, lock=lock)
+    job.groups.append(g)
+    return g
+
+
+def ungroup(job: Job, gid: str) -> None:
+    job.groups = [g for g in job.groups if g.id != gid]

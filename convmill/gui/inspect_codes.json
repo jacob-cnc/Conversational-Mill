@@ -144,7 +144,13 @@
   "inspector.field_bulk_surface_z": 128,
   "inspector.b_delete_op": 129,
   "inspector.b_duplicate_op": 130,
-  "inspector.b_template_op": 131
+  "inspector.b_template_op": 131,
+  "inspector.b_group_ops": 132,
+  "inspector.box_group": 133,
+  "inspector.box_group.b_enabled": 134,
+  "inspector.box_group.b_lock": 135,
+  "inspector.box_group.b_ungroup": 136,
+  "inspector.box_group.field_name": 137
  },
  "P": {
   "program": 1,

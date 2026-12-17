@@ -59,6 +59,12 @@ class Inspector(QScrollArea):
         ids = [o.id for o in ops]
         panel.apply.connect(lambda ch: self.bulk.emit(ids, ch))
         lay.addWidget(panel)
+        gb = QPushButton(f"Group these {len(ops)} operations")
+        gb.setToolTip("Groups are organizational; lock one to keep its operations together "
+                      "in every order mode")
+        gb.setProperty("inspectKey", "group_ops")
+        gb.clicked.connect(lambda: self.request.emit("group_ops", ",".join(ids)))
+        lay.addWidget(gb)
         lay.addStretch(1)
         self.subject = ("bulk", tuple(ids))
 
@@ -159,6 +165,22 @@ class Inspector(QScrollArea):
                     key="settings")
         if ctx is not None:
             self._group(lay, "Effective values", self._effective(ctx, units))
+        grp = ws.job.group_of(op.id)
+        if grp is not None:
+            box = QWidget()
+            v = QVBoxLayout(box)
+            v.setContentsMargins(0, 0, 0, 0)
+            v.addWidget(self._form(grp, units))
+            names = [ws.job.operation(m).name for m in grp.members if ws.job.operation(m)]
+            members = QLabel(", ".join(names))
+            members.setWordWrap(True)
+            members.setObjectName("muted")
+            v.addWidget(members)
+            ub = QPushButton("Ungroup")
+            ub.setProperty("inspectKey", "ungroup")
+            ub.clicked.connect(lambda: self.request.emit("ungroup", grp.id))
+            v.addWidget(ub)
+            self._group(lay, "Group", box, key="group")
         row = QHBoxLayout()
         acts = (("Duplicate", "duplicate_op"), ("Delete", "delete_op"))
         if spec.category == "machining":

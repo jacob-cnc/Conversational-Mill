@@ -33,7 +33,8 @@ class Occurrence:
 
 
 def _enabled_ops(job: Job, only=None) -> list:
-    ops = [o for o in job.operations if o.enabled]
+    off = {m for g in job.groups if not g.enabled for m in g.members}
+    ops = [o for o in job.operations if o.enabled and o.id not in off]
     if only is not None:
         ops = [o for o in ops if o.id in only]
     return ops
@@ -61,54 +62,82 @@ def schedule(job: Job, only=None) -> list:
     if not places or not ops:
         return out
     mode = job.order_mode
+    units = _units(job, ops)
     if mode == "by_operation":
-        for op in ops:
-            for i in (range(1) if _once(op) else range(n)):
-                out.append(occ(op, i))
+        for unit in units:                     # a locked group runs blank by blank
+            for i in range(n):
+                for op in unit:
+                    if not (_once(op) and i):
+                        out.append(occ(op, i))
         return out
     if mode == "by_tool":
-        for segment, barrier in _segments(ops):
+        for segment, barrier in _segments(units):
             for group in _tool_groups(segment):
                 for i in range(n):
-                    for op in group:
-                        if _once(op) and i:
-                            continue
-                        out.append(occ(op, i))
+                    for unit in group:
+                        for op in unit:
+                            if _once(op) and i:
+                                continue
+                            out.append(occ(op, i))
             if barrier is not None:
                 for i in (range(1) if _once(barrier) else range(n)):
                     out.append(occ(barrier, i))
         return out
-    # by_blank (default)
+    # by_blank (default); a locked group's members still run together
+    flat = [op for unit in units for op in unit]
     for i in range(n):
-        for op in ops:
+        for op in flat:
             if _once(op) and i:
                 continue
             out.append(occ(op, i))
     return out
 
 
-def _segments(ops):
-    seg = []
+def _units(job: Job, ops) -> list:
+    """Ops as scheduling units: a locked group's enabled members form one
+    unit at its first member's place (barrier events never join a unit)."""
+    locked = {}
+    for g in job.groups:
+        if g.lock:
+            for m in g.members:
+                locked[m] = g.id
+    units, by_group = [], {}
     for op in ops:
-        if _is_barrier(op):
-            yield seg, op
+        gid = locked.get(op.id)
+        if gid is None or _is_barrier(op):
+            units.append([op])
+        elif gid in by_group:
+            by_group[gid].append(op)
+        else:
+            by_group[gid] = [op]
+            units.append(by_group[gid])
+    return units
+
+
+def _segments(units):
+    seg = []
+    for unit in units:
+        if len(unit) == 1 and _is_barrier(unit[0]):
+            yield seg, unit[0]
             seg = []
         else:
-            seg.append(op)
+            seg.append(unit)
     yield seg, None
 
 
 def _tool_groups(segment):
-    """Group by tool in order of first use. A non-barrier event travels with
-    the next machining operation (or the last group at the segment end)."""
+    """Units grouped by tool in order of first use (a locked group counts by
+    its first machining member). A non-barrier event travels with the next
+    machining unit (or the last group at the segment end)."""
     groups: dict = {}
     order = []
     pending = []
-    for op in segment:
-        if op.is_event:
+    for op in segment:                         # op: a unit (list of operations)
+        machining = [o for o in op if not o.is_event]
+        if not machining:
             pending.append(op)
             continue
-        key = op.tool
+        key = machining[0].tool
         if key not in groups:
             groups[key] = []
             order.append(key)

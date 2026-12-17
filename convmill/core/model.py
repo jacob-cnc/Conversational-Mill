@@ -150,6 +150,19 @@ class Stock(Record):
 
 
 @dataclass
+class Group(Record):
+    """Operations kept together (A6). Unlocked groups are organizational;
+    a locked group's enabled members run together, in authored order, on
+    each blank, whatever the order mode. A disabled group suppresses its
+    members."""
+    id: str = fld("", form=False)
+    name: str = fld("Group", label="Name", unit=TEXT)
+    members: list = fld(factory=list, form=False)     # op ids
+    lock: bool = fld(False, label="Keep together (lock)", unit=BOOL)
+    enabled: bool = fld(True, label="Enabled", unit=BOOL)
+
+
+@dataclass
 class Approval(Record):
     """An operator's acceptance of a finding, valid only while its inputs match."""
     code: str = fld("", form=False)
@@ -172,6 +185,7 @@ class Job(Record):
     clearance_z: Optional[float] = fld(0.5, label="Clearance Z", unit=LENGTH,
                                        help="Absolute Z for travel between operations")
     stock: Stock = fld(factory=Stock, record=Stock, form=True)
+    groups: list = fld(factory=list, record=Group, many=True, form=False)
     placements: list = fld(factory=list, record=Placement, many=True, form=False)
     features: list = fld(factory=list, record=Feature, many=True, form=False)
     operations: list = fld(factory=list, record=Operation, many=True, form=False)
@@ -193,6 +207,9 @@ class Job(Record):
 
     def users_of(self, fid: str) -> list:
         return [o for o in self.operations if fid in o.feature_ids]
+
+    def group_of(self, oid: str):
+        return next((g for g in self.groups if oid in g.members), None)
 
     def active_placements(self) -> list:
         return [p for p in self.placements if p.enabled]

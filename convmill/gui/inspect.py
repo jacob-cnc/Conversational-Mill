@@ -450,6 +450,7 @@ def _update_codes_main() -> int:
         names.update(assign_names(win))
     text = edits.add_feature(job, "text")         # kinds the demo job lacks
     edits.add_operation(job, "engrave", [text.id])
+    edits.make_group(job, [o.id for o in job.operations[:2]], "Codes group")
     win.reload_all()
     subjects = [("op", o.id) for o in job.operations] + [("f", f.id) for f in job.features]
     subjects.append(("ops", [o.id for o in job.operations if not o.is_event][:3]))

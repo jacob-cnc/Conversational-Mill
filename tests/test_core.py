@@ -294,3 +294,26 @@ def test_append_job_reuses_equal_geometry_and_skips_equal_operations():
     assert len(empty.features) == nf and len(empty.operations) == no
     ids = {f.id for f in empty.features}
     assert all(set(o.feature_ids) <= ids for o in empty.operations)
+
+
+def test_locked_group_runs_together_in_every_order_mode():
+    from convmill.app import edits
+    from convmill.planning.schedule import schedule
+    ws = bracket()
+    job = ws.job
+    ops = [o for o in job.operations if not o.is_event]
+    t1 = [o for o in ops if o.tool == ops[2].tool]           # e.g. pocket, bore, cut-out on T1
+    other = next(o for o in ops if o.tool != t1[0].tool and
+                 job.operations.index(o) > job.operations.index(t1[0]))
+    g = edits.make_group(job, [t1[0].id, other.id], "Pocket then other", lock=True)
+    for mode in ("by_blank", "by_operation", "by_tool"):
+        job.order_mode = mode
+        occ = schedule(job)
+        for pid in {o.placement_id for o in occ}:
+            seq = [o.op_id for o in occ if o.placement_id == pid]
+            i = seq.index(t1[0].id)
+            assert seq[i + 1] == other.id, mode
+    g.enabled = False                                         # suppressed group
+    assert all(o.op_id not in g.members for o in schedule(job))
+    edits.delete_operation(job, other.id)
+    assert job.groups[0].members == [t1[0].id]

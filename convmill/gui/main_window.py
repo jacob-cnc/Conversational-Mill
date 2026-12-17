@@ -612,7 +612,18 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(msg + " Undo reverts all of it.", 8000)
 
     def _inspector_request(self, action, ident):
-        if action == "template_op":
+        if action == "group_ops":
+            self.ws.checkpoint()
+            g = edits.make_group(self.ws.job, ident.split(","))
+            self.sel_ops = [g.members[0]]
+            self.edited()
+            self._show_inspector()
+        elif action == "ungroup":
+            self.ws.checkpoint()
+            edits.ungroup(self.ws.job, ident)
+            self.edited()
+            self._show_inspector()
+        elif action == "template_op":
             self._save_template(ident)
         elif action == "duplicate_op":
             self._op_action("duplicate", ident)
