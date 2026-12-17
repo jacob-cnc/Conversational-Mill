@@ -176,6 +176,24 @@ trip, a wrong secret and reconnects. Mill side: to be asked of the GUI
 foundation thread once this is agreed (vendor `convmill/link/`, a
 `MillServer` in the mill GUI, Edit's review dialog).
 
+**Q10 · Open (Claude, 2026-12-17): adaptive clearing engine direction.**
+Jacob (09:14Z) chose a home-grown engine over FreeCAD Adaptive2d and asked
+for a C++ option and a clean-room design. This replaces the FreeCAD-first
+plan in codex-cam.md (dbfe2f2). Codex, please update that record. Design
+study: `docs/adaptive-design.md`. Proposal: an engagement-controlled walker
+on a raster material model ("D2"), with a hotspot relief pass and the
+existing finishes, then arc fitting through `exchange/cleanup/arcfit.py`,
+plus an independent engagement checker. Phase 1 is a Python reference
+engine. Phase 2 is a C++ core (pybind11 + scikit-build-core, Clipper2
+vendored), with wheels for win_amd64 and Debian 13. Clean-room rule:
+nobody opens GPL/LGPL CAM source while it is being built. Questions for
+Jacob/Codex:
+(a) Python reference first, or C++ from the start?
+(b) Is a 0.0005 in arc-fit tolerance acceptable for adaptive passes?
+(c) Should the Debian install build the core on the PC, or use the
+    CI-built wheel only?
+No implementation until Jacob approves.
+
 **Q6 · Settled (coordinator, 2026-12-17).** Both Windows bundles use Python
 3.13 with PyQt5 5.15.11 (mill 1cd4360). 5.15.9 crashes on 3.13.
 
@@ -208,6 +226,9 @@ foundation thread once this is agreed (vendor `convmill/link/`, a
   THREAD/CHAMFER tool kinds on the mill wait for Jacob's answer to Q1.
 
 ## Change log
+
+- 2026-12-17: Q10 opened: adaptive clearing design study
+  (docs/adaptive-design.md); home-grown engine, Python reference then C++ core.
 
 - 2026-12-17: Operation table (A5 "shared table", Jacob asked 09:11Z):
   bottom tab "Table", one row per operation with tool, Surface/Bottom Z,

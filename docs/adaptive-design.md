@@ -1,0 +1,256 @@
+# Adaptive clearing: design study | 2026-12-17
+
+Status: **proposal, not approved.** Nothing here is built yet. Jacob picks a
+direction first (see "Decision asked" at the end).
+
+## Why this note exists
+
+- The P1d note (`docs/p1d-adaptive-rest.md`) proposed deferring adaptive, or
+  wrapping FreeCAD's LGPL `Adaptive2d` as a plug-in.
+- Codex then recorded (agent-sync/codex-cam.md, dbfe2f2) that Jacob wanted
+  adaptive this run, starting from FreeCAD Adaptive2d.
+- On 2026-12-17 09:14Z Jacob chose a **home-grown engine** instead. He asked
+  us to consider a C++ core and to learn from open-source adaptive work
+  without infringing its licences. This note replaces the FreeCAD-first
+  plan, and the "rejected alternative" line in the P1d note.
+
+## What "adaptive" has to mean for us
+
+These are the goals for the 3040, a light router-spindle machine:
+
+1. **Engagement limit.** The tool never wraps more than a set angle of uncut
+   material, such as 40° to 90°. It also never cuts a full-width slot,
+   except where the operator allows it (for example, the entry helix).
+2. **Full flute depth in one pass** where the tool allows it, at a small
+   radial step. Multi-depth is still offered for weak setups.
+3. **Smooth motion.** No sharp reversals in the cut. Links stay down inside
+   cleared material where that is safe, and lift otherwise.
+4. **Native arcs.** Output is G2/G3 plus lines, within a stated tolerance.
+   No 0.001 in point clouds.
+5. **Islands, open sides and optional stock**, the same inputs as today's
+   irregular pocket (`planning/strategies/area.py`).
+6. **Proof, not promise.** A separate checker re-simulates the final
+   arc-fitted path and reports the measured maximum engagement. Tests fail if
+   the limit is exceeded. If the engine is missing, the operation says so; it
+   never silently falls back to rings (C8).
+
+## Homebrew approaches compared (thought experiment)
+
+| # | Approach | Engagement control | Arcs out | Islands / stock | Compute | Build risk |
+|---|---|---|---|---|---|---|
+| A | **Offset rings + hotspot relief.** Today's rings at a small step, then find over-engaged spots (corners, ring-to-ring gaps) with the checker and add relief loops there | Bounded only where relief was added; peaks remain between fixes | Yes (rings are already arcs) | Yes, reuses current code | Low, Python is fine | Low |
+| B | **Medial-axis trochoids** (MATHSM idea, Elber, Cohen and Drake 2005). Circles travel along the pocket's medial axis, with radius set by the local width | Bounded by the loop pitch | Yes, mostly true arcs | Islands make the medial axis branchy; the branch order is hard | Medium | Medium-high: robust medial axis of lines and arcs is hard |
+| C | **Morphing spiral** (Bieterman and Sandstrom 2003; Abrahamsen 2014). One smooth spiral that grows from the centre to the wall | Smooth but not strictly limited, worst near sharp corners | Yes (lines plus arcs, G1 continuous) | One island is fine; several islands need bridges | Medium | Medium |
+| D | **Engagement-controlled walker** (the "adaptive" family: Freesteel, FreeCAD, commercial). Keep a model of material left. At each small step, turn the heading until the measured engagement hits the target | Best: measured at every step | No: dense polyline, fitted to arcs afterwards | Any region and any stock shape | High: thousands of steps, several trials each | High: stuck recovery, linking, region order |
+| D1 | D, with a **polygon** material model (Clipper boolean per step) | Exact area | as D | as D | Slowest, polygons grow notches | as D |
+| D2 | D, with a **raster** material model (bitmap of uncut cells, engagement read on the tool's rim) | Within one cell (D/100) | as D | as D | Steady, predictable, easy to port to C++ | as D, simpler data structure |
+
+How the thought experiment comes out:
+
+- **A** is the cheapest real improvement. But it patches a ring strategy and
+  never gives a constant load, so it isn't really adaptive. Worth keeping as
+  the **cleanup pass**: the leftover cusps and corners that D leaves are the
+  same "hotspots" A already fixes.
+- **B** writes beautiful arcs, but cuts a lot of air (often 30% to 50% of
+  the path) and needs a robust medial axis. That is a research project of
+  its own.
+- **C** suits open, island-free pockets, but it doesn't strictly limit
+  engagement. That is goal 1, so it isn't the core.
+- **D** is the only one that meets goals 1, 5 and 6 for every shape. **D2**
+  (raster) is the version we can write cleanly from first principles. Its
+  cost per step is flat and it ports to C++ almost line by line. It is also
+  deliberately different from the polygon-area method of the LGPL/GPL
+  implementations.
+
+**Recommended algorithm: D2 walker for the bulk, an A-style relief pass for
+leftovers, then the existing wall/floor finish.**
+
+## D2 walker in more detail (our own design)
+
+1. **Inputs:** the pocket `Region` (from `geometry/polygon.py`), tool
+   diameter, engagement target and limit, step length, arc tolerance,
+   optional stock region, and allowances.
+2. **Tool-centre region:** shrink the pocket by tool radius plus allowance
+   (Clipper). Material grid: cell size about D/100, clamped to a cell
+   budget (about 16 M cells). Cells outside the stock start cleared.
+3. **Seed:** pick the widest point (the largest inscribed circle, found from
+   a distance transform of the grid). Helix down there and clear a starter
+   circle. If the pocket has an open side or there's stock clearance, enter
+   from outside instead.
+4. **Walk:** at every step (about 2% to 5% of D), sample the tool's rim at a
+   few hundred angles. Engagement is the angle of rim that is on uncut
+   cells. Search the heading by bracketing and secant steps, starting from
+   the last heading, so that engagement ≈ target. Cap the turn rate. Stamp
+   the tool disc into the grid.
+5. **End of a pass:** a pass ends when engagement can't reach the target
+   inside the turn limit, or when the tool would leave the centre region.
+   Pick the next start as the nearest uncut frontier point. Link with the
+   tool down if the straight or arc link stays inside cleared cells with a
+   margin; otherwise retract, rapid and re-enter.
+6. **Finish:** an A-style relief pass for remaining islands of uncut cells
+   larger than a threshold, then the existing wall and floor finish passes.
+7. **Arc fitting:** the dense walker path goes through the same arc fitter
+   the DXF import uses (`exchange/cleanup/arcfit.py`), with a tolerance of
+   about 0.0005 in. Helix entries and relief loops are emitted as true arcs
+   from the start.
+8. **Check:** an independent re-simulation of the fitted path, with its own
+   grid that shares no code with the walker. Report the maximum and the 95th
+   percentile of engagement, and the length cut in air. Tests assert the
+   limit holds.
+
+## Python or a C++ core?
+
+Quick timing on this container (throwaway benchmark, 4 cores, not kept):
+
+- pyclipper, a tool circle intersected with a 600-vertex region: **about
+  76 µs per call**. Real cleared regions grow to thousands of vertices, so
+  expect several times that.
+- numpy raster, rim engagement plus a disc stamp per step: **about 54 µs per
+  step**.
+- A 3 in × 3 in pocket with a 1/4 in tool at a 10% step is about 360 in of
+  path. That's about 36,000 steps at 0.01 in, times about 4 heading trials:
+  **D2 in Python is about 10 to 20 s, D1 in Python is minutes**. A 12 in ×
+  12 in pocket is 16 times that.
+- The same loop in C++ (no interpreter overhead, cache-friendly bitmap)
+  should be one to two orders of magnitude faster. Then regenerating while
+  editing feels instant.
+
+**Recommendation:** Python reference first, then a C++ core.
+
+- **Phase 1:** the whole D2 engine in Python with numpy. It's quicker to tune,
+  becomes the **test oracle**, and remains as the fallback (labelled "slow
+  engine" in the UI, never silent).
+- **Phase 2:** port only the walker loop (steps 2 to 5) to C++. The Python
+  side keeps seeding policy, linking decisions, arc fitting and the checker.
+  Parity tests compare the two engines on fixed fixtures.
+- The Python code is written C++-ready from day one: flat arrays, no Python
+  objects in the inner loop, and a small, explicit state struct.
+
+Considered and not chosen for the core:
+
+- **Numba:** it adds about 100 MB of LLVM to the exe and compiles at first
+  run.
+- **Cython:** workable, but no better than C++ for this, and less reusable.
+- **Rust (PyO3 + `cavalier_contours`, MIT/Apache):** arc-native offsets are
+  attractive, but it adds a second toolchain. `cavalier_contours` stays on
+  the list as a possible arc-exact offset library later.
+
+### Packaging the C++ core
+
+- **Layout:** `native/` in this repo is its own small package,
+  `convmill-adaptive-core`. It has CMake, **pybind11** and
+  **scikit-build-core**. Clipper2 (Boost licence) is vendored at a pinned
+  tag, for the region shrink and seed.
+- **Windows:** a CI job builds a `cp313-win_amd64` wheel with MSVC (cp311
+  too, for the lathe PC). The PyInstaller job installs that wheel before
+  freezing. The `.pyd` is picked up automatically because `convmill` imports
+  it. Exe size grows by well under 1 MB.
+- **Debian 13:** two routes, both kept.
+  - `install.sh` builds the core in the venv when `build-essential`,
+    `cmake`, `python3-dev` and `pybind11-dev` are present (all packaged in Debian).
+  - Otherwise CI publishes a `cp313-manylinux_x86_64` wheel. It can be copied
+    to the offline mill PC.
+- **Missing core:** `convmill doctor` and the operation panel show "adaptive:
+  Python engine (slow)". If numpy is also missing, adaptive is shown as
+  unavailable.
+- **CI:** both wheels are built on every push that touches `native/`. Parity
+  tests run on both platforms (C8).
+
+## Fit with the existing code
+
+- **New package `convmill/geometry/adaptive/`.**
+  - `engine.py` is the facade: `available()`, `engine_name()` and
+    `plan(region, params) -> AdaptiveResult`.
+  - `walker_py.py` is the reference engine. `check.py` is the independent
+    checker.
+  - Input is a `polygon.Region`. Output is a list of passes, each a
+    `geometry.path.Path` of `Line`/`Arc` with a link kind (`down` or `lift`),
+    plus stats.
+  - The native module only sees numpy float arrays, never pyclipper or
+    `Path` objects. That keeps the replaceable-interface rule: pyclipper
+    could be swapped for Clipper2 bindings without touching the core.
+- **Planning:** pockets get a new strategy, `adaptive`, next to the
+  concentric and ring strategies in `planning/strategies/area.py`.
+  - It reuses that file's entries (the helix at the seed), depth stepping,
+    wall and floor finishes and rest inputs.
+  - Moves are emitted as `Feed`/`ArcMove` with `CUT` and `LINK` purposes,
+    and `Rapid` for lifted links. Preview, the post, the line map and
+    the material sim need no changes.
+- **New operation fields:**
+  - engagement target and limit (degrees)
+  - optimal load (stepover equivalent, % of D)
+  - step length
+  - keep-down link margin
+  - full-depth or multi-depth
+  - arc tolerance
+  - minimum leftover to relieve
+
+  All of them go through the existing field registry and F12 codes.
+- **Validation:** an error when the checker's measured engagement is over
+  the limit. A warning when the arc fit couldn't meet its tolerance, or when
+  air-cut length is high.
+
+## Licence hygiene (clean-room rules)
+
+- **No copying, no paraphrasing.** No code, comments, structure or constants
+  are copied or paraphrased from FreeCAD `Adaptive.cpp`, libactp/Freesteel,
+  PyCAM, OpenCAMLib or any other GPL/LGPL CAM code. The implementer does not
+  open those sources while the engine is being built. The P1d note
+  described FreeCAD only from file metadata: path, licence header and size.
+- **Allowed inputs:**
+  - published papers (listed below)
+  - public user documentation and descriptions of adaptive clearing
+  - our own experiments
+  - libraries under permissive licences: Clipper2 (BSL-1.0), pybind11
+    (BSD-3), numpy (BSD-3) and, optionally, cavalier_contours (MIT/Apache).
+
+  Each is recorded in `docs/adaptive/SOURCES.md` with the date read.
+- **Licensing:** the core is MIT like the app. Third-party notices are
+  bundled in the exe and the Debian install.
+- **Patents:** algorithms aren't covered by copyright, but commercial
+  adaptive and dynamic-milling products hold method patents. Some of the
+  early ones are likely expired by now, but not all. This is a personal
+  shop tool, not a product for sale, so the practical risk is low. Still,
+  we design from first principles, and we write down where each idea came
+  from. This is not legal advice. If the app is ever distributed
+  commercially, it should get a proper review.
+
+## Rough effort
+
+Measured in Claude work sessions of a few hours each, plus Jacob's review.
+
+| Phase | Scope | Size | Effort |
+|---|---|---|---|
+| 1 | Python D2 engine, checker, `adaptive` strategy, fields, tests on fixtures (square, L-shape, island, open side, stock) | ~1,500 to 2,000 lines | 1 to 2 sessions |
+| 1b | Relief pass (A) for leftovers, tuning of links | ~400 lines | 0.5 session |
+| 2 | C++ walker, pybind11 module, Windows and Debian wheels in CI, parity tests, PyInstaller wiring | ~1,200 lines C++ + build | 1 to 2 sessions; the main risk is CI |
+| 3 | Tuning on the real 3040: feeds, engagement targets, chip load | n/a | after commissioning |
+
+A person working alone would need about 2 to 4 weeks for phases 1 and 2.
+
+## Sources (ideas only)
+
+- G. Elber, E. Cohen, S. Drake, "MATHSM: medial axis transform toward high
+  speed machining of pockets", *Computer-Aided Design* 37 (2005).
+  https://gershon.cs.technion.ac.il/papers/hsm.pdf
+- M. Bieterman, D. Sandstrom, "A curvilinear tool-path method for pocket
+  machining", *J. Manuf. Sci. Eng.* (2003). Overview:
+  https://mmsonline.com/articles/curvilinear-tool-paths-for-pocket-machining
+- M. Abrahamsen, "Spiral toolpaths for high-speed machining of 2D pockets
+  with or without islands" (2014). https://arxiv.org/abs/1412.5034
+- Clipper2 (BSL-1.0); pyclipr, Clipper2 Python bindings (BSL-1.0):
+  https://pypi.org/project/pyclipr/
+- cavalier_contours (MIT/Apache-2.0):
+  https://github.com/jbuckmccready/cavalier_contours
+- pybind11 build guide: https://pybind11.readthedocs.io/en/stable/compiling.html;
+  scikit-build-core: https://scikit-build-core.readthedocs.io/
+
+## Decision asked
+
+1. **Recommended:** D2 walker. Phase 1 is a Python reference. Phase 2 is
+   the C++ core with pybind11, wheels for Windows and Debian.
+2. D2 walker written in C++ from the start, with no Python reference engine.
+   Faster at the end, slower to tune, and no oracle for testing.
+3. Offset rings with hotspot relief only (approach A), in Python. Fast to
+   build, but not truly adaptive.
+4. Keep adaptive deferred until the machine is commissioned.
