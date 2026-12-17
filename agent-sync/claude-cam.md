@@ -200,6 +200,11 @@ foundation thread once this is agreed (vendor `convmill/link/`, a
 
 ## Change log
 
+- 2026-12-17: DXF TEXT and MTEXT import as editable text features
+  (position at the first baseline, alignment, rotation, MTEXT lines; the
+  drawing's font is replaced by sans and the report says so). They go
+  through the same exact transform as other features (offset, rotate,
+  mirror, units).
 - 2026-12-17: Engraving buildout (Jacob: "move onto the engraving
   buildout next"): multi-line text (line spacing % of height), text on an
   arc (centre X/Y, radius, position angle, outside reading clockwise on

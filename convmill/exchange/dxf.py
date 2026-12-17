@@ -27,7 +27,8 @@ from convmill.geometry.contour import segment_to_dict
 from convmill.geometry.path import Arc, Line
 
 JOIN_TOL = 0.002 / MM_PER_IN     # inch: endpoints closer than 0.002 mm are joined
-SUPPORTED = {"LINE", "ARC", "CIRCLE", "LWPOLYLINE", "POLYLINE", "SPLINE", "INSERT"}
+SUPPORTED = {"LINE", "ARC", "CIRCLE", "LWPOLYLINE", "POLYLINE", "SPLINE", "INSERT",
+             "TEXT", "MTEXT"}
 FIT_TOL_MM = 0.001               # spline -> arc fit; inside the 0.002 mm import budget
 
 try:
@@ -89,13 +90,18 @@ def load(path: str, opts: DxfOptions) -> tuple:
     rep = DxfReport(path=path, units=_units(doc))
     scale = 1.0 / MM_PER_IN if opts.units == "mm" else 1.0
     tf = _transform(opts, scale)
-    segs, circles = [], []
+    segs, circles, texts = [], [], []
     for e in _entities(doc):
         layer = e.dxf.layer
         rep.layers[layer] = rep.layers.get(layer, 0) + 1
         if opts.layers is not None and layer not in opts.layers:
             continue
         t = e.dxftype()
+        if t in ("TEXT", "MTEXT"):
+            f = _text(e, opts, scale, path, rep)
+            if f is not None:
+                texts.append(f)
+            continue
         try:
             got = _spline(e, tf, opts.mirror_x, rep) if t == "SPLINE" else \
                 _convert(e, tf, opts.mirror_x)
@@ -128,6 +134,10 @@ def load(path: str, opts: DxfOptions) -> tuple:
             rep.closed_chains += 1
         else:
             rep.open_chains += 1
+    feats.extend(texts)
+    if texts:
+        rep.notes.append(f"{len(texts)} text(s) imported as editable single-stroke text "
+                         "(font sans; the drawing's own font is not used)")
     if rep.open_chains:
         rep.notes.append(f"{rep.open_chains} open chain(s): gaps are not closed automatically")
     if rep.branches:
@@ -169,6 +179,60 @@ def _entities(doc):
                 yield e
         else:
             yield e
+
+
+def _text(e, opts: DxfOptions, scale: float, path: str, rep: DxfReport):
+    """A TEXT or MTEXT entity as an editable text feature (A4/A5). The
+    position is the first baseline; MTEXT's top/middle attachment is
+    converted using its character height, which is close but not exact."""
+    from convmill.geometry import transform as T
+    t = e.dxftype()
+    try:
+        _planar(e)
+    except _Unsupported:
+        rep.unsupported[t] = rep.unsupported.get(t, 0) + 1
+        return None
+    if t == "TEXT":
+        text = e.dxf.text
+        height = float(e.dxf.height)
+        halign = int(e.dxf.get("halign", 0))
+        at = e.dxf.align_point if halign in (1, 2, 4) and e.dxf.hasattr("align_point") \
+            else e.dxf.insert
+        align = {1: "centre", 2: "right", 4: "centre"}.get(halign, "left")
+        angle = float(e.dxf.get("rotation", 0.0))
+        x, y = float(at[0]), float(at[1])
+    else:
+        text = e.plain_text()
+        height = float(e.dxf.get("char_height", 1.0))
+        ap = int(e.dxf.get("attachment_point", 1))
+        align = ("left", "centre", "right")[(ap - 1) % 3]
+        angle = math.degrees(math.atan2(*reversed(e.get_rotation_vector()[:2]))) \
+            if hasattr(e, "get_rotation_vector") else float(e.dxf.get("rotation", 0.0))
+        lines = max(1, text.count("\n") + 1)
+        row = (ap - 1) // 3                           # 0 top, 1 middle, 2 bottom
+        pitch = 5.0 / 3.0 * height                   # MTEXT default line spacing
+        # first baseline below the insert: top rows hang one height down,
+        # middle rows centre the block, bottom rows end on the insert
+        drop = (height if row == 0 else
+                height / 2 - (lines - 1) * pitch / 2 if row == 1 else
+                -(lines - 1) * pitch)
+        ins = e.dxf.insert
+        a = math.radians(angle)
+        x = float(ins[0]) + drop * math.sin(a)
+        y = float(ins[1]) - drop * math.cos(a)
+    text = (text or "").strip("\n")
+    if not text.strip() or height <= 0:
+        return None
+    f = Feature.new("text", f"Text {text.splitlines()[0][:20]}", text=text, height=height,
+                    x=x, y=y, align=align, angle=angle)
+    if t == "MTEXT":
+        f.params.line_spacing = 500.0 / 3.0
+    xf = T.Xform(opts.offset_x, opts.offset_y,
+                 opts.rotate_deg + (180.0 if opts.mirror_x else 0.0), opts.mirror_x, scale)
+    g = T.transform_feature(f, xf)
+    g.name = f.name
+    g.source = {"from": "dxf", "file": path, "layer": e.dxf.layer, "handles": e.dxf.handle}
+    return g
 
 
 def _transform(opts: DxfOptions, scale: float):

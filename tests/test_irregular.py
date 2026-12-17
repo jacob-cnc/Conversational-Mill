@@ -31,7 +31,9 @@ def test_dxf_units_chains_and_report(tmp_path):
     drawing(str(p))
     feats, rep = load(str(p), DxfOptions(units="mm"))
     assert rep.units == "mm" and rep.circles == 1 and rep.closed_chains == 2
-    assert rep.open_chains == 1 and rep.unsupported == {"TEXT": 1}
+    assert rep.open_chains == 1 and rep.unsupported == {}
+    (txt,) = [f for f in feats if f.kind == "text"]
+    assert txt.params.text == "x" and txt.params.height == pytest.approx(2.5 / 25.4)
     circle = next(f for f in feats if f.kind == "circle")
     assert circle.params.diameter == pytest.approx(6 / 25.4)
     arc = next(s for f in feats if f.kind == "contour" for s in f.params.segments
@@ -224,3 +226,22 @@ def test_text_multiline_and_arc_layouts_transform_exactly():
         want = [t.point(*q) for s in strokes_of(arc) for q in s]
         got = [q for s in strokes_of(g.params) for q in s]
         assert max(abs(x - u) + abs(y - v) for (x, y), (u, v) in zip(want, got)) < 1e-9
+
+
+def test_dxf_text_and_mtext_become_editable_text(tmp_path):
+    p = tmp_path / "t.dxf"
+    doc = ezdxf.new(units=1)
+    msp = doc.modelspace()
+    t = msp.add_text("PART 7", height=0.25, rotation=30, dxfattribs={"layer": "ENG"})
+    t.set_placement((2, 1), align=ezdxf.enums.TextEntityAlignment.BOTTOM_CENTER)
+    msp.add_mtext("LINE ONE\\PLINE TWO", dxfattribs={"char_height": 0.2,
+                                                     "insert": (0, 3), "attachment_point": 1})
+    doc.saveas(str(p))
+    feats, rep = load(str(p), DxfOptions(units="inch", offset_x=1.0))
+    a = next(f for f in feats if f.params.text == "PART 7")
+    assert (a.params.x, a.params.y) == pytest.approx((3.0, 1.0))
+    assert a.params.align == "centre" and a.params.angle == pytest.approx(30.0)
+    b = next(f for f in feats if f.kind == "text" and "LINE ONE" in f.params.text)
+    assert b.params.text == "LINE ONE\nLINE TWO"
+    assert (b.params.x, b.params.y) == pytest.approx((1.0, 2.8))   # first baseline
+    assert a.source["layer"] == "ENG" and not rep.unsupported
