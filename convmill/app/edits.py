@@ -83,6 +83,30 @@ def duplicate_feature(job: Job, fid: str) -> Feature:
     return copy
 
 
+def pattern_feature(job: Job, fid: str, xforms, label: str, add_to_ops: bool = True) -> list:
+    """Copies of a feature, one per transform (geometry/transform.py).
+
+    Copies go right after the original, named "<name> (2)", "(3)"...; with
+    ``add_to_ops`` every operation that used the original also gets them,
+    so an array is machined without re-picking geometry.
+    """
+    from convmill.geometry.transform import transform_feature
+    src = job.feature(fid)
+    copies = []
+    for i, t in enumerate(xforms, start=2):
+        c = transform_feature(src, t)
+        c.name = f"{src.name} ({i})"
+        c.source = {"from": label, "of": src.id, "transform": t.to_dict()}
+        copies.append(c)
+    at = job.features.index(src) + 1
+    job.features[at:at] = copies
+    if add_to_ops:
+        for op in job.users_of(fid):
+            k = op.feature_ids.index(fid) + 1
+            op.feature_ids[k:k] = [c.id for c in copies]
+    return copies
+
+
 def make_independent(job: Job, oid: str, fid: str) -> Feature:
     """Give one operation its own copy of a shared feature."""
     copy = duplicate_feature(job, fid)

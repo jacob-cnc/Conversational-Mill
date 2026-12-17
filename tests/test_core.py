@@ -117,3 +117,22 @@ def test_schedule_counts_and_by_tool_grouping():
     # A, B (T1) then D (T2) before the barrier; C after it
     assert seq.index("P") > max(i for i, x in enumerate(seq) if x in ("A", "B", "D"))
     assert min(i for i, x in enumerate(seq) if x == "C") > seq.index("P")
+
+
+def test_duplicate_patterns_add_copies_to_operations():
+    from convmill.app import edits
+    from convmill.geometry import transform as T
+    from convmill.geometry.features import points_of
+    ws = bracket()
+    job = ws.job
+    holes = next(f for f in job.features if f.kind in ("points", "bolt_circle", "grid"))
+    users = job.users_of(holes.id)
+    before = points_of(holes)
+    copies = edits.pattern_feature(job, holes.id, [T.mirror_about_y(0.0)], "mirror")
+    assert all(copies[0].id in op.feature_ids for op in users)
+    mirrored = sorted((round(x, 9), round(y, 9)) for x, y in points_of(copies[0]))
+    assert mirrored == sorted((round(-x, 9), round(y, 9)) for x, y in before)
+    grid = edits.pattern_feature(job, holes.id, T.grid(2, 2, 1.0, 1.0), "grid", add_to_ops=False)
+    assert len(grid) == 3 and not any(c.id in users[0].feature_ids for c in grid)
+    plan, _ = ws.check()
+    assert plan.op_moves                                  # still plans with the extra copies

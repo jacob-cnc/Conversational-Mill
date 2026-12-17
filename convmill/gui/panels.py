@@ -109,7 +109,7 @@ class GeometryPanel(QWidget):
             lambda: self.selected.emit([i.data(ROLE_ID) for i in self.list.selectedItems()]))
         lay.addWidget(self.list, 1)
         row = QHBoxLayout()
-        for label, act in (("Duplicate", "duplicate"), ("Delete", "delete")):
+        for label, act in (("Duplicate…", "duplicate"), ("Delete", "delete")):
             b = QPushButton(label)
             b.clicked.connect(lambda _=False, a=act: self._act(a))
             row.addWidget(b)

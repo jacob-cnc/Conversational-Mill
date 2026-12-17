@@ -1,0 +1,127 @@
+"""Duplicate with options: copy with offset, linear array, grid array,
+circular pattern, mirror about the X or Y axis (Jacob, 2026-12-17).
+
+The dialog only collects numbers; geometry/transform.py builds the copies
+and app/edits.pattern_feature adds them as one undo step.
+"""
+
+from __future__ import annotations
+
+from PyQt5.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox,
+                             QFormLayout, QLabel, QSpinBox, QStackedWidget, QVBoxLayout,
+                             QWidget)
+
+from convmill.core.units import LENGTH, from_display, suffix
+from convmill.geometry import transform as T
+
+MODES = (("copy", "Copy with offset"), ("linear", "Linear array"), ("grid", "Grid array"),
+         ("circular", "Circular pattern"), ("mirror", "Mirror"))
+
+
+class PatternDialog(QDialog):
+    def __init__(self, feature, units: str, used_by: int, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(f"Duplicate {feature.name}")
+        self.setMinimumWidth(440)
+        self.units = units
+        lay = QVBoxLayout(self)
+        self.mode = QComboBox()
+        for key, label in MODES:
+            self.mode.addItem(label, key)
+        top = QFormLayout()
+        top.addRow("Duplicate as", self.mode)
+        lay.addLayout(top)
+
+        self.pages = QStackedWidget()
+        lay.addWidget(self.pages)
+        u = suffix(LENGTH, units)
+
+        def length(v=0.0):
+            s = QDoubleSpinBox()
+            s.setRange(-10000, 10000)
+            s.setDecimals(4 if units == "inch" else 3)
+            s.setSuffix(f" {u}")
+            s.setValue(v)
+            s.valueChanged.connect(self._summary)
+            return s
+
+        def count(v, lo=1):
+            s = QSpinBox()
+            s.setRange(lo, 500)
+            s.setValue(v)
+            s.valueChanged.connect(self._summary)
+            return s
+
+        def page(rows):
+            w = QWidget()
+            f = QFormLayout(w)
+            for label, widget in rows:
+                f.addRow(label, widget)
+            self.pages.addWidget(w)
+
+        self.copy_dx, self.copy_dy = length(), length()
+        page((("Offset X", self.copy_dx), ("Offset Y", self.copy_dy)))
+        self.lin_n, self.lin_dx, self.lin_dy = count(3), length(1.0), length()
+        page((("Copies", self.lin_n), ("Spacing X", self.lin_dx), ("Spacing Y", self.lin_dy)))
+        self.grid_c, self.grid_r = count(3), count(2)
+        self.grid_dx, self.grid_dy = length(1.0), length(1.0)
+        page((("Columns", self.grid_c), ("Rows", self.grid_r),
+              ("Spacing X", self.grid_dx), ("Spacing Y", self.grid_dy)))
+        self.cir_n = count(6, lo=2)
+        self.cir_cx, self.cir_cy = length(), length()
+        self.cir_total = QDoubleSpinBox()
+        self.cir_total.setRange(-360, 360)
+        self.cir_total.setValue(360)
+        self.cir_total.setSuffix(" deg")
+        self.cir_total.valueChanged.connect(self._summary)
+        page((("Instances (with original)", self.cir_n), ("Centre X", self.cir_cx),
+              ("Centre Y", self.cir_cy), ("Total angle", self.cir_total)))
+        self.mir_axis = QComboBox()
+        self.mir_axis.addItem("About the X axis (flip Y)", "x")
+        self.mir_axis.addItem("About the Y axis (flip X)", "y")
+        self.mir_at = length()
+        self.mir_axis.currentIndexChanged.connect(self._summary)
+        page((("Mirror", self.mir_axis), ("Axis at", self.mir_at)))
+
+        self.add_ops = QCheckBox(f"Add the copies to the {used_by} operation(s) using it")
+        self.add_ops.setChecked(used_by > 0)
+        self.add_ops.setEnabled(used_by > 0)
+        lay.addWidget(self.add_ops)
+        self.info = QLabel()
+        self.info.setObjectName("muted")
+        self.info.setWordWrap(True)
+        lay.addWidget(self.info)
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        lay.addWidget(buttons)
+        self.mode.currentIndexChanged.connect(self.pages.setCurrentIndex)
+        self.mode.currentIndexChanged.connect(self._summary)
+        self._summary()
+
+    def _len(self, box) -> float:
+        return from_display(box.value(), LENGTH, self.units)
+
+    def label(self) -> str:
+        return self.mode.currentData()
+
+    def xforms(self) -> list:
+        m = self.mode.currentData()
+        if m == "copy":
+            return [T.Xform(self._len(self.copy_dx), self._len(self.copy_dy))]
+        if m == "linear":
+            return T.linear(self.lin_n.value(), self._len(self.lin_dx), self._len(self.lin_dy))
+        if m == "grid":
+            return T.grid(self.grid_c.value(), self.grid_r.value(),
+                          self._len(self.grid_dx), self._len(self.grid_dy))
+        if m == "circular":
+            n, total = self.cir_n.value(), self.cir_total.value()
+            step = total / n if abs(abs(total) - 360) < 1e-9 else total / (n - 1)
+            return T.circular(n, self._len(self.cir_cx), self._len(self.cir_cy), step)
+        at = self._len(self.mir_at)
+        return [T.mirror_about_x(at) if self.mir_axis.currentData() == "x" else T.mirror_about_y(at)]
+
+    def _summary(self, *_):
+        n = len(self.xforms())
+        self.info.setText(f"Creates {n} cop{'y' if n == 1 else 'ies'}. Undo removes them "
+                          "all at once.")

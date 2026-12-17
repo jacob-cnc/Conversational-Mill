@@ -22,6 +22,7 @@ from convmill.app.workspace import GenerationBlocked, OutputConflict, Workspace
 from convmill.core import registry
 from convmill.core.persistence import JobFileError
 from convmill.core.units import fmt
+from convmill.geometry.features import GeometryIncomplete
 from convmill.gui import inspect, style
 from convmill.gui.inspector import Inspector
 from convmill.gui.panels import FindingsPanel, GeometryPanel, ProgramPanel, SetupPanel
@@ -468,8 +469,21 @@ class MainWindow(QMainWindow):
     def _feature_action(self, action, fid):
         job = self.ws.job
         if action == "duplicate":
-            self.ws.checkpoint()
-            self.sel_features = [edits.duplicate_feature(job, fid).id]
+            from convmill.gui.pattern_dialog import PatternDialog
+            f = job.feature(fid)
+            dlg = PatternDialog(f, job.display_units, len(job.users_of(fid)), self)
+            if dlg.exec_() != PatternDialog.Accepted:
+                return
+            try:
+                xforms = dlg.xforms()
+                self.ws.checkpoint()
+                copies = edits.pattern_feature(job, fid, xforms, dlg.label(),
+                                               dlg.add_ops.isChecked())
+            except GeometryIncomplete as e:
+                QMessageBox.warning(self, "Duplicate", f"{f.name} needs its values first "
+                                    f"({', '.join(e.fields)}) to be turned or mirrored.")
+                return
+            self.sel_features = [c.id for c in copies[-1:]]
         elif action == "delete":
             users = job.users_of(fid)
             if users:

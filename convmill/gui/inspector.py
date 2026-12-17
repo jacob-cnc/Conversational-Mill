@@ -253,7 +253,7 @@ class Inspector(QScrollArea):
         t.setObjectName("muted")
         lay.addWidget(t)
         row = QHBoxLayout()
-        for label, act in (("Duplicate", "duplicate_feature"), ("Delete", "delete_feature")):
+        for label, act in (("Duplicate…", "duplicate_feature"), ("Delete", "delete_feature")):
             b = QPushButton(label)
             b.clicked.connect(lambda _=False, a=act: self.request.emit(a, f.id))
             row.addWidget(b)

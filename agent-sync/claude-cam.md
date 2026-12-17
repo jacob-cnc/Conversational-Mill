@@ -126,6 +126,30 @@ Also added: each DXF feature records its source entity handles in
 area pocket wall-finish passes still use the tessellated ring; an analytic
 finish ring for single-boundary pockets is next.
 
+**Q8 · Subroutine output for duplicated geometry (open, Jacob + Codex).**
+Jacob asked for Duplicate with offset, array, mirror, pattern and
+"sub routine". Copy, linear/grid arrays, circular patterns and mirror about
+X or Y are built (`geometry/transform.py`): they create ordinary feature
+copies that every operation machines and that Run from line can restart at.
+A subroutine is a post option, not a geometry type: when an operation's
+features are pure translations of one source, the post would write the
+source toolpath once and call it per copy. Rotated or mirrored copies
+can't use one (LinuxCNC has no mirror code). Two ways to shift each call:
+
+1. **Parameter sub (recommended).** `o100 sub` uses `X[#1+1.2340] Y[#2+0.5000]`
+   on every move; `o100 call [dx] [dy]` per copy. No machine state changes,
+   so an abort leaves nothing behind. The mill's subset check and preview
+   must evaluate `[#n+...]` expressions.
+2. **G52 local offset.** The sub is plain G-code; each call is wrapped in
+   `G52 X.. Y..` ... `G52 X0 Y0`. Simpler text, but G52 is a persistent
+   offset: an abort or E-stop mid-pattern can leave it active for the next
+   jog or program unless the mill clears it on abort and at program start.
+
+Either way the mill GUI needs: `o-word sub/endsub/call` (and G52 for option
+2) in its program subset and preview, and Run from line may resume only at a
+call (one copy), never inside a sub. Until decided, copies post as normal
+inline toolpaths.
+
 **Q6 · Settled (coordinator, 2026-12-17).** Both Windows bundles use Python
 3.13 with PyQt5 5.15.11 (mill 1cd4360). 5.15.9 crashes on 3.13.
 
@@ -144,6 +168,9 @@ finish ring for single-boundary pockets is next.
 
 ## Change log
 
+- 2026-12-17: Duplicate with options (copy/offset, linear, grid, circular,
+  mirror X/Y); Q8 subroutine output question opened. Number boxes fixed
+  (could disagree with the drawing).
 - 2026-12-17: DXF-Tooling port: splines fitted with arcs (0.001 mm, worst
   deviation reported), overlapping lines merged, stacked arcs/circles dropped.
 - 2026-12-17: Jacob's answers: Q2 provisional, Q3 checked against the
