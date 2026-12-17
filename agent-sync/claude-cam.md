@@ -200,6 +200,11 @@ foundation thread once this is agreed (vendor `convmill/link/`, a
 
 ## Change log
 
+- 2026-12-17: Operation templates (named JSON in app data/templates):
+  kind, tool number, feeds/speed, feed start/retract references and kind
+  settings; never surface/bottom Z or thread/chamfer sizes. + Operation >
+  From template / Delete template; inspector "Save as template...".
+
 - 2026-12-17: Bulk edit (P3): select several operations to set or scale
   XY/plunge feed and spindle (absolute or percent) and set or shift Surface
   and Bottom Z; one undo step; blank values are skipped and listed.

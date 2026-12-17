@@ -141,7 +141,10 @@
   "inspector.field_bulk_feed_plunge": 125,
   "inspector.field_bulk_feed_xy": 126,
   "inspector.field_bulk_rpm": 127,
-  "inspector.field_bulk_surface_z": 128
+  "inspector.field_bulk_surface_z": 128,
+  "inspector.b_delete_op": 129,
+  "inspector.b_duplicate_op": 130,
+  "inspector.b_template_op": 131
  },
  "P": {
   "program": 1,

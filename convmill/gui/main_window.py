@@ -12,12 +12,12 @@ import os
 
 from PyQt5.QtCore import QSettings, Qt, QTimer
 from PyQt5.QtGui import QKeySequence
-from PyQt5.QtWidgets import (QAction, QApplication, QComboBox, QFileDialog, QLabel, QMainWindow, QMenu,
+from PyQt5.QtWidgets import (QAction, QApplication, QComboBox, QFileDialog, QInputDialog, QLabel, QMainWindow, QMenu,
                              QMessageBox, QPlainTextEdit, QSplitter, QTabWidget, QToolButton,
                              QWidget, QVBoxLayout, QHBoxLayout, QPushButton)
 
 from convmill import APP_NAME, __version__
-from convmill.app import edits, handoff, storage
+from convmill.app import edits, handoff, storage, templates
 from convmill.app.workspace import GenerationBlocked, OutputConflict, Workspace
 from convmill.core import registry
 from convmill.core.persistence import JobFileError
@@ -116,13 +116,8 @@ class MainWindow(QMainWindow):
         geo_menu.addAction("Import CSV points...", self.import_csv)
         self._menu_button(tb, "+ Geometry", geo_menu)
         op_menu = QMenu(self)
-        for k in registry.operation_kinds():
-            if k.category == "machining":
-                op_menu.addAction(k.label, lambda kind=k.kind: self.add_operation(kind))
-        op_menu.addSeparator()
-        for k in registry.operation_kinds():
-            if k.category == "event":
-                op_menu.addAction(k.label, lambda kind=k.kind: self.add_operation(kind))
+        op_menu.aboutToShow.connect(lambda m=op_menu: self._fill_op_menu(m))
+        self._fill_op_menu(op_menu)
         self._menu_button(tb, "+ Operation", op_menu)
         tb.addSeparator()
 
@@ -451,6 +446,68 @@ class MainWindow(QMainWindow):
         self.inspector.show_feature(self.ws, f)
         self.edited(rebuild=False)
 
+    def _fill_op_menu(self, menu):
+        """Kinds, events and saved templates (re-read each time it opens)."""
+        menu.clear()
+        for k in registry.operation_kinds():
+            if k.category == "machining":
+                menu.addAction(k.label, lambda kind=k.kind: self.add_operation(kind))
+        menu.addSeparator()
+        for k in registry.operation_kinds():
+            if k.category == "event":
+                menu.addAction(k.label, lambda kind=k.kind: self.add_operation(kind))
+        menu.addSeparator()
+        sub = menu.addMenu("From template")
+        drop = menu.addMenu("Delete template")
+        found = templates.TemplateStore().all()
+        for t in found:
+            label = registry.operation_kind(t["kind"]).label
+            sub.addAction(f"{t['name']}  ({label})", lambda t=t: self.add_from_template(t))
+            drop.addAction(t["name"], lambda n=t["name"]: self._delete_template(n))
+        if not found:
+            a = sub.addAction("No templates yet: select an operation, Save as template")
+            a.setEnabled(False)
+            drop.setEnabled(False)
+
+    def add_from_template(self, t):
+        self.ws.checkpoint()
+        after = self.sel_ops[-1] if self.sel_ops else None
+        op = templates.apply(self.ws.job, t, self.sel_features, after=after)
+        if op.tool is not None and self.ws.tools:
+            self.ws.record_tool(op)
+        self.left.setCurrentWidget(self.program)
+        self.sel_ops = [op.id]
+        self._fill_lists()
+        self._show_inspector()
+        self.edited(rebuild=False)
+        self.statusBar().showMessage(f"Added {op.name} from a template. Set its Surface and "
+                                     "Bottom Z: templates never carry dimensions.", 10000)
+
+    def _save_template(self, oid):
+        op = self.ws.job.operation(oid)
+        if op is None:
+            return
+        name, ok = QInputDialog.getText(self, "Save as template", "Template name:", text=op.name)
+        name = name.strip()
+        if not ok or not name:
+            return
+        store = templates.TemplateStore()
+        if store.exists(name) and QMessageBox.question(
+                self, "Save as template", f"Replace the template \"{name}\"?") != QMessageBox.Yes:
+            return
+        try:
+            store.save(templates.from_operation(op, name))
+        except (OSError, templates.TemplateError) as e:
+            QMessageBox.warning(self, "Save as template", str(e))
+            return
+        self.statusBar().showMessage(f"Saved template \"{name}\" (tool, feeds, settings; "
+                                     "no dimensions).", 8000)
+
+    def _delete_template(self, name):
+        if QMessageBox.question(self, "Delete template",
+                                f"Delete the template \"{name}\"?") == QMessageBox.Yes:
+            templates.TemplateStore().delete(name)
+
     def add_operation(self, kind):
         self.ws.checkpoint()
         after = self.sel_ops[-1] if self.sel_ops else None
@@ -552,7 +609,9 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(msg + " Undo reverts all of it.", 8000)
 
     def _inspector_request(self, action, ident):
-        if action == "duplicate_op":
+        if action == "template_op":
+            self._save_template(ident)
+        elif action == "duplicate_op":
             self._op_action("duplicate", ident)
         elif action == "delete_op":
             self._op_action("delete", ident)

@@ -160,8 +160,12 @@ class Inspector(QScrollArea):
         if ctx is not None:
             self._group(lay, "Effective values", self._effective(ctx, units))
         row = QHBoxLayout()
-        for label, act in (("Duplicate", "duplicate_op"), ("Delete", "delete_op")):
+        acts = (("Duplicate", "duplicate_op"), ("Delete", "delete_op"))
+        if spec.category == "machining":
+            acts += (("Save as template...", "template_op"),)
+        for label, act in acts:
             b = QPushButton(label)
+            b.setProperty("inspectKey", act)
             b.clicked.connect(lambda _=False, a=act: self.request.emit(a, op.id))
             row.addWidget(b)
         row.addStretch(1)

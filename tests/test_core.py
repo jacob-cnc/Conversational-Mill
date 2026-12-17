@@ -252,3 +252,22 @@ def test_bulk_edit_feeds_percent_and_z_shift_is_one_undo_step():
     restored = [ws.job.operation(o.id) for o in ops]
     assert [o.cutting.feed_xy for o in restored[:2]] == [b[0] for b in before[:2]]
     assert restored[1].heights.bottom_z == before[1][1]
+
+
+def test_operation_template_round_trip_carries_settings_not_dimensions(tmp_path):
+    from convmill.app import templates
+    ws = bracket()
+    job = ws.job
+    thread = next(o for o in job.operations if o.kind == "thread_mill")
+    store = templates.TemplateStore(str(tmp_path / "t"))
+    store.save(templates.from_operation(thread, "1/4-20 internal"))
+    assert store.names() == ["1/4-20 internal"]
+    t = store.get("1/4-20 internal")
+    assert "pitch" not in t["params"] and "major_diameter" not in t["params"]
+    holes = [f.id for f in job.features if f.kind in ("points", "bolt_circle", "grid")][:1]
+    op = templates.apply(job, t, holes)
+    assert op.kind == "thread_mill" and op.tool == thread.tool and op.feature_ids == holes
+    assert op.cutting.to_dict() == thread.cutting.to_dict()
+    assert op.heights.surface_z is None and op.heights.bottom_z is None
+    assert op.params.pitch is None and op.params.form_angle == thread.params.form_angle
+    assert store.delete("1/4-20 internal") and not store.names()
