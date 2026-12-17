@@ -9,6 +9,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
+from convmill.geometry.path import arc_steps
 from convmill.planning.moves import ArcMove, DrillCycle, Feed, Rapid
 from convmill.posts.expand import expand
 
@@ -57,8 +58,7 @@ def strokes(moves, start=(None, None, None), tol: float = 0.002) -> list:
             if m.cw:
                 sweep = -sweep
             z1 = z if m.z is None else m.z
-            n = max(4, int(abs(sweep) * r / max(tol, 1e-4) ** 0.5 / 4) + 4)
-            n = min(n, 256)
+            n = arc_steps(r, abs(sweep), tol)
             pts = [(cx + r * math.cos(a0 + sweep * k / n), cy + r * math.sin(a0 + sweep * k / n),
                     z + (z1 - z) * k / n) for k in range(n + 1)]
             add(m.purpose, pts)

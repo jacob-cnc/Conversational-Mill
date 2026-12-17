@@ -670,6 +670,14 @@ class MainWindow(QMainWindow):
             f"Wrote {res.path} · revision {res.revision} · {res.units} · est. {m}:{s:02d}", 10000)
         self._title()
 
+    def showEvent(self, e):
+        super().showEvent(e)
+        if not getattr(self, "_sized", False) and self.settings.value("split") is None:
+            self._sized = True
+            w = max(self.split.width(), 1200)
+            left, right = int(w * 0.19), int(w * 0.235)
+            self.split.setSizes([left, w - left - right, right])
+
     # -- recovery and close ------------------------------------------------
     def _write_recovery(self):
         if self.ws.dirty:
