@@ -51,6 +51,6 @@ Export named custom blocks as reusable templates through the existing conversati
 
 Keep editing and inspection available in every case. Preserve the controller's independent program review.
 
-## Next discussion - units in reusable blocks
+## Agreed units in reusable blocks
 
-The GUI unit toggle selects output units at generation. Typed conversational dimensions can convert automatically. Arbitrary custom text may contain dimensional values, counters and references that look alike. Proposed policy: preserve the text verbatim, record whether it expects inches, millimeters or is unit-independent, and flag conflicting or unknown assumptions before generation. Apply this check to existing jobs after a unit switch as well as imported templates.
+The GUI unit toggle selects output units at generation. Preserve custom G-code verbatim, including on import and after display unit changes. Store each block's unit designation in the job and template. Inch and metric blocks flag a mismatch with the selected output units. Unspecified units require review before generation. Unit-independent blocks skip this warning. Never automatically convert manual G-code.
