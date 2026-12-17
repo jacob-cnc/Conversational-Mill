@@ -99,7 +99,8 @@ Run `convmill doctor` on any machine to check its runtime.
 | Block and cylinder fixtures, per blank or once, cut and rapid hits flagged | Offline |
 | Tool contract (THREAD, CHAMFER, V=1), invalid tags never drive motion | Offline; mill mirror matches |
 | Response time and memory on the target PC | Unavailable |
-| Extruded DXF stock outlines, region queries beyond hover | Deferred |
+| Region query (Shift+drag): area, share cut, Z range, removed volume, unknown ops | Offline |
+| Extruded DXF stock outlines | Deferred |
 
 ## A8. Deployment and review boundary
 

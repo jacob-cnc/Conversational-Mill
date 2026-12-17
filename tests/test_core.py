@@ -383,3 +383,22 @@ def test_change_all_scope_by_tool_and_kind():
     assert drill.id in by_kind and all(job.operation(i).kind == "drill" for i in by_kind)
     by_tool = edits.like_operations(job, drill.id, "tool")
     assert all(job.operation(i).tool == drill.tool for i in by_tool)
+
+
+def test_material_region_query_reports_depth_and_cleared_share():
+    import pytest
+    from convmill.simulation import material as M
+    if not M.available():
+        pytest.skip("numpy not installed")
+    ws = bracket()
+    ws.job.stock.enabled = True
+    plan, _ = ws.check()
+    res = M.simulate(plan, ws.job.clearance_z)
+    pocket = next(o for o in ws.job.operations if o.name == "Bearing pocket")
+    step = 1 + [s.op_id for s in res.blanks[0].snapshots].index(pocket.id)
+    raw = res.region(0, 0, 1.98, 2.08, 2.02, 2.12)
+    assert raw.cut_area == 0 and raw.removed == 0 and raw.stock_area > 0
+    after = res.region(0, step, 1.98, 2.08, 2.02, 2.12, target_z=pocket.heights.bottom_z)
+    assert abs(after.min_z - pocket.heights.bottom_z) < 1e-3
+    assert after.below_target > 0.99 and after.removed > 0 and not after.unknown
+    assert res.region(0, step, 50, 50, 51, 51).stock_area == 0        # off the stock

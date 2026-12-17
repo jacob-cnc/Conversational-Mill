@@ -119,6 +119,53 @@ class MaterialResult:
         z = b.snapshots[step - 1].z if step > 0 else None
         return float(z[ij[1], ij[0]]) if z is not None else self.grid.top
 
+    def region(self, blank: int, step: int, x0: float, y0: float, x1: float, y1: float,
+               target_z: Optional[float] = None) -> RegionStats:
+        """Stock statistics inside the box after ``step`` operations. Only
+        cells whose centre lies in the box count; the answer is as coarse
+        as the grid (``cell``)."""
+        import numpy as np
+        g, b = self.grid, self.blanks[blank]
+        x0, x1 = sorted((x0, x1))
+        y0, y1 = sorted((y0, y1))
+        st = RegionStats((x0, y0, x1, y1), cell=g.cell)
+        xs = g.x0 + (np.arange(g.nx) + 0.5) * g.cell
+        ys = g.y0 + (np.arange(g.ny) + 0.5) * g.cell
+        inside = (((ys >= y0) & (ys <= y1))[:, None] & ((xs >= x0) & (xs <= x1))[None, :]
+                  & b.present)
+        n = int(inside.sum())
+        if not n:
+            return st
+        z = b.snapshots[step - 1].z if step > 0 else np.full(inside.shape, g.top)
+        vals = z[inside].astype(float)
+        area = g.cell * g.cell
+        st.stock_area = n * area
+        st.cut_area = int((vals < g.top - 1e-6).sum()) * area
+        st.min_z, st.max_z = float(vals.min()), float(vals.max())
+        st.removed = float((g.top - vals).sum()) * area
+        if target_z is not None:
+            st.below_target = float((vals <= target_z + 1e-6).sum()) / n
+        upto = {s.op_id for s in b.snapshots[:step]}
+        st.unknown = [oid for oid in self.not_simulated if oid in upto]
+        return st
+
+
+@dataclass
+class RegionStats:
+    """What is left inside a box after some operations (P5 region query).
+    Areas in square inches, Z in inches. ``unknown`` lists operations up to
+    this step that were not simulated: their cuts are not in the numbers,
+    so the stock may be lower there."""
+    box: tuple
+    stock_area: float = 0.0
+    cut_area: float = 0.0               # stock area cut below the raw top
+    min_z: Optional[float] = None
+    max_z: Optional[float] = None
+    removed: float = 0.0                # cubic inches removed inside the box
+    below_target: Optional[float] = None   # fraction of stock area at or below target Z
+    unknown: list = field(default_factory=list)
+    cell: float = 0.0
+
 
 def make_grid(stock, smallest_radius: Optional[float] = None, box=None) -> Grid:
     """Cells over ``box`` (x0, y0, x1, y1; default the stock's X/Y box)."""
@@ -188,7 +235,10 @@ def simulate(plan, clearance: float = 0.5) -> MaterialResult:
         z = np.full((g.ny, g.nx), g.top, dtype=np.float32)
         for oc in occs:
             op = plan.job.operation(oc.op_id)
-            moves = plan.op_moves.get(oc.op_id)
+            key = (oc.op_id, oc.placement_index)
+            moves = plan.variants.get(key)          # per-blank moves (serial numbers)
+            if moves is None:
+                key, moves = oc.op_id, plan.op_moves.get(oc.op_id)
             cut = cutters.get(oc.op_id)
             if op is not None and not op.is_event and moves:
                 if cut is None:
@@ -196,9 +246,9 @@ def simulate(plan, clearance: float = 0.5) -> MaterialResult:
                 else:
                     if not cut.exact and oc.op_id not in res.assumed_shape:
                         res.assumed_shape.append(oc.op_id)
-                    if oc.op_id not in drawn:
-                        drawn[oc.op_id] = to_strokes(moves, start=(None, None, clearance))
-                    _run(z, present, g, xs, ys, drawn[oc.op_id], cut, oc.op_id, blank,
+                    if key not in drawn:
+                        drawn[key] = to_strokes(moves, start=(None, None, clearance))
+                    _run(z, present, g, xs, ys, drawn[key], cut, oc.op_id, blank,
                          blank_fixtures)
             blank.snapshots.append(Snapshot(oc.op_id, op.name if op else oc.op_id, z.copy()))
         res.blanks.append(blank)

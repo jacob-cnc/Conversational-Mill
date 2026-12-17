@@ -186,6 +186,7 @@ class MainWindow(QMainWindow):
         # centre
         self.viewport = Viewport()
         self.viewport.hovered.connect(self._hover)
+        self.viewport.regionPicked.connect(self._region)
         self.viewport.pickedFeature.connect(self._picked)
         views = QWidget()
         vrow = QHBoxLayout(views)
@@ -731,6 +732,40 @@ class MainWindow(QMainWindow):
         stock = f"  stock Z {fmt(z, 'length', u, False)}" if z is not None else ""
         self.status_hover.setText(f"X {fmt(x, 'length', u, False)}  Y {fmt(y, 'length', u, False)}"
                                   f"{stock}  ")
+
+    def _region(self, x0, y0, x1, y1):
+        """Shift+drag in the top view: what is left inside the box (P5)."""
+        got = self.material.region(x0, y0, x1, y1)
+        if got is None:
+            self.statusBar().showMessage("Turn on Material (with stock in Setup) to query a "
+                                         "region: Shift+drag a box in the top view.", 6000)
+            return
+        st, label, target_name = got
+        u = self.ws.job.display_units
+
+        def L(v):
+            return fmt(v, "length", u, False)
+        area_k = 645.16 if u == "mm" else 1.0
+        vol_k = 16387.064 if u == "mm" else 1.0
+        a_unit, v_unit = ("mm²", "mm³") if u == "mm" else ("in²", "in³")
+        lines = [f"Box X {L(st.box[0])} to {L(st.box[2])}, Y {L(st.box[1])} to {L(st.box[3])}",
+                 f"Shown: {label}"]
+        if not st.stock_area:
+            lines.append("No stock inside this box.")
+        else:
+            lines += [f"Stock area: {st.stock_area * area_k:.4g} {a_unit}, "
+                      f"cut so far: {100 * st.cut_area / st.stock_area:.0f}%",
+                      f"Remaining Z: {L(st.min_z)} to {L(st.max_z)}",
+                      f"Removed inside the box: {st.removed * vol_k:.4g} {v_unit}"]
+            if st.below_target is not None:
+                lines.append(f"At or below {target_name}'s bottom Z: {100 * st.below_target:.0f}%")
+            if st.unknown:
+                names = ", ".join(self.ws.job.operation(i).name for i in st.unknown
+                                  if self.ws.job.operation(i))
+                lines.append(f"Unknown: not simulated ({names}); stock may be lower.")
+            lines.append(f"Grid cell {L(st.cell)}: an illustrative height map, not a "
+                         "clearance check.")
+        QMessageBox.information(self, "Material in region", "\n".join(lines))
 
     # -- files ---------------------------------------------------------------
     def _confirm_discard(self) -> bool:

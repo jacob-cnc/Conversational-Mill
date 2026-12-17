@@ -200,6 +200,12 @@ foundation thread once this is agreed (vendor `convmill/link/`, a
 
 ## Change log
 
+- 2026-12-17: Material region query (P5): Shift+drag a box in the top
+  view with Material on. Reports stock area, share cut, remaining Z range,
+  volume removed, share at or below the shown operation's bottom Z, and
+  lists operations not simulated up to that step as Unknown (stock may be
+  lower). MaterialResult.region() is headless. Also: material simulation
+  now uses each blank's own moves when serial numbers differ per blank.
 - 2026-12-17: DXF export (A4): + Geometry > Export geometry as DXF
   (selected features, else all) in the display units. Outlines exact
   (bulged LWPOLYLINE, CIRCLE), points as POINT, patterns as instances,

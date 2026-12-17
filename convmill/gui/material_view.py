@@ -43,7 +43,8 @@ class MaterialBar(QWidget):
         row = QHBoxLayout(self)
         row.setContentsMargins(6, 0, 6, 2)
         self.toggle = QCheckBox("Material")
-        self.toggle.setToolTip("Simulate stock removal (needs stock in Setup). Illustrative "
+        self.toggle.setToolTip("Simulate stock removal (needs stock in Setup). Shift+drag a box in "
+                               "the top view to query it. Illustrative "
                                "height map: it cannot prove clearance.")
         self.blank = QComboBox()
         self.blank.setVisible(False)
@@ -155,6 +156,22 @@ class MaterialBar(QWidget):
             for op, x, y, zz in b.rapids_in_material[:20]] + [
             f"{'Rapid' if rapid else 'Cut'} into fixture {name} in {op} near X{x:.4f} Y{y:.4f} Z{zz:.4f}"
             for op, name, x, y, zz, rapid in b.fixture_hits[:20]]))
+
+    def region(self, x0: float, y0: float, x1: float, y1: float):
+        """(stats, step label, target op name) for the box at the shown step, or None."""
+        res = self.result
+        if not self.on or not res or not res.blanks:
+            return None
+        bi, step = max(self.blank.currentIndex(), 0), self.slider.value()
+        target, name = None, ""
+        if step > 0:
+            snap = res.blanks[bi].snapshots[step - 1]
+            job = self._plan.job if self._plan is not None else None
+            op = job.operation(snap.op_id) if job is not None else None
+            if op is not None and op.heights is not None:
+                target, name = op.heights.bottom_z, op.name
+        label = "raw stock" if step == 0 else f"after {step}: {res.blanks[bi].snapshots[step - 1].label}"
+        return res.region(bi, step, x0, y0, x1, y1, target), label, name
 
     def remaining(self, x: float, y: float):
         res = self.result

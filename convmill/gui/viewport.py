@@ -27,6 +27,7 @@ LEGEND = (("rapid", "Rapid"), ("cut", "Cut"), ("plunge", "Plunge"), ("ramp", "En
 class Viewport(QWidget):
     hovered = pyqtSignal(float, float)        # world X, Y (top view only)
     pickedFeature = pyqtSignal(str)
+    regionPicked = pyqtSignal(float, float, float, float)   # Shift+drag box, top view
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -46,6 +47,7 @@ class Viewport(QWidget):
         self.units = "inch"
         self.show_rapids = True
         self.material = None              # (QImage, x0, y0, x1, y1) drawn under the top view
+        self._box = None                  # Shift+drag region in world X/Y (top view)
 
     # -- data ------------------------------------------------------------
     def set_content(self, features, strokes, selected_ops=(), selected_features=(), scope=""):
@@ -133,6 +135,11 @@ class Viewport(QWidget):
                 p.drawImage(QRectF(a, b), img)
         self._axes(p)
         self._geometry(p)
+        box = self._box
+        if box is not None:
+            p.setPen(QPen(QColor(style.ACCENT), 1, Qt.DashLine))
+            p.setBrush(Qt.NoBrush)
+            p.drawRect(QRectF(self.pt(*box[0]), self.pt(*box[1])).normalized())
         self._paths(p)
         self._overlay(p)
         p.end()
@@ -243,10 +250,24 @@ class Viewport(QWidget):
                     v + (pos.y() - self.height() / 2) / self.scale)
         self.update()
 
+    def _world(self, pos) -> tuple:
+        return (self.pan[0] + (pos.x() - self.width() / 2) / self.scale,
+                self.pan[1] - (pos.y() - self.height() / 2) / self.scale)
+
     def mousePressEvent(self, e):
+        if (self.view_name == "top" and e.button() == Qt.LeftButton
+                and e.modifiers() & Qt.ShiftModifier):
+            w = self._world(e.pos())
+            self._box = (w, w)
+            self._drag = None
+            return
         self._drag = (e.button(), e.pos(), self.pan, self.yaw, self.pitch)
 
     def mouseMoveEvent(self, e):
+        if self._box is not None:
+            self._box = (self._box[0], self._world(e.pos()))
+            self.update()
+            return
         if self._drag is None:
             if self.view_name == "top":
                 u = self.pan[0] + (e.x() - self.width() / 2) / self.scale
@@ -263,6 +284,14 @@ class Viewport(QWidget):
         self.update()
 
     def mouseReleaseEvent(self, e):
+        box = self._box
+        if box is not None:
+            self._box = None
+            self.update()
+            (ax, ay), (bx, by) = box
+            if abs(bx - ax) * self.scale > 3 and abs(by - ay) * self.scale > 3:
+                self.regionPicked.emit(ax, ay, bx, by)
+            return
         moved = self._drag and (e.pos() - self._drag[1]).manhattanLength() > 3
         self._drag = None
         if not moved and e.button() == Qt.LeftButton:
