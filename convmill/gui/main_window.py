@@ -646,6 +646,16 @@ class MainWindow(QMainWindow):
             self._op_action("duplicate", ident)
         elif action == "delete_op":
             self._op_action("delete", ident)
+        elif action == "stock_outline":
+            self.ws.checkpoint()
+            try:
+                edits.use_as_stock_outline(self.ws.job, ident)
+            except ValueError as e:
+                QMessageBox.information(self, "Stock outline", str(e))
+                return
+            self.edited()
+            self.statusBar().showMessage("Stock is now this outline (Setup shows the box "
+                                         "around it). Turn on Material to see it.", 8000)
         elif action == "duplicate_feature":
             self._feature_action("duplicate", ident)
         elif action == "delete_feature":

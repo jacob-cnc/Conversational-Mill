@@ -362,8 +362,12 @@ class Inspector(QScrollArea):
         t.setObjectName("muted")
         lay.addWidget(t)
         row = QHBoxLayout()
-        for label, act in (("Duplicate…", "duplicate_feature"), ("Delete", "delete_feature")):
+        acts = (("Duplicate…", "duplicate_feature"), ("Delete", "delete_feature"))
+        if f.kind in ("rectangle", "circle", "slot", "contour"):
+            acts += (("Use as stock outline", "stock_outline"),)
+        for label, act in acts:
             b = QPushButton(label)
+            b.setProperty("inspectKey", act)
             b.clicked.connect(lambda _=False, a=act: self.request.emit(a, f.id))
             row.addWidget(b)
         row.addStretch(1)

@@ -178,9 +178,14 @@ def make_grid(stock, smallest_radius: Optional[float] = None, box=None) -> Grid:
     return Grid(bx0, by0, cell, nx, ny, stock.top_z, stock.bottom_z)
 
 
-def stock_problem(stock) -> str:
+def stock_problem(stock, job=None) -> str:
     if stock is None or not stock.enabled:
         return "No stock defined (Setup > Simulate material): material removal is unavailable."
+    if stock.shape == "outline":
+        try:
+            _outline(stock, job)
+        except ValueError as e:
+            return str(e)
     vals = (stock.x_min, stock.y_min, stock.x_max, stock.y_max, stock.top_z, stock.bottom_z)
     if any(v is None for v in vals):
         return "Stock is missing values."
@@ -189,13 +194,52 @@ def stock_problem(stock) -> str:
     return ""
 
 
+def _outline(stock, job) -> list:
+    """The stock outline as a closed polygon (inch); ValueError says why not."""
+    from convmill.geometry.features import GeometryIncomplete, shape_of
+    f = job.feature(stock.outline) if job is not None and stock.outline else None
+    if f is None:
+        raise ValueError("Stock outline: pick a closed shape (Use as stock outline).")
+    if f.kind not in ("rectangle", "circle", "slot", "contour"):
+        raise ValueError(f"Stock outline: {f.name} is not a closed shape.")
+    try:
+        path = shape_of(f).path()
+    except (GeometryIncomplete, ValueError) as e:
+        raise ValueError(f"Stock outline: {f.name} is incomplete ({e}).") from e
+    if not path.closed:
+        raise ValueError(f"Stock outline: {f.name} is open.")
+    return path.sample(0.001)
+
+
+def outline_box(stock, job) -> tuple:
+    pts = _outline(stock, job)
+    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+def polygon_mask(poly, xs, ys):
+    """Cells whose centre is inside the polygon (even-odd, scanline)."""
+    P = np.asarray(poly, dtype=float)
+    x0, y0 = P[:, 0], P[:, 1]
+    x1, y1 = np.roll(x0, -1), np.roll(y0, -1)
+    mask = np.zeros((len(ys), len(xs)), dtype=bool)
+    for j, y in enumerate(ys):
+        c = ((y0 <= y) & (y1 > y)) | ((y1 <= y) & (y0 > y))
+        if not c.any():
+            continue
+        xc = np.sort(x0[c] + (y - y0[c]) * (x1[c] - x0[c]) / (y1[c] - y0[c]))
+        for a, b in zip(xc[0::2], xc[1::2]):
+            mask[j, np.searchsorted(xs, a):np.searchsorted(xs, b, side="right")] = True
+    return mask
+
+
 def simulate(plan, clearance: float = 0.5) -> MaterialResult:
     res = MaterialResult()
     if not available():
         res.notes.append("Material simulation needs numpy, which this build lacks.")
         return res
     stock = plan.job.stock
-    problem = stock_problem(stock)
+    problem = stock_problem(stock, plan.job)
     if problem:
         res.notes.append(problem)
         return res
@@ -203,7 +247,8 @@ def simulate(plan, clearance: float = 0.5) -> MaterialResult:
     for oid, ctx in plan.contexts.items():
         cutters[oid] = cutter_for(ctx.tool)
     radii = [c.radius for c in cutters.values() if c]
-    box = [stock.x_min, stock.y_min, stock.x_max, stock.y_max]
+    box = list(outline_box(stock, plan.job) if stock.shape == "outline" else
+               (stock.x_min, stock.y_min, stock.x_max, stock.y_max))
     for f in getattr(plan.job, "fixtures", []) or []:
         if None not in (f.x_min, f.y_min, f.x_max, f.y_max):
             box = [min(box[0], f.x_min), min(box[1], f.y_min),
@@ -211,7 +256,9 @@ def simulate(plan, clearance: float = 0.5) -> MaterialResult:
     g = res.grid = make_grid(stock, min(radii) if radii else None, tuple(box))
     xs = g.x0 + (np.arange(g.nx) + 0.5) * g.cell
     ys = g.y0 + (np.arange(g.ny) + 0.5) * g.cell
-    if stock.shape == "cylinder":
+    if stock.shape == "outline":
+        present = polygon_mask(_outline(stock, plan.job), xs, ys)
+    elif stock.shape == "cylinder":
         cx, cy = (stock.x_min + stock.x_max) / 2, (stock.y_min + stock.y_max) / 2
         r = min(stock.x_max - stock.x_min, stock.y_max - stock.y_min) / 2
         present = (xs[None, :] - cx) ** 2 + (ys[:, None] - cy) ** 2 <= r * r

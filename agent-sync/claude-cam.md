@@ -200,6 +200,10 @@ foundation thread once this is agreed (vendor `convmill/link/`, a
 
 ## Change log
 
+- 2026-12-17: Stock outline (A7): Stock shape "outline" = a closed
+  geometry feature (rectangle, circle, slot or contour, e.g. from DXF)
+  extruded from Bottom Z to Top Z. "Use as stock outline" on the feature
+  sets it and fits the stock box; editing the feature reshapes the stock.
 - 2026-12-17: Material region query (P5): Shift+drag a box in the top
   view with Material on. Reports stock area, share cut, remaining Z range,
   volume removed, share at or below the shown operation's bottom Z, and

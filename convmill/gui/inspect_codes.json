@@ -165,7 +165,10 @@
   "inspector.box_dimensions.combo_arc_reading": 149,
   "inspector.box_dimensions.combo_layout": 150,
   "inspector.box_dimensions.field_arc_radius": 151,
-  "inspector.box_dimensions.field_line_spacing": 152
+  "inspector.box_dimensions.field_line_spacing": 152,
+  "inspector.b_delete_feature": 153,
+  "inspector.b_duplicate_feature": 154,
+  "inspector.b_stock_outline": 155
  },
  "P": {
   "program": 1,

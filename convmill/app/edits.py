@@ -73,6 +73,20 @@ def duplicate_operation(job: Job, oid: str) -> Operation:
     return copy
 
 
+def use_as_stock_outline(job: Job, fid: str) -> None:
+    """Make a closed geometry feature the stock outline (A7) and fit the
+    stock X/Y box around it; Z top and bottom are kept."""
+    from convmill.simulation.material import outline_box
+    st = job.stock
+    old = (st.shape, st.outline, st.enabled)
+    st.shape, st.outline, st.enabled = "outline", fid, True
+    try:
+        st.x_min, st.y_min, st.x_max, st.y_max = outline_box(st, job)
+    except ValueError:
+        st.shape, st.outline, st.enabled = old
+        raise
+
+
 def like_operations(job: Job, oid: str, by: str) -> list:
     """Change All scope (A5): ids of the machining operations sharing this
     one's tool (``by="tool"``) or kind (``by="kind"``), in program order."""

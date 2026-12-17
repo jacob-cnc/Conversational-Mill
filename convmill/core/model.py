@@ -138,9 +138,15 @@ class Placement(Record):
 class Stock(Record):
     """Optional blank for material simulation (A7/P5). Programming, preview
     and output never need it. A cylinder is the round bar inscribed in the
-    X/Y box (diameter = the shorter side), axis vertical."""
+    X/Y box (diameter = the shorter side), axis vertical. An outline is a
+    closed geometry feature (e.g. an imported DXF profile) extruded; the X/Y
+    box then just bounds it."""
     enabled: bool = fld(False, label="Simulate material", unit=BOOL)
-    shape: str = fld("block", label="Stock shape", unit=CHOICE, choices=("block", "cylinder"))
+    shape: str = fld("block", label="Stock shape", unit=CHOICE,
+                     choices=("block", "cylinder", "outline"),
+                     help="outline: a closed shape extruded from Bottom Z to Top Z "
+                          "(choose it with 'Use as stock outline' on the geometry)")
+    outline: str = fld("", form=False)                 # feature id for shape "outline"
     x_min: Optional[float] = fld(-0.25, label="X min", unit=LENGTH)
     y_min: Optional[float] = fld(-0.25, label="Y min", unit=LENGTH)
     x_max: Optional[float] = fld(4.25, label="X max", unit=LENGTH)

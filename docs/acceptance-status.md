@@ -94,13 +94,12 @@ Run `convmill doctor` on any machine to check its runtime.
 
 | Result | Level |
 | --- | --- |
-| Optional block or cylinder stock, per-blank history, playback slider, hover Z | Offline (numpy height map) |
+| Optional block, cylinder or extruded outline stock (any closed shape, e.g. DXF), per-blank history, playback slider, hover Z | Offline (numpy height map) |
 | Rapids through material flagged | Offline |
 | Block and cylinder fixtures, per blank or once, cut and rapid hits flagged | Offline |
 | Tool contract (THREAD, CHAMFER, V=1), invalid tags never drive motion | Offline; mill mirror matches |
 | Response time and memory on the target PC | Unavailable |
 | Region query (Shift+drag): area, share cut, Z range, removed volume, unknown ops | Offline |
-| Extruded DXF stock outlines | Deferred |
 
 ## A8. Deployment and review boundary
 

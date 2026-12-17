@@ -402,3 +402,26 @@ def test_material_region_query_reports_depth_and_cleared_share():
     assert abs(after.min_z - pocket.heights.bottom_z) < 1e-3
     assert after.below_target > 0.99 and after.removed > 0 and not after.unknown
     assert res.region(0, step, 50, 50, 51, 51).stock_area == 0        # off the stock
+
+
+def test_stock_outline_extrudes_a_closed_shape():
+    import math
+    import pytest
+    from convmill.app import edits
+    from convmill.simulation import material as M
+    if not M.available():
+        pytest.skip("numpy not installed")
+    ws = bracket()
+    job = ws.job
+    disc = edits.add_feature(job, "circle", center_x=2.0, center_y=1.5, diameter=5.0)
+    edits.use_as_stock_outline(job, disc.id)
+    assert (job.stock.x_min, job.stock.x_max) == pytest.approx((-0.5, 4.5), abs=1e-3)
+    plan, _ = ws.check()
+    res = M.simulate(plan, job.clearance_z)
+    assert res.blanks, res.notes
+    g, present = res.grid, res.blanks[0].present
+    area = float(present.sum()) * g.cell ** 2
+    assert area == pytest.approx(math.pi * 2.5 ** 2, rel=0.01)
+    assert res.remaining(0, 0, 4.4, 2.9) is None              # box corner, outside the disc
+    with pytest.raises(ValueError):
+        edits.use_as_stock_outline(job, next(f.id for f in job.features if f.kind == "grid"))
