@@ -7,10 +7,10 @@ Standalone, general-purpose conversational milling CAM for 2.5D work. The first 
 ```text
 python -m convmill                       # workspace (needs PyQt5)
 python -m convmill --demo                # open the bracket example as an unsaved draft
-python -m convmill inspect  examples/bracket.json
-python -m convmill validate examples/bracket.json --tools examples/tool.tbl
-python -m convmill generate examples/bracket.json --tools examples/tool.tbl --units inch -o bracket.ngc
-python -m convmill send     examples/bracket.json      # Send to Edit (running mill GUI), prints its answer
+python -m convmill inspect  convmill/examples/bracket.json
+python -m convmill validate convmill/examples/bracket.json --tools convmill/examples/tool.tbl
+python -m convmill generate convmill/examples/bracket.json --tools convmill/examples/tool.tbl --units inch -o bracket.ngc
+python -m convmill send     convmill/examples/bracket.json      # Send to Edit (running mill GUI), prints its answer
 python -m convmill doctor                              # check Python, PyQt5 and optional libraries
 ```
 
@@ -36,7 +36,7 @@ open the last generated program for review; it never loads or starts it.
 `--offline` skips the link. Without a mill, a stand-in shows the flow:
 
 ```text
-python -m convmill.link.testmill --tools examples/tool.tbl   # in one terminal
+python -m convmill.link.testmill --tools convmill/examples/tool.tbl   # in one terminal
 python -m convmill --demo                                     # in another
 ```
 

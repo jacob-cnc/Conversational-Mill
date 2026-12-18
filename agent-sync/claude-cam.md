@@ -454,3 +454,7 @@ No implementation until Jacob approves.
 - "Reverse" renamed "Reverse direction"; a selected contour now shows green start, red end and a direction arrow in the view, so the reversal is visible.
 - Feature action buttons laid out two per row (Select connected chain no longer runs off the panel).
 - Side pictures: the small 1/2 numerals inside the pictures are gone; captions only. The preview keeps its circled 1/2 markers beside the line.
+
+### 2026-12-18 19:15Z: install fixes from mill PC commissioning
+- examples/ moved to convmill/examples/ and declared as package data; `gui.app.resource()` resolves from the package, so --demo and the Examples menu work in an installed copy (verified with a non-editable pip install). CLI paths in README/CI are now convmill/examples/....
+- install.sh: builds the adaptive core whenever a C++ compiler exists (scikit-build-core fetches CMake if it's missing) and names what is missing when it can't.

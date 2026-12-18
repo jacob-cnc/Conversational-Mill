@@ -8,7 +8,7 @@ ROOT = os.path.abspath(os.path.join(SPECPATH, ".."))
 a = Analysis(
     [os.path.join(ROOT, "packaging", "launcher.py")],
     pathex=[ROOT],
-    datas=[(os.path.join(ROOT, "examples"), "examples"),
+    datas=[(os.path.join(ROOT, "convmill", "examples"), os.path.join("convmill", "examples")),
            (os.path.join(ROOT, "convmill", "profiles", "factory"),
             os.path.join("convmill", "profiles", "factory")),
            (os.path.join(ROOT, "convmill", "geometry", "fonts"),

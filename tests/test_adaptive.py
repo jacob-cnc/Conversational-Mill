@@ -95,7 +95,7 @@ def _dist(s, x, y):
 
 def _job():
     ws = Workspace()
-    ws.load_tools("examples/tool.tbl")
+    ws.load_tools("convmill/examples/tool.tbl")
     job = ws.job
     sq = edits.add_feature(job, "rectangle", center_x=0.75, center_y=0.75, width=1.5,
                            height=1.5, corner_radius=0.25)

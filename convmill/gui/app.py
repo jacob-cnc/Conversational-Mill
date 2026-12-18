@@ -21,9 +21,10 @@ from convmill.profiles.profile import ProfileStore
 
 
 def resource(*parts) -> str:
-    base = getattr(sys, "_MEIPASS", None) or os.path.abspath(
-        os.path.join(os.path.dirname(__file__), "..", ".."))
-    return os.path.join(base, *parts)
+    """A file shipped inside the convmill package (examples, fonts...).
+    Resolved from the package itself, so it works the same from a checkout,
+    a pip/venv install (site-packages) and the PyInstaller bundle."""
+    return os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), *parts)
 
 
 def _parse(argv):

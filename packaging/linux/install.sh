@@ -64,14 +64,19 @@ WHEEL=$(ls "$HERE"/convmill_adaptive_core-*-"$TAG"-*linux*.whl \
            "$REPO"/native/wheels/convmill_adaptive_core-*-"$TAG"-*linux*.whl 2>/dev/null | sort | tail -n 1 || true)
 if [ -n "$WHEEL" ] && "$VENV/bin/python" -m pip install --quiet --no-index --force-reinstall --no-deps "$WHEEL"; then
     echo "Adaptive core: installed $(basename "$WHEEL") (CI build)."
-elif command -v c++ >/dev/null 2>&1 && command -v cmake >/dev/null 2>&1; then
+elif command -v c++ >/dev/null 2>&1; then
+    # scikit-build-core fetches a CMake wheel from PyPI when cmake is missing.
+    command -v cmake >/dev/null 2>&1 || \
+        echo "cmake not installed: pip will fetch it for the build (needs internet)." >&2
     echo "No CI wheel for $TAG found: building the adaptive core here (fallback)." >&2
     if ! "$VENV/bin/python" -m pip install --quiet --upgrade "$REPO/native"; then
         echo "The adaptive C++ core did not build: adaptive clearing uses the Python engine." >&2
+        echo "Fix: sudo apt install cmake (and g++), or copy the CI wheel into native/wheels/." >&2
     fi
 else
-    echo "No CI wheel for $TAG and no compiler: adaptive clearing uses the Python engine." >&2
-    echo "Copy the CI wheel (artifact convmill-adaptive-core-linux) into native/wheels/ and re-run." >&2
+    echo "No CI wheel for $TAG and no C++ compiler (c++): adaptive clearing uses the Python engine." >&2
+    echo "Copy the CI wheel (artifact convmill-adaptive-core-linux) into native/wheels/ and re-run," >&2
+    echo "or sudo apt install g++ cmake to build it here." >&2
 fi
 
 ln -sf "$VENV/bin/convmill" "$BIN/convmill"

@@ -46,7 +46,7 @@ def test_island_pocket_plans_and_avoids_the_island(tmp_path):
     drawing(str(p))
     feats, _ = load(str(p), DxfOptions(units="mm", layers={"OUT", "ISL"}))
     ws = Workspace()
-    ws.load_tools("examples/tool.tbl")
+    ws.load_tools("convmill/examples/tool.tbl")
     ws.job.features += feats
     op = edits.add_operation(ws.job, "pocket", [f.id for f in feats])
     op.tool, op.heights.surface_z, op.heights.bottom_z = 1, 0.0, -0.1
@@ -72,7 +72,7 @@ def test_contour_profile_keeps_true_arcs_and_dxf_handles(tmp_path):
     (outline,) = feats
     assert outline.source["handles"]                 # provenance back to the DXF entity
     ws = Workspace()
-    ws.load_tools("examples/tool.tbl")
+    ws.load_tools("convmill/examples/tool.tbl")
     ws.job.features.append(outline)
     op = edits.add_operation(ws.job, "profile", [outline.id])
     op.tool, op.heights.surface_z, op.heights.bottom_z = 1, 0.0, -0.1
@@ -186,7 +186,7 @@ def test_irregular_wall_finish_runs_at_the_floor(tmp_path):
     drawing(str(p))
     feats, _ = load(str(p), DxfOptions(units="mm", layers={"OUT", "ISL"}))
     ws = Workspace()
-    ws.load_tools("examples/tool.tbl")
+    ws.load_tools("convmill/examples/tool.tbl")
     ws.job.features += feats
     op = edits.add_operation(ws.job, "pocket", [f.id for f in feats])
     op.tool, op.heights.surface_z, op.heights.bottom_z = 1, 0.0, -0.1
@@ -307,7 +307,7 @@ def test_contour_drawing_edits_stay_exact():
 def test_rest_machining_cuts_only_the_corners_the_big_tool_left():
     from convmill.planning.moves import CUT, Feed
     ws = Workspace()
-    ws.load_tools("examples/tool.tbl")
+    ws.load_tools("convmill/examples/tool.tbl")
     job = ws.job
     sq = edits.add_feature(job, "contour", closed=True, segments=[
         {"t": "L", "x0": 0, "y0": 0, "x1": 2, "y1": 0}, {"t": "L", "x0": 2, "y0": 0, "x1": 2, "y1": 2},

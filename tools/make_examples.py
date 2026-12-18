@@ -1,4 +1,4 @@
-"""Regenerate the example jobs in examples/ (run from the repo root).
+"""Regenerate the example jobs in convmill/examples/ (run from the repo root).
 
 Three completeness levels (P1a): geometry only, partially programmed and the
 fully programmed bracket used as the P2 integration check.
@@ -12,7 +12,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 from convmill.core.model import Feature, Job, Operation, Placement  # noqa: E402
 from convmill.core.persistence import save_job  # noqa: E402
 
-HERE = os.path.join(os.path.dirname(__file__), "..", "examples")
+HERE = os.path.join(os.path.dirname(__file__), "..", "convmill", "examples")
 
 
 def bracket_geometry(job):

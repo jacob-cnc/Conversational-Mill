@@ -24,8 +24,8 @@ jobs:
           python-version: ${{ matrix.python }}
       - name: Headless core (no third-party packages)
         run: |
-          python -m convmill validate examples/bracket.json --tools examples/tool.tbl
-          python -m convmill generate examples/bracket.json --tools examples/tool.tbl --units mm -o /tmp/bracket.ngc --no-update-job
+          python -m convmill validate convmill/examples/bracket.json --tools convmill/examples/tool.tbl
+          python -m convmill generate convmill/examples/bracket.json --tools convmill/examples/tool.tbl --units mm -o /tmp/bracket.ngc --no-update-job
           python -m convmill doctor --headless
       - name: Tests
         run: |

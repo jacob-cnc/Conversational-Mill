@@ -13,7 +13,7 @@ from convmill.link.testmill import TestMill
 
 import os
 
-EXAMPLES = os.path.join(os.path.dirname(__file__), "..", "examples")
+EXAMPLES = os.path.join(os.path.dirname(__file__), "..", "convmill", "examples")
 with open(os.path.join(EXAMPLES, "tool.tbl"), encoding="utf-8") as _fh:
     TOOLS = _fh.read()
 

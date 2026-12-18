@@ -66,7 +66,7 @@ def test_chain_snap_and_close():
 
 def _job_with_chain(side):
     ws = Workspace()
-    ws.load_tools("examples/tool.tbl")
+    ws.load_tools("convmill/examples/tool.tbl")
     job = ws.job
     f = edits.add_segment(job, K.line((0, 0), (2, 0)))
     edits.add_segment(job, K.arc_radius((2, 0), (3, 1), 1.0, ccw=True), chain_to=f.id)
@@ -166,7 +166,7 @@ def test_outline_font_text_engraves_and_converts_to_pocketable_contours(tmp_path
         pytest.skip("no outline font or fontTools here")
     pytest.importorskip("pyclipper")
     ws = Workspace()
-    ws.load_tools("examples/tool.tbl")
+    ws.load_tools("convmill/examples/tool.tbl")
     t = edits.add_feature(ws.job, "text", text="OA", font="outline", font_file=fonts[0],
                           height=1.0, x=0.0, y=0.0)
     loops = strokes_of(t.params)
@@ -190,7 +190,7 @@ def test_outline_font_text_engraves_and_converts_to_pocketable_contours(tmp_path
 def _pocket_job(*feats, **params):
     pytest.importorskip("pyclipper")
     ws = Workspace()
-    ws.load_tools("examples/tool.tbl")
+    ws.load_tools("convmill/examples/tool.tbl")
     made = [edits.add_feature(ws.job, k, **v) for k, v in feats]
     op = edits.add_operation(ws.job, "pocket", [f.id for f in made])
     op.tool, op.heights.surface_z, op.heights.bottom_z = 3, 0.0, -0.1

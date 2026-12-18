@@ -28,7 +28,7 @@ Run `convmill doctor` on any machine to check its runtime.
 | --- | --- |
 | Standalone app; mill GUI keeps machine commands, Load and Start | Offline (no machine imports anywhere in `convmill/`); SIM (Send to Edit never loaded or started a program) |
 | Launch or focus from the mill's Conversational entry; Return to Mill | SIM (round trip 07:00Z) |
-| Single pocket without sketch or stock | Offline (`examples/bracket-*.json`) |
+| Single pocket without sketch or stock | Offline (`convmill/examples/bracket-*.json`) |
 | Windows offline programming | Offline (CI bundle, smoke test) |
 | Debian install and menu entry | Offline (`packaging/linux/install.sh` in a clean home); Unavailable on the target PC |
 
