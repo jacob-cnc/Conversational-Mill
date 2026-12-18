@@ -1,0 +1,432 @@
+{
+  "schema": "conversational-mill/job",
+  "schema_version": 1,
+  "app_version": "0.1.0",
+  "id": "job-bracket",
+  "name": "Bracket OP1",
+  "notes": "Stockless example. 1/4-20 tapped mounting holes, 1/4 deep bearing pocket.",
+  "display_units": "inch",
+  "profile_id": "",
+  "order_mode": "by_blank",
+  "clearance_z": 0.5,
+  "placements": [
+    {
+      "id": "pl-1",
+      "work_offset": "G54",
+      "label": "Blank 1",
+      "enabled": true
+    },
+    {
+      "id": "pl-2",
+      "work_offset": "G55",
+      "label": "Blank 2",
+      "enabled": true
+    }
+  ],
+  "features": [
+    {
+      "id": "f-plate",
+      "kind": "rectangle",
+      "name": "Plate outline",
+      "params": {
+        "center_x": 2.0,
+        "center_y": 1.5,
+        "width": 4.0,
+        "height": 3.0,
+        "corner_radius": 0.25,
+        "angle": 0.0
+      },
+      "source": {
+        "from": "form"
+      }
+    },
+    {
+      "id": "f-pocket",
+      "kind": "rectangle",
+      "name": "Bearing pocket",
+      "params": {
+        "center_x": 2.0,
+        "center_y": 1.5,
+        "width": 2.0,
+        "height": 1.25,
+        "corner_radius": 0.25,
+        "angle": 0.0
+      },
+      "source": {
+        "from": "form"
+      }
+    },
+    {
+      "id": "f-holes",
+      "kind": "grid",
+      "name": "Mounting holes",
+      "params": {
+        "origin_x": 0.375,
+        "origin_y": 0.375,
+        "columns": 2,
+        "rows": 2,
+        "pitch_x": 3.25,
+        "pitch_y": 2.25
+      },
+      "source": {
+        "from": "form"
+      }
+    },
+    {
+      "id": "f-bore",
+      "kind": "circle",
+      "name": "Centre bore",
+      "params": {
+        "center_x": 2.0,
+        "center_y": 1.5,
+        "diameter": 0.75
+      },
+      "source": {
+        "from": "form"
+      }
+    }
+  ],
+  "operations": [
+    {
+      "id": "op-spot",
+      "kind": "drill",
+      "name": "Spot mounting holes",
+      "enabled": true,
+      "feature_ids": [
+        "f-holes",
+        "f-bore"
+      ],
+      "tool": 4,
+      "heights": {
+        "surface_z": 0.0,
+        "bottom_z": -0.06,
+        "feed_start": {
+          "mode": "surface",
+          "value": 0.05
+        },
+        "retract": {
+          "mode": "surface",
+          "value": 0.2
+        }
+      },
+      "cutting": {
+        "feed_xy": null,
+        "feed_plunge": 6.0,
+        "rpm": 12000
+      },
+      "params": {
+        "cycle": "spot",
+        "peck_depth": null,
+        "dwell": 0.2,
+        "return_to": "initial"
+      },
+      "tool_seen": null
+    },
+    {
+      "id": "op-drill",
+      "kind": "drill",
+      "name": "Drill mounting holes",
+      "enabled": true,
+      "feature_ids": [
+        "f-holes"
+      ],
+      "tool": 2,
+      "heights": {
+        "surface_z": 0.0,
+        "bottom_z": -0.55,
+        "feed_start": {
+          "mode": "surface",
+          "value": 0.05
+        },
+        "retract": {
+          "mode": "surface",
+          "value": 0.2
+        }
+      },
+      "cutting": {
+        "feed_xy": null,
+        "feed_plunge": 6.0,
+        "rpm": 9000
+      },
+      "params": {
+        "cycle": "peck",
+        "peck_depth": 0.06,
+        "dwell": 0.0,
+        "return_to": "initial"
+      },
+      "tool_seen": null
+    },
+    {
+      "id": "op-pocket",
+      "kind": "pocket",
+      "name": "Bearing pocket",
+      "enabled": true,
+      "feature_ids": [
+        "f-pocket"
+      ],
+      "tool": 1,
+      "heights": {
+        "surface_z": 0.0,
+        "bottom_z": -0.25,
+        "feed_start": {
+          "mode": "surface",
+          "value": 0.05
+        },
+        "retract": {
+          "mode": "surface",
+          "value": 0.2
+        }
+      },
+      "cutting": {
+        "feed_xy": 24.0,
+        "feed_plunge": 8.0,
+        "rpm": 18000
+      },
+      "params": {
+        "stepover": 40.0,
+        "stepdown": 0.0625,
+        "direction": "climb",
+        "entry": "helix",
+        "entry_angle": 3.0,
+        "helix_diameter": null,
+        "wall_allowance": 0.005,
+        "floor_allowance": 0.0,
+        "wall_finish": true,
+        "floor_finish": false,
+        "entry_override": {
+          "feed_mode": "inherit",
+          "feed_percent": null,
+          "feed": null,
+          "rpm_mode": "inherit",
+          "rpm_percent": null,
+          "rpm": null
+        },
+        "wall_override": {
+          "feed_mode": "inherit",
+          "feed_percent": null,
+          "feed": null,
+          "rpm_mode": "inherit",
+          "rpm_percent": null,
+          "rpm": null
+        },
+        "floor_override": {
+          "feed_mode": "inherit",
+          "feed_percent": null,
+          "feed": null,
+          "rpm_mode": "inherit",
+          "rpm_percent": null,
+          "rpm": null
+        }
+      },
+      "tool_seen": null
+    },
+    {
+      "id": "op-bore",
+      "kind": "pocket",
+      "name": "Centre bore",
+      "enabled": true,
+      "feature_ids": [
+        "f-bore"
+      ],
+      "tool": 1,
+      "heights": {
+        "surface_z": -0.25,
+        "bottom_z": -0.55,
+        "feed_start": {
+          "mode": "surface",
+          "value": 0.05
+        },
+        "retract": {
+          "mode": "surface",
+          "value": 0.2
+        }
+      },
+      "cutting": {
+        "feed_xy": 24.0,
+        "feed_plunge": 8.0,
+        "rpm": 18000
+      },
+      "params": {
+        "stepover": 40.0,
+        "stepdown": 0.05,
+        "direction": "climb",
+        "entry": "helix",
+        "entry_angle": 3.0,
+        "helix_diameter": null,
+        "wall_allowance": 0.0,
+        "floor_allowance": 0.0,
+        "wall_finish": false,
+        "floor_finish": false,
+        "entry_override": {
+          "feed_mode": "inherit",
+          "feed_percent": null,
+          "feed": null,
+          "rpm_mode": "inherit",
+          "rpm_percent": null,
+          "rpm": null
+        },
+        "wall_override": {
+          "feed_mode": "inherit",
+          "feed_percent": null,
+          "feed": null,
+          "rpm_mode": "inherit",
+          "rpm_percent": null,
+          "rpm": null
+        },
+        "floor_override": {
+          "feed_mode": "inherit",
+          "feed_percent": null,
+          "feed": null,
+          "rpm_mode": "inherit",
+          "rpm_percent": null,
+          "rpm": null
+        }
+      },
+      "tool_seen": null
+    },
+    {
+      "id": "op-inspect",
+      "kind": "optional_stop",
+      "name": "Inspect pocket",
+      "enabled": true,
+      "feature_ids": [],
+      "tool": null,
+      "heights": null,
+      "cutting": null,
+      "params": {
+        "message": "Check pocket depth",
+        "frequency": "placement",
+        "barrier": false
+      },
+      "tool_seen": null
+    },
+    {
+      "id": "op-thread",
+      "kind": "thread_mill",
+      "name": "Thread 1/4-20",
+      "enabled": true,
+      "feature_ids": [
+        "f-holes"
+      ],
+      "tool": 5,
+      "heights": {
+        "surface_z": 0.0,
+        "bottom_z": -0.45,
+        "feed_start": {
+          "mode": "surface",
+          "value": 0.05
+        },
+        "retract": {
+          "mode": "surface",
+          "value": 0.2
+        }
+      },
+      "cutting": {
+        "feed_xy": 20.0,
+        "feed_plunge": 10.0,
+        "rpm": 15000
+      },
+      "params": {
+        "internal": true,
+        "major_diameter": 0.25,
+        "pitch": 0.05,
+        "form_angle": 60.0,
+        "hand": "right",
+        "direction": "climb",
+        "cut_diameter": null,
+        "radial_passes": 1,
+        "spring_pass": false,
+        "wall_override": {
+          "feed_mode": "inherit",
+          "feed_percent": null,
+          "feed": null,
+          "rpm_mode": "inherit",
+          "rpm_percent": null,
+          "rpm": null
+        }
+      },
+      "tool_seen": null
+    },
+    {
+      "id": "op-chamfer",
+      "kind": "chamfer",
+      "name": "Chamfer plate edge",
+      "enabled": true,
+      "feature_ids": [
+        "f-plate"
+      ],
+      "tool": 6,
+      "heights": {
+        "surface_z": 0.0,
+        "bottom_z": 0.0,
+        "feed_start": {
+          "mode": "surface",
+          "value": 0.05
+        },
+        "retract": {
+          "mode": "surface",
+          "value": 0.2
+        }
+      },
+      "cutting": {
+        "feed_xy": 30.0,
+        "feed_plunge": 10.0,
+        "rpm": 15000
+      },
+      "params": {
+        "side": "outside",
+        "width": 0.02,
+        "tip_clearance": 0.01,
+        "direction": "climb"
+      },
+      "tool_seen": null
+    },
+    {
+      "id": "op-profile",
+      "kind": "profile",
+      "name": "Cut out plate",
+      "enabled": true,
+      "feature_ids": [
+        "f-plate"
+      ],
+      "tool": 1,
+      "heights": {
+        "surface_z": 0.0,
+        "bottom_z": -0.52,
+        "feed_start": {
+          "mode": "surface",
+          "value": 0.05
+        },
+        "retract": {
+          "mode": "surface",
+          "value": 0.2
+        }
+      },
+      "cutting": {
+        "feed_xy": 24.0,
+        "feed_plunge": 8.0,
+        "rpm": 18000
+      },
+      "params": {
+        "side": "outside",
+        "direction": "climb",
+        "stepdown": 0.065,
+        "allowance": 0.005,
+        "finish_pass": true,
+        "lead": null,
+        "wall_override": {
+          "feed_mode": "inherit",
+          "feed_percent": null,
+          "feed": null,
+          "rpm_mode": "inherit",
+          "rpm_percent": null,
+          "rpm": null
+        }
+      },
+      "tool_seen": null
+    }
+  ],
+  "approvals": [],
+  "generated": null,
+  "ui": {}
+}

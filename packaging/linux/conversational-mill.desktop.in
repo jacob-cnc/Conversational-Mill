@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Conversational Mill
+GenericName=Conversational CAM
+Comment=2.5D conversational milling CAM for the LinuxCNC mill
+Exec=@EXEC@ %f
+Icon=conversational-mill
+Terminal=false
+Categories=Graphics;Engineering;
+StartupWMClass=Conversational Mill

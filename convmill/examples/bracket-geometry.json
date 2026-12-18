@@ -1,0 +1,87 @@
+{
+  "schema": "conversational-mill/job",
+  "schema_version": 1,
+  "app_version": "0.1.0",
+  "id": "job-bracket-geometry",
+  "name": "Bracket - geometry only",
+  "notes": "",
+  "display_units": "inch",
+  "profile_id": "",
+  "order_mode": "by_blank",
+  "clearance_z": 0.5,
+  "placements": [
+    {
+      "id": "pl-1",
+      "work_offset": "G54",
+      "label": "Blank 1",
+      "enabled": true
+    }
+  ],
+  "features": [
+    {
+      "id": "f-plate",
+      "kind": "rectangle",
+      "name": "Plate outline",
+      "params": {
+        "center_x": 2.0,
+        "center_y": 1.5,
+        "width": 4.0,
+        "height": 3.0,
+        "corner_radius": 0.25,
+        "angle": 0.0
+      },
+      "source": {
+        "from": "form"
+      }
+    },
+    {
+      "id": "f-pocket",
+      "kind": "rectangle",
+      "name": "Bearing pocket",
+      "params": {
+        "center_x": 2.0,
+        "center_y": 1.5,
+        "width": 2.0,
+        "height": 1.25,
+        "corner_radius": 0.25,
+        "angle": 0.0
+      },
+      "source": {
+        "from": "form"
+      }
+    },
+    {
+      "id": "f-holes",
+      "kind": "grid",
+      "name": "Mounting holes",
+      "params": {
+        "origin_x": 0.375,
+        "origin_y": 0.375,
+        "columns": 2,
+        "rows": 2,
+        "pitch_x": 3.25,
+        "pitch_y": 2.25
+      },
+      "source": {
+        "from": "form"
+      }
+    },
+    {
+      "id": "f-bore",
+      "kind": "circle",
+      "name": "Centre bore",
+      "params": {
+        "center_x": 2.0,
+        "center_y": 1.5,
+        "diameter": 0.75
+      },
+      "source": {
+        "from": "form"
+      }
+    }
+  ],
+  "operations": [],
+  "approvals": [],
+  "generated": null,
+  "ui": {}
+}

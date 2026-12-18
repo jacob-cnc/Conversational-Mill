@@ -1,0 +1,224 @@
+"""Command line: inspect, validate, generate (A3). No machine commands.
+
+    python -m convmill inspect  JOB.json
+    python -m convmill validate JOB.json [--tools tool.tbl] [--json]
+    python -m convmill generate JOB.json --units inch|mm -o OUT.ngc [--tools tool.tbl]
+                                [--overwrite] [--no-update-job]
+
+Exit codes: 0 ok, 1 findings block generation, 2 usage or file error,
+3 output conflict (the NGC exists and differs from the last generation).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+
+from convmill import __version__
+from convmill.core.persistence import JobFileError
+from convmill.core.units import fmt
+from convmill.planning.schedule import describe
+
+
+def _workspace(args):
+    from convmill.app import storage
+    from convmill.app.workspace import Workspace
+    from convmill.profiles.profile import ProfileStore
+    ws = Workspace.open(args.job, ProfileStore(storage.profiles_dir()))
+    if getattr(args, "profile", None):
+        if ws.profiles.get(args.profile) is None:
+            raise JobFileError(f"unknown profile {args.profile}")
+        ws.job.profile_id = args.profile
+    if getattr(args, "tools", None):
+        ws.load_tools(args.tools)
+    return ws
+
+
+def cmd_inspect(args) -> int:
+    ws = _workspace(args)
+    job = ws.job
+    out = {
+        "name": job.name, "id": job.id, "schema_version": job.schema_version,
+        "app_version": job.app_version, "display_units": job.display_units,
+        "profile": job.profile_id, "order": job.order_mode,
+        "placements": [p.work_offset for p in job.active_placements()],
+        "features": [{"id": f.id, "kind": f.kind, "name": f.name} for f in job.features],
+        "operations": [{"id": o.id, "kind": o.kind, "name": o.name, "enabled": o.enabled,
+                        "tool": o.tool, "features": o.feature_ids} for o in job.operations],
+        "tools_referenced": sorted({o.tool for o in job.operations if o.tool is not None}),
+        "notes": ws.report.notes, "read_only": ws.report.read_only,
+        "last_generated": {k: (job.generated or {}).get(k) for k in
+                           ("revision", "path", "units", "output_digest")} if job.generated else None,
+    }
+    if args.json:
+        print(json.dumps(out, indent=2))
+        return 0
+    u = job.display_units
+    print(f"{job.name}  ({job.id}, schema {job.schema_version}, units {u})")
+    print(f"Profile: {job.profile_id or 'none'} | Order: {job.order_mode} | "
+          f"Offsets: {', '.join(out['placements']) or 'none'}")
+    for n in ws.report.notes:
+        print(f"  note: {n}")
+    print(f"Features ({len(job.features)}):")
+    for f in job.features:
+        print(f"  {f.name:<24} {f.kind}")
+    print(f"Toolpaths ({len(job.operations)}):")
+    for i, o in enumerate(job.operations, 1):
+        t = f"T{o.tool}" if o.tool is not None else "--"
+        h = o.heights
+        z = (f"Z {fmt(h.surface_z, 'length', u, False)} to {fmt(h.bottom_z, 'length', u, False)}"
+             if h else "")
+        flag = "" if o.enabled else " (suppressed)"
+        print(f"  {i:02d} {o.name:<24} {o.kind:<14} {t:<4} {z}{flag}")
+    return 0
+
+
+def _print_findings(findings) -> None:
+    for f in findings:
+        mark = " (accepted)" if f.accepted else ""
+        print(f"  [{f.severity.upper()}] {f.message}{mark}")
+
+
+def cmd_validate(args) -> int:
+    ws = _workspace(args)
+    plan, findings = ws.check()
+    if args.json:
+        print(json.dumps({"complete": plan.complete,
+                          "findings": [f.as_dict() for f in findings],
+                          "schedule": describe(ws.job, plan.occurrences)}, indent=2))
+    else:
+        print(f"{ws.job.name}: {len(plan.occurrences)} scheduled toolpaths, "
+              f"{'complete' if plan.complete else 'incomplete'}")
+        for line in describe(ws.job, plan.occurrences):
+            print("  " + line)
+        print("Findings:" if findings else "No findings.")
+        _print_findings(findings)
+    return 1 if any(f.blocking for f in findings) else 0
+
+
+def cmd_generate(args) -> int:
+    from convmill.app.workspace import GenerationBlocked, OutputConflict
+    ws = _workspace(args)
+    try:
+        res = ws.generate(args.output, args.units, overwrite=args.overwrite)
+    except GenerationBlocked as e:
+        print("Generation blocked. Resolve or accept these first:", file=sys.stderr)
+        _print_findings(e.findings)
+        return 1
+    except OutputConflict as e:
+        print(str(e), file=sys.stderr)
+        return 3
+    if not args.no_update_job and not ws.report.read_only:
+        ws.save()
+    m, s = divmod(int(res.plan.seconds), 60)
+    print(f"Wrote {res.path} (revision {res.revision}, {res.units}, "
+          f"sha256 {res.digest[:12]}, est. {m} min {s:02d} s)")
+    return 0
+
+
+def cmd_send(args) -> int:
+    """Send to Edit without the GUI (SIM round trips, scripts): offer the
+    job's last generated program to the running mill GUI and print its
+    review_result. Exit 0 accepted, 1 rejected, 4 not sendable/unanswered."""
+    import threading
+
+    from convmill.app import handoff
+    from convmill.link.peer import CamClient
+    ws = _workspace(args)
+    try:
+        body = handoff.review_request(ws)
+    except handoff.NotSendable as e:
+        print(f"not sendable: {e}", file=sys.stderr)
+        return 4
+    done, box = threading.Event(), {}
+
+    def state(s, detail):
+        box["state"] = (s, detail)
+        if s == "connected":
+            done.set()
+
+    def got(msg):
+        if msg["kind"] == "review_result" and msg["body"]["request"] == body["request"]:
+            box["result"] = msg["body"]
+            done.set()
+
+    client = CamClient(__version__, got, state, args.endpoint, retry=0.5)
+    client.start()
+    try:
+        if not done.wait(args.timeout):
+            print(f"mill not connected: {box.get('state', ('', 'timeout'))[1]}",
+                  file=sys.stderr)
+            return 4
+        done.clear()
+        client.send("open_for_review", body)
+        print(f"offered {body['program']['path']} (revision {body['program']['revision']}, "
+              f"sha256 {body['program']['digest'][:12]}); waiting for the mill...", flush=True)
+        if not done.wait(args.answer_timeout):
+            print("no review_result (the mill may still be showing its dialog)", file=sys.stderr)
+            return 4
+    finally:
+        client.stop()
+    res = box["result"]
+    if args.json:
+        print(json.dumps(res, indent=2))
+    else:
+        print(f"{res['outcome']}{' (' + res['reason'] + ')' if res['reason'] else ''}: "
+              f"{res['message']}")
+    return 0 if res["outcome"] == "accepted" else 1
+
+
+def cmd_doctor(args) -> int:
+    from convmill.runtime import FAIL, report, run_checks, worst
+    checks = run_checks(gui=not args.headless)
+    print(report(checks))
+    return 1 if worst(checks) == FAIL else 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(prog="convmill", description="Conversational Mill CAM")
+    ap.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    for name, fn in (("inspect", cmd_inspect), ("validate", cmd_validate),
+                     ("generate", cmd_generate)):
+        p = sub.add_parser(name)
+        p.add_argument("job")
+        p.add_argument("--tools", help="LinuxCNC tool table (offline copy)")
+        p.add_argument("--profile", help="machine profile id")
+        p.set_defaults(fn=fn)
+        if name != "generate":
+            p.add_argument("--json", action="store_true")
+        else:
+            p.add_argument("--units", required=True, choices=("inch", "mm"),
+                           help="output units (explicit, A3)")
+            p.add_argument("-o", "--output", required=True)
+            p.add_argument("--overwrite", action="store_true",
+                           help="replace an existing NGC even if it was edited")
+            p.add_argument("--no-update-job", action="store_true",
+                           help="do not record the generation in the job file")
+    p = sub.add_parser("send", help="Send to Edit: offer the last generated program "
+                                    "to the running mill GUI (never loads or starts it)")
+    p.add_argument("job")
+    p.add_argument("--endpoint", help="mill endpoint file (default: the usual one)")
+    p.add_argument("--timeout", type=float, default=10.0, help="seconds to wait for the mill")
+    p.add_argument("--answer-timeout", type=float, default=300.0,
+                   help="seconds to wait for the operator's answer")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(fn=cmd_send)
+    p = sub.add_parser("doctor", help="check this Python, PyQt5 and optional libraries")
+    p.add_argument("--headless", action="store_true", help="skip the GUI (PyQt5) check")
+    p.set_defaults(fn=cmd_doctor)
+    return ap
+
+
+def main(argv=None) -> int:
+    args = build_parser().parse_args(argv)
+    try:
+        return args.fn(args)
+    except (JobFileError, OSError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

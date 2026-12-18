@@ -1,0 +1,17 @@
+cmake_minimum_required(VERSION 3.18)
+# Static MSVC runtime: numpy and Qt load their own msvcp140.dll, and an older
+# one in the process crashes code built by a newer compiler (std::mutex).
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+project(convmill_adaptive_core LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+find_package(Python REQUIRED COMPONENTS Interpreter Development.Module)
+find_package(pybind11 CONFIG REQUIRED)
+pybind11_add_module(convmill_adaptive_core src/walker.cpp src/check.cpp src/fit.cpp)
+if(MSVC)
+  target_compile_options(convmill_adaptive_core PRIVATE /O2 /W3)
+  target_compile_definitions(convmill_adaptive_core PRIVATE _DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR)
+else()
+  target_compile_options(convmill_adaptive_core PRIVATE -O3 -Wall)
+endif()
+install(TARGETS convmill_adaptive_core LIBRARY DESTINATION .)
