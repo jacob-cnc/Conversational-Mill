@@ -197,11 +197,27 @@ class MainWindow(QMainWindow):
         spacer = QWidget()
         spacer.setSizePolicy(spacer.sizePolicy().Expanding, spacer.sizePolicy().Preferred)
         tb.addWidget(spacer)
+        self.a_review = act("Edit NGC", self.review_program, "Ctrl+E",
+                            tip="Review and hand-edit the generated program offline: "
+                                "backplot of the edited text, checks, changes, checklist "
+                                "(no mill needed)")
         self.a_send = act("Send to Edit", self.send_to_edit,
                           tip="Offline: not connected to the mill. Send to Edit asks the mill "
-                              "to review the program; it never loads or starts it.")
+                              "to review the program; it never loads or starts it. "
+                              "Edit NGC works offline.")
+        self.addAction(self.a_review)                 # Ctrl+E without the toolbar
         self.a_send.setEnabled(False)
-        tb.addAction(self.a_send)
+        # One button for both (the toolbar must fit 1920 px): click = review
+        # and edit offline; the arrow also offers Send to Edit for the mill.
+        edit_menu = QMenu(self)
+        edit_menu.addAction(self.a_review)
+        edit_menu.addAction(self.a_send)
+        self.edit_button = QToolButton()
+        self.edit_button.setDefaultAction(self.a_review)
+        self.edit_button.setMenu(edit_menu)
+        self.edit_button.setPopupMode(QToolButton.MenuButtonPopup)
+        self.edit_button.setProperty("inspectKey", "edit_ngc")
+        tb.addWidget(self.edit_button)
         self.a_generate = act("Generate program", self.generate, "Ctrl+G",
                               tip="Post the program and show it in Program output "
                                   "(writes nothing; Save writes the job and program)")
@@ -398,8 +414,11 @@ class MainWindow(QMainWindow):
         tools = self.ws.tools.source if self.ws.tools else "no tool table"
         live = " (live)" if self.ws.tools and self.ws.tools.connected else ""
         mill = "mill connected" if self.link_state[0] == "connected" else "offline"
+        shown = os.path.basename(tools) if self.ws.tools else tools
+        if self.ws.tools and shown == "standard.tbl":
+            shown = "standard table (touch off on the mill)"
         self.status_units.setText(f"  {self.ws.job.display_units}  |  tools: "
-                                  f"{os.path.basename(tools) if self.ws.tools else tools}{live}"
+                                  f"{shown}{live}"
                                   f"  |  {mill}  ")
         self._send_enabled()
 
@@ -1353,8 +1372,13 @@ class MainWindow(QMainWindow):
         # A job saved from a bundled example before jobs remembered their
         # table still carries the example's job id: give it the example's.
         from_example = example if str(ws.job.id) in _example_job_ids() else ""
+        try:                            # the ready-to-go table (engine, PR 14)
+            from convmill.tools.table import standard_table_path
+            standard = standard_table_path()
+        except ImportError:
+            standard = ""
         for path in (ws.tool_table_hint(example),
-                     self.settings.value("tool_table") or "", from_example):
+                     self.settings.value("tool_table") or "", from_example, standard):
             if path and os.path.isfile(path):
                 try:
                     ws.load_tools(path)
@@ -1700,7 +1724,8 @@ class MainWindow(QMainWindow):
         self.a_send.setToolTip(
             "Ask the mill's Edit tab to open the last generated program for review. "
             "It never loads or starts it." if on else
-            f"Not available: {self.link_state[1] if self.link_state[0] != 'connected' else 'waiting for the mill'}.")
+            f"Not available: {self.link_state[1] if self.link_state[0] != 'connected' else 'waiting for the mill'}. "
+            "Edit NGC (Ctrl+E) reviews and edits the program offline.")
 
     def _link_message(self, msg: dict):
         kind, body = msg["kind"], msg["body"]
@@ -1745,6 +1770,43 @@ class MainWindow(QMainWindow):
         self._send_enabled()
         self.statusBar().showMessage("Sent to the mill; waiting for Edit to answer...", 8000)
 
+    def review_program(self):
+        """Open the offline Review / Edit window on the program in Program
+        output, generating it first (preview only, no file) when needed."""
+        win = getattr(self, "_review_win", None)
+        if win is not None and win.isVisible():
+            win.showNormal()
+            win.raise_()
+            win.activateWindow()
+            return win
+        if self._output_current() is None:
+            self.generate()
+            if self._output_current() is None:
+                return None                  # generate said what blocks it
+        from convmill.gui.program_review import ReviewWindow
+        from convmill.review.ngc import Limits
+        prof = self.ws.profile
+        tools = self.ws.tools.tools if self.ws.tools is not None else None
+        limits = Limits(max_feed=getattr(prof, "max_feed", 0.0) or 0.0,
+                        spindle_max=getattr(prof, "spindle_max", 0.0) or 0.0,
+                        rapid_feed=getattr(prof, "rapid_feed", 0.0) or 0.0,
+                        tools=set(tools) if tools is not None else None,
+                        radius={n: t.diameter / 2 for n, t in (tools or {}).items()
+                                if t.diameter})
+        protected = self._program_path(self.ws.path) if self.ws.path else ""
+        name = os.path.basename(protected) if protected else f"{self.ws.job.name}.ngc"
+        win = ReviewWindow(self.output_view.toPlainText(),
+                           f"Generated program: {name} (as shown in Program output)",
+                           units=self.ws.job.display_units,
+                           features=pattern.expand(self.ws.job, self.ws.job.features),
+                           limits=limits, protected=protected,
+                           start_dir=os.path.dirname(protected) if protected else self._dir(),
+                           parent=self)
+        win.setWindowFlag(Qt.Window, True)
+        win.show()
+        self._review_win = win
+        return win
+
     def return_to_mill(self):
         if self.link is not None and self.link.connected:
             try:
@@ -1779,7 +1841,9 @@ class MainWindow(QMainWindow):
         self.settings.setValue("geometry", self.saveGeometry())
         self.settings.setValue("split", self.split.saveState())
         self.settings.setValue("centre", self.centre.saveState())
-        self.planner.wait(2000)
+        self.planner.cancel()
+        self.planner.wait(10000)         # no worker may outlive the window
+        self.material.shutdown()
         if self.link is not None:
             self.link.stop()
         e.accept()

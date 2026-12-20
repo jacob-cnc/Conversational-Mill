@@ -31,7 +31,7 @@ The status bar shows the units, the tool data source, and either **offline** or 
 
 ## 4. Tools
 
-The mill's LinuxCNC tool table is the only tool list. On Windows use **Tool table...** on the toolbar with a copy of it. Tool shapes come only from the explicit tags the mill's tool editor writes, such as `[FLAT N=3]`, `[THREAD ...]` and `[CHAMFER ...]`. An untagged tool gives a diameter only. Edit tools in the mill, never here.
+The mill's LinuxCNC tool table is the only tool list. On Windows use **Tool table...** on the toolbar with a copy of it. A job with no table of its own (and no table you loaded before) opens with the bundled standard table: end mills 1/16" to 1/2", chamfer mills, spot drills, thread mills and common inch and metric drills. Its Z offsets are 0, so touch each tool off on the mill. Tool shapes come only from the explicit tags the mill's tool editor writes, such as `[FLAT N=3]`, `[THREAD ...]` and `[CHAMFER ...]`. An untagged tool gives a diameter only. Edit tools in the mill, never here.
 
 A ready-to-go table ships with the app (`convmill/tools/standard.tbl`, list it with `convmill tooltable`, copy it with `convmill tooltable -o tool.tbl`): square carbide end mills T1-T11 from 1/16 to 1/2, chamfer mills T20-T25 (90, 60 and 82 deg), spot drills T28-T29, single-form thread mills T40-T44 for #2-56 to 1/2-13 and M3 to M12, inch drills from T100 (fractional, number and letter sizes for every tap and clearance hole in the hole wizard) and metric drills from T200. Every Z offset is 0: put the table in the mill's LinuxCNC config and touch each tool off there before running. `--tools standard` uses it from the command line.
 
@@ -96,6 +96,22 @@ The playback row steps through the planned program move by move, in the order th
 - The info line flags rapids through material and cuts into **fixtures** (clamps you add in Setup).
 - Shift+drag a box in the top view to see what is left inside it.
 - The simulation is a coarse height map: **it cannot prove clearance**.
+
+## 10a. Review and hand-edit the program (Edit NGC, Ctrl+E)
+
+Works offline; no mill connection needed (Send to Edit is the one that needs the mill).
+
+1. Press **Edit NGC**. If the program is not generated yet it is generated first (preview only, nothing is written).
+2. The window shows the program text on the left and a backplot of the text **as edited** on the right. Move the cursor and that line's motion is highlighted. Top / Front / Iso / Fit as in the main view.
+3. Edit freely (Undo/Redo, Ctrl+F find, Ctrl+H replace, Replace all is one Undo). About a third of a second after you stop typing, the program is read again:
+   - **Checks**: feed moves with no F or the spindle off, F above the machine max, S above the spindle max, arcs whose end is off the circle or with no centre, rapids through material nothing has cut yet (stock top taken as Z0), unknown G/M codes, tools not in the tool table, cutting without G43, code after M2, missing G20/G21 or M2. Click a check (or press F8) to jump to its line. A dot in the gutter marks a line with a check.
+   - **Changes**: every edit against the program as opened; a green bar in the gutter marks changed lines.
+   - **Summary**: tools in order with speeds, feeds, deepest Z and work offsets, the cutting extents and a motion time.
+   - **Checklist**: things to confirm before running, filled in from the program. Tick them as you review (practice aid; not saved).
+4. **Save edited as** writes a separate `.ngc` (default `<program>-edited.ngc`) with a first line saying it is a hand edit. It refuses the job's own program file, because Save in the main window rewrites that file from the job and would lose the edits. To keep a change for good, change the job and generate again.
+5. **Open NGC** reviews any other program file the same way.
+
+The reader is an offline aid, not LinuxCNC: parameters, O-words, G28/G30/G92 and cutter compensation are flagged as "not interpreted". LinuxCNC SIM or the mill's Edit tab stays the final check. Same checks from a terminal: `python -m convmill review program.ngc --tools tool.tbl`.
 
 ## 11. Saving and recovery
 

@@ -54,6 +54,7 @@ class Viewport(QWidget):
         self._drag = None
         self._fitted = False
         self.units = "inch"
+        self.caption = "Planned path. The mill's LinuxCNC review checks the posted program."
         self.show_rapids = True
         self.material = None              # (z or None, present, grid): stock height map
         self._mat_cache = None            # (key, QImage) shaded stock for the current camera
@@ -592,8 +593,7 @@ class Viewport(QWidget):
                 p.drawText(QRectF(0, 48, self.width(), 22), Qt.AlignHCenter, note)
                 p.restore()
         p.drawText(QRectF(12, 8, 700, 18), Qt.AlignLeft, f"{view}   {scope}".rstrip())
-        p.drawText(QRectF(12, 26, 600, 18), Qt.AlignLeft,
-                   "Planned path. The mill's LinuxCNC review checks the posted program.")
+        p.drawText(QRectF(12, 26, 600, 18), Qt.AlignLeft, self.caption)
         x, y = 12, self.height() - 22
         for key, label in LEGEND:
             p.setPen(QPen(QColor(style.PATH[key]), 3, Qt.DashLine if key == "rapid" else Qt.SolidLine))
