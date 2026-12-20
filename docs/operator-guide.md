@@ -7,7 +7,7 @@ This guide is for the person programming parts for the 3040 mill. The mill GUI l
 | Where | How |
 | --- | --- |
 | Mill PC (Debian 13) | Use the mill GUI's **Conversational** button, or the menu entry *Conversational Mill*, or run `convmill` |
-| Windows PC | *Conversational Mill.cmd* on the desktop (offline only) |
+| Windows PC | *Conversational Mill.cmd* on the desktop (offline only), or *Conversational Mill (latest)*, which fetches the newest build of a branch at each start (`packaging/windows/install-latest.ps1`; needs Git and Python 3.13; its log is `%LOCALAPPDATA%\ConversationalMill\latest\update.log`) |
 | Example to explore | **Examples › Bracket (fully programmed)**, or `convmill --demo` |
 
 The status bar shows the units, the tool data source, and either **offline** or **mill connected**. Press **F12** to show each element's code, which helps when you report a problem.
