@@ -258,3 +258,35 @@ def test_fix_buttons_follow_the_selection(tmp_path, monkeypatch):
     assert op.cutting.rpm == 24000
     win.undo()
     assert ws.job.operation(op.id).cutting.rpm == 30000
+
+
+# -- setup sheet ---------------------------------------------------------------
+from convmill.assist import setup_sheet  # noqa: E402
+
+
+def test_setup_sheet_lists_datum_tools_order_and_open_items():
+    ws = _bracket()
+    ws.job.stock.enabled = True
+    ws.job.name = "Bracket <OP1>"
+    plan, found = ws.check()
+    html = setup_sheet.render(ws.job, plan, found, ws.tools)
+    assert "Bracket &lt;OP1&gt;" in html and "<OP1>" not in html      # escaped
+    assert "X0 is 0.2500 in from the left edge" in html
+    assert "Z0 is the top of the stock" in html
+    rows = setup_sheet.tool_rows(ws.job, plan, ws.tools)
+    t5 = next(r for r in rows if r[0] == 5)
+    assert t5[3] == "0.4650 in"            # thread mill tip goes OFS below Bottom Z
+    order = [r[1] for r in setup_sheet.sequence_rows(ws.job, plan)]
+    assert order[0] == ws.job.operations[0].name
+    pocket = next(o for o in ws.job.operations if o.kind == "pocket")
+    pocket.cutting.rpm = 30000
+    plan, found = ws.check()
+    assert "Still open" in setup_sheet.render(ws.job, plan, found, ws.tools)
+
+
+def test_sheet_cli(tmp_path):
+    from convmill.cli import main
+    out = tmp_path / "s.html"
+    assert main(["sheet", os.path.join(EXAMPLES, "bracket.json"), "--tools",
+                 os.path.join(EXAMPLES, "tool.tbl"), "--units", "mm", "-o", str(out)]) == 0
+    assert "Units: mm" in out.read_text()

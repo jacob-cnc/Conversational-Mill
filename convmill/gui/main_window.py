@@ -129,6 +129,7 @@ class MainWindow(QMainWindow):
         self._menu_button(tb, "+ Toolpath", op_menu)
         wiz_menu = QMenu(self)
         wiz_menu.addAction("Hole wizard...", self.hole_wizard)
+        wiz_menu.addAction("Setup sheet...", self.setup_sheet)
         self._menu_button(tb, "Wizards", wiz_menu)
         tb.addSeparator()
 
@@ -669,6 +670,31 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(
             f"Added {got.group.name}: {len(got.operations)} toolpath(s)"
             + (f", {blank} without a tool (see Findings)" if blank else ""), 10000)
+
+    def setup_sheet(self):
+        """Write the operator setup sheet beside the job and open it."""
+        import os
+        from PyQt5.QtCore import QUrl
+        from PyQt5.QtGui import QDesktopServices
+        from convmill.assist import setup_sheet
+        base = os.path.splitext(self.ws.path)[0] if getattr(self.ws, "path", None) else \
+            os.path.join(self._dir(), self.ws.job.name or "job")
+        path, _ = QFileDialog.getSaveFileName(self, "Setup sheet", base + " setup.html",
+                                              "Web page (*.html)")
+        if not path:
+            return
+        plan, findings = self.ws.check()
+        gen = self.ws.job.generated or {}
+        html = setup_sheet.render(self.ws.job, plan, findings, self.ws.tools,
+                                  program=gen.get("path", "") if isinstance(gen, dict) else "")
+        try:
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(html)
+        except OSError as e:
+            QMessageBox.warning(self, "Setup sheet", str(e))
+            return
+        QDesktopServices.openUrl(QUrl.fromLocalFile(path))
+        self.statusBar().showMessage(f"Setup sheet written to {path}", 8000)
 
     def _op_action(self, action, oid):
         job = self.ws.job

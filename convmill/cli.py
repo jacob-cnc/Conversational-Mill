@@ -97,6 +97,19 @@ def cmd_validate(args) -> int:
     return 1 if any(f.blocking for f in findings) else 0
 
 
+def cmd_sheet(args) -> int:
+    from convmill.assist import setup_sheet
+    ws = _workspace(args)
+    plan, findings = ws.check()
+    gen = ws.job.generated or {}
+    html = setup_sheet.render(ws.job, plan, findings, ws.tools, args.units,
+                              program=gen.get("path", "") if isinstance(gen, dict) else "")
+    with open(args.output, "w", encoding="utf-8") as fh:
+        fh.write(html)
+    print(f"Setup sheet written to {args.output}")
+    return 0
+
+
 def cmd_generate(args) -> int:
     from convmill.app.workspace import GenerationBlocked, OutputConflict
     ws = _workspace(args)
@@ -196,6 +209,13 @@ def build_parser() -> argparse.ArgumentParser:
                            help="replace an existing NGC even if it was edited")
             p.add_argument("--no-update-job", action="store_true",
                            help="do not record the generation in the job file")
+    p = sub.add_parser("sheet", help="write the operator setup sheet (HTML)")
+    p.add_argument("job")
+    p.add_argument("--tools", help="LinuxCNC tool table (offline copy)")
+    p.add_argument("--profile", help="machine profile id")
+    p.add_argument("--units", choices=("inch", "mm"), help="default: the job's display units")
+    p.add_argument("-o", "--output", required=True)
+    p.set_defaults(fn=cmd_sheet)
     p = sub.add_parser("send", help="Send to Edit: offer the last generated program "
                                     "to the running mill GUI (never loads or starts it)")
     p.add_argument("job")
