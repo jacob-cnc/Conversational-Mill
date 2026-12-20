@@ -12,7 +12,7 @@ from typing import Optional
 from convmill.core import digest
 from convmill.core.model import Job
 from convmill.geometry.features import GeometryIncomplete, shape_of
-from convmill.planning import cutdata
+from convmill.planning import cutdata, toolcheck
 from convmill.planning.pipeline import ProgramPlan, serial_assignments
 from convmill.planning.schedule import reordered
 from convmill.profiles.profile import MachineProfile
@@ -170,6 +170,8 @@ def _op_rules(job, op, profile, tools, plan, add) -> None:
         add(Finding(WARNING, "z_travel", f"{name}: Bottom Z is deeper than the machine's "
                                          "total Z travel", oid))
     _cut_data_rules(job, op, ctx, profile, add)
+    for severity, code, text in toolcheck.check(ctx):
+        add(Finding(severity, code, f"{name}: {text}", oid))
 
 
 def _cut_data_rules(job, op, ctx, profile, add) -> None:

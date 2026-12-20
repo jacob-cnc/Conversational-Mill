@@ -57,6 +57,12 @@ class DrillParams(Record):
                      help="standard G81 (G82 with dwell), spot G82, peck G83, chip break G73")
     peck_depth: Optional[float] = fld(None, label="Peck depth", unit=LENGTH, minimum=0)
     dwell: float = fld(0.0, label="Dwell at bottom", unit=TIME, minimum=0)
+    depth_ref: str = fld("tip", label="Bottom Z is", unit=CHOICE,
+                         choices=("tip", "full_diameter"),
+                         help="tip: the drill point stops at Bottom Z. full_diameter: the "
+                              "hole is full size down to Bottom Z, so the point goes deeper "
+                              "by its length (needs the drill's point angle A in the tool "
+                              "table)")
     return_to: str = fld("initial", label="Return between holes", unit=CHOICE,
                          choices=("initial", "r_plane"),
                          help="initial = G98 (retract height), r_plane = G99 (feed start)")

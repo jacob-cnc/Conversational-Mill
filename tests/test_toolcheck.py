@@ -1,0 +1,105 @@
+"""Tool geometry against the cut (planning/toolcheck.py) and drill depth reference."""
+
+import os
+
+import pytest
+
+from conftest import EXAMPLES
+from convmill.app.workspace import Workspace
+from convmill.planning.moves import DrillCycle
+from convmill.planning.toolcheck import point_length
+from convmill.tools.contract import make_record
+
+
+def bracket(**tools):
+    ws = Workspace.open(os.path.join(EXAMPLES, "bracket.json"))
+    ws.load_tools(os.path.join(EXAMPLES, "tool.tbl"))
+    for number, comment in tools.items():
+        n = int(number[1:])
+        old = ws.tools.get(n)
+        ws.tools.tools[n] = make_record(n, old.diameter, old.length, comment)
+    return ws
+
+
+def op(ws, name):
+    return next(o for o in ws.job.operations if o.name == name)
+
+
+def codes(ws, name):
+    _, findings = ws.check()
+    oid = op(ws, name).id
+    return {f.code: f for f in findings if f.subject == oid}
+
+
+def test_point_length_from_the_tagged_angle():
+    d = make_record(2, 0.201, 1.0, "[DRILL A=118]")
+    assert point_length(d) == pytest.approx(0.0604, abs=1e-4)
+    assert point_length(make_record(2, 0.201, 1.0, "jobber drill")) == 0.0   # untagged
+
+
+def test_flute_length_per_pass_is_an_error():
+    ws = bracket(T1="[FLAT FL=0.0500 N=3] stubby")
+    found = codes(ws, "Bearing pocket")
+    assert found["flute_length"].severity == "error"
+    assert "per pass" in found["flute_length"].message
+
+
+def test_wall_deeper_than_flutes_warns_about_the_shank():
+    ws = bracket(T1="[FLAT FL=0.3000 N=3] short")
+    found = codes(ws, "Cut out plate")
+    assert found["flute_length"].severity == "warning"
+    assert "shank" in found["flute_length"].message
+    assert "flute_length" not in codes(ws, "Bearing pocket")      # 0.25 deep: fine
+
+
+def test_drill_cannot_cut_a_pocket():
+    ws = bracket()
+    op(ws, "Bearing pocket").tool = 2
+    op(ws, "Bearing pocket").tool_seen = None
+    assert codes(ws, "Bearing pocket")["tool_kind"].severity == "error"
+
+
+def test_ball_and_bull_ends_explain_the_floor():
+    ws = bracket(T1="[BALL FL=0.7500 N=2] ball")
+    assert codes(ws, "Bearing pocket")["ball_floor"].severity == "warning"
+    ws = bracket(T1="[BULL CR=0.0300 FL=0.7500 N=3] bull")
+    assert "R0.0300" in codes(ws, "Bearing pocket")["corner_fillet"].message
+
+
+def test_drill_depth_info_and_full_diameter_reference():
+    ws = bracket()
+    drill = op(ws, "Drill mounting holes")
+    assert "tip reaches Z-0.5500" in codes(ws, "Drill mounting holes")["drill_depth"].message
+    drill.params.depth_ref = "full_diameter"
+    plan = ws.plan()
+    cycle = next(m for m in plan.op_moves[drill.id] if isinstance(m, DrillCycle))
+    assert cycle.z == pytest.approx(-0.55 - point_length(ws.tools.get(2)))
+    assert "full 0.2010 in diameter to Z-0.5500" in \
+        codes(ws, "Drill mounting holes")["drill_depth"].message
+
+
+def test_full_diameter_needs_the_point_angle():
+    ws = bracket(T2="#7 jobber (untagged)")
+    op(ws, "Drill mounting holes").params.depth_ref = "full_diameter"
+    plan = ws.plan()
+    assert plan.errors[op(ws, "Drill mounting holes").id].code == "tool_fields"
+
+
+def test_spot_reports_its_surface_diameter():
+    ws = bracket()
+    msg = codes(ws, "Spot mounting holes")["drill_depth"].message
+    assert "0.1200 in diameter spot" in msg
+    assert "hole_size" not in codes(ws, "Spot mounting holes")     # spotting a bore is fine
+
+
+def test_drilling_a_drawn_circle_of_another_size_warns():
+    ws = bracket()
+    drill = op(ws, "Drill mounting holes")
+    drill.feature_ids = ["f-holes", "f-bore"]
+    assert codes(ws, "Drill mounting holes")["hole_size"].severity == "warning"
+
+
+def test_wide_helix_leaves_a_core():
+    ws = bracket()
+    op(ws, "Bearing pocket").params.helix_diameter = 0.3
+    assert "helix_core" in codes(ws, "Bearing pocket")
