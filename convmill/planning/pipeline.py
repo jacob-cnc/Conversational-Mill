@@ -19,7 +19,7 @@ from convmill.core.model import Job
 from convmill.planning import cancel, estimate
 from convmill.planning.builder import PlanError
 from convmill.planning.context import OpContext, resolve
-from convmill.planning.moves import (Begin, Comment, Custom, End, Rapid, RepeatEnd,
+from convmill.planning.moves import (Begin, Comment, Custom, Dwell, End, Rapid, RepeatEnd,
                                      RepeatStart, Spindle, Stop, ToolChange, WorkOffset,
                                      shifted)
 from convmill.planning.schedule import Occurrence, schedule
@@ -166,6 +166,7 @@ def plan_job(job: Job, profile: MachineProfile, tools: Optional[ToolSnapshot],
             if serial_features(ctx):
                 _plan_serials(plan, oid, ctx)
     _assemble(plan)
+    _spinup(plan)
     plan.seconds = estimate.seconds(plan.moves, profile.rapid_feed)
     return plan
 
@@ -246,3 +247,25 @@ def _assemble(plan: ProgramPlan) -> None:
                 rpm = m.rpm
         out.append(Rapid(z=clear, purpose="clearance"))
         out.append(End(oc))
+
+
+def _spinup(plan: ProgramPlan) -> None:
+    """Wait for the spindle after each start or speed change (profile
+    ``spindle_spinup``): without at-speed feedback LinuxCNC continues as soon
+    as M3 is read, and the cutter would enter the work still accelerating."""
+    full = getattr(plan.profile, "spindle_spinup", 0.0) or 0.0
+    if full <= 0:
+        return
+    out, rpm = [], None
+    for m in plan.moves:
+        out.append(m)
+        if isinstance(m, Spindle):
+            if m.rpm and not rpm:
+                out.append(Dwell(full))
+            elif m.rpm and rpm and abs(m.rpm - rpm) > 1e-6:
+                change = abs(m.rpm - rpm) / max(m.rpm, rpm)
+                out.append(Dwell(round(max(0.5, full * change), 1)))
+            rpm = m.rpm
+        elif isinstance(m, Custom):
+            rpm = None                      # unknown after operator code
+    plan.moves[:] = out

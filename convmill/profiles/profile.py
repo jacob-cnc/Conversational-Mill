@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 from convmill.core.ids import new_id
-from convmill.core.record import BOOL, COUNT, FEED, LENGTH, RPM, TEXT, Record, fld
+from convmill.core.record import BOOL, COUNT, FEED, LENGTH, RPM, TEXT, TIME, Record, fld
 
 FACTORY_DIR = os.path.join(os.path.dirname(__file__), "factory")
 
@@ -33,6 +33,10 @@ class Travel(Record):
 class OutputPrefs(Record):
     header: bool = fld(True, label="Full header", unit=BOOL)
     tool_list: bool = fld(True, label="Tool list", unit=BOOL)
+    tool_records: bool = fld(True, label="Structured tool lines (CAM_TOOL_V1)", unit=BOOL,
+                             help="One machine-readable comment per tool after the tool "
+                                  "list, for the mill GUI to compare with its tool table. "
+                                  "Advisory only: nothing gates on them")
     operation_comments: bool = fld(True, label="Toolpath comments", unit=BOOL)
     runtime_estimate: bool = fld(True, label="Runtime estimate", unit=BOOL)
     line_numbers: bool = fld(False, label="Line numbers (N10, N20...)", unit=BOOL)
@@ -61,6 +65,10 @@ class MachineProfile(Record):
     rapid_feed: float = fld(39.0, label="Rapid rate", unit=FEED, minimum=0)
     spindle_min: float = fld(0.0, label="Spindle min", unit=RPM, minimum=0)
     spindle_max: float = fld(24000.0, label="Spindle max", unit=RPM, minimum=0)
+    spindle_spinup: float = fld(0.0, label="Spindle spin-up dwell", unit=TIME, minimum=0,
+                                help="Seconds to wait after M3 before cutting, for a "
+                                     "spindle without at-speed feedback. A speed change "
+                                     "waits in proportion (at least half a second)")
     spindle_reverse: bool = fld(False, label="Spindle reverse (M4)", unit=BOOL)
     tool_change: str = fld("manual", form=False)       # manual M6 with operator prompt
     tool_change_z: str = fld("G53 G0 Z0", label="Tool change retract", unit=TEXT)

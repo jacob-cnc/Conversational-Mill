@@ -204,6 +204,7 @@ class Workspace:
             "app_version": __version__, "output_digest": out_digest,
             "generated_at": _dt.datetime.now().astimezone().isoformat(timespec="seconds"),
             "line_map": result.line_map, "restart_candidates": result.restart_candidates,
+            "move_lines": result.move_lines,
             "serials": _serials_used(plan),
         }
         return GenerationResult(path, out_digest, revision, units, plan, result.text)

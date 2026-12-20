@@ -23,6 +23,12 @@ class Builder:
         self.moves: list = []
 
     # -- positioning -----------------------------------------------------
+    def mark_pass(self, index: int, count: int, z: float, label: str = "ROUGHING") -> None:
+        """Note a numbered depth level for the program comments."""
+        from convmill.planning.moves import Pass
+        if count > 1:
+            self.moves.append(Pass(index, count, z, label))
+
     def rapid(self, x=None, y=None, z=None, purpose: str = "position") -> None:
         x, y, z = self._fill(x, y, z)
         if (x, y, z) == (self.x, self.y, self.z):

@@ -57,6 +57,12 @@ class DrillParams(Record):
                      help="standard G81 (G82 with dwell), spot G82, peck G83, chip break G73")
     peck_depth: Optional[float] = fld(None, label="Peck depth", unit=LENGTH, minimum=0)
     dwell: float = fld(0.0, label="Dwell at bottom", unit=TIME, minimum=0)
+    depth_ref: str = fld("tip", label="Bottom Z is", unit=CHOICE,
+                         choices=("tip", "full_diameter"),
+                         help="tip: the drill point stops at Bottom Z. full_diameter: the "
+                              "hole is full size down to Bottom Z, so the point goes deeper "
+                              "by its length (needs the drill's point angle A in the tool "
+                              "table)")
     return_to: str = fld("initial", label="Return between holes", unit=CHOICE,
                          choices=("initial", "r_plane"),
                          help="initial = G98 (retract height), r_plane = G99 (feed start)")
@@ -129,6 +135,18 @@ class ProfileParams(Record):
                            "toolpath on the same geometry (Extract finish makes one)")
     lead: Optional[float] = fld(None, label="Lead length (blank = tool radius)", unit=LENGTH,
                                 minimum=0)
+    entry: str = fld("plunge", label="Entry", unit=CHOICE, choices=("plunge", "ramp"),
+                     help="plunge: straight down at the lead point each pass. ramp: down "
+                          "along the contour at the ramp angle (no centre-cutting needed, "
+                          "kinder to the cutter); closed shapes only")
+    entry_angle: float = fld(3.0, label="Ramp angle", unit=ANGLE, minimum=0.1)
+    tabs: int = fld(0, label="Holding tabs", unit=COUNT, minimum=0,
+                    help="Bridges left at the bottom of a closed cut-out so the part stays "
+                         "in the sheet. 0 = none")
+    tab_width: Optional[float] = fld(0.25, label="Tab width", unit=LENGTH, minimum=0,
+                                     help="Length of material left along the part edge")
+    tab_height: Optional[float] = fld(0.03, label="Tab height", unit=LENGTH, minimum=0,
+                                      help="Thickness left above Bottom Z")
     wall_override: Override = _ov()
 
 

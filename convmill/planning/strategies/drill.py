@@ -25,11 +25,21 @@ def plan(ctx) -> list:
         raise PlanError("params", "peck depth must be at least 0.001 in (0.025 mm)")
     if ctx.bottom_z >= ctx.feed_start_z:
         raise PlanError("heights", "Bottom Z must be below the feed start (R plane)")
+    z = ctx.bottom_z
+    if getattr(p, "depth_ref", "tip") == "full_diameter":
+        from convmill.planning.toolcheck import point_length
+        pl = point_length(ctx.tool)
+        if not pl:
+            raise PlanError("tool_fields",
+                            f"Bottom Z is the full diameter depth, so T{ctx.op.tool} needs "
+                            "its point angle: tag it as a drill or spot drill with A in the "
+                            "mill's tool table, or set Bottom Z to the tip")
+        z = ctx.bottom_z - pl
     b = Builder()
     b.rapid_xy(*pts[0])
     b.rapid_z(ctx.retract_z, purpose="position")
     b.moves.append(DrillCycle(
-        kind=p.cycle, points=tuple(pts), z=ctx.bottom_z, r=ctx.feed_start_z,
+        kind=p.cycle, points=tuple(pts), z=z, r=ctx.feed_start_z,
         initial_z=ctx.retract_z, return_to=p.return_to, feed=ctx.feed_plunge,
         peck=p.peck_depth if p.cycle in ("peck", "chip_break") else None,
         dwell=p.dwell if p.cycle in ("standard", "spot") else 0.0))

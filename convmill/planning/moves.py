@@ -60,6 +60,15 @@ class DrillCycle:
 
 
 @dataclass(frozen=True)
+class Pass:
+    """A depth level begins (for numbered pass comments; no motion)."""
+    index: int                        # 1-based
+    count: int
+    z: float
+    label: str = "ROUGHING"
+
+
+@dataclass(frozen=True)
 class Dwell:
     seconds: float
 

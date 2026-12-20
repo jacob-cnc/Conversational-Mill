@@ -210,7 +210,11 @@
   "inspector.box_settings.b_pick_right": 194,
   "inspector.box_contour.b_cedit_edit_segment": 195,
   "inspector.box_contour.b_cedit_flip": 196,
-  "inspector.box_contour.spin_cedit_segment": 197
+  "inspector.box_contour.spin_cedit_segment": 197,
+  "inspector.box_settings.combo_depth_ref": 198,
+  "inspector.box_settings.field_tab_height": 199,
+  "inspector.box_settings.field_tab_width": 200,
+  "inspector.box_settings.field_tabs": 201
  },
  "P": {
   "program": 1,
@@ -261,7 +265,8 @@
   "setup.table.field_unnamed_6": 38,
   "setup.fix_add_btn": 39,
   "setup.fix_del_btn": 40,
-  "setup.fixture_pick": 41
+  "setup.fixture_pick": 41,
+  "setup.form.combo_material": 42
  },
  "V": {
   "view": 1

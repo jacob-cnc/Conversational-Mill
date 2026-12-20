@@ -624,3 +624,39 @@ def make_group(job: Job, op_ids, name: str = "", lock: bool = False):
 
 def ungroup(job: Job, gid: str) -> None:
     job.groups = [g for g in job.groups if g.id != gid]
+
+
+CUT_DATA_FIELDS = ("rpm", "feed_xy", "feed_plunge", "stepdown")
+
+
+def cut_data_for(job: Job, op: Operation, tools, profile):
+    """The cutting data suggestion for ``op`` with its current tool, or None
+    (no material, no tool, or the tool diameter is unknown)."""
+    from convmill.planning import cutdata
+    from convmill.tools.contract import make_record
+    if op.is_event or op.tool is None:
+        return None
+    rec = tools.get(op.tool) if tools else None
+    if rec is None and op.tool_seen and op.tool_seen.get("diameter"):
+        rec = make_record(op.tool, op.tool_seen["diameter"], None, "")
+    return cutdata.suggest(job.material, rec, op.kind, op.params, profile)
+
+
+def apply_cut_data(job: Job, oid: str, tools, profile, fields=CUT_DATA_FIELDS):
+    """Write the suggested values into an operation (one undo step: the caller
+    checkpoints first). Only the named fields change. Returns the suggestion
+    applied, or None when there is none."""
+    op = job.operation(oid)
+    s = cut_data_for(job, op, tools, profile) if op is not None else None
+    if s is None:
+        return None
+    c = op.cutting
+    if "rpm" in fields:
+        c.rpm = s.rpm
+    if "feed_xy" in fields and s.feed_xy is not None:
+        c.feed_xy = s.feed_xy
+    if "feed_plunge" in fields:
+        c.feed_plunge = s.feed_plunge
+    if "stepdown" in fields and s.stepdown is not None and hasattr(op.params, "stepdown"):
+        op.params.stepdown = s.stepdown
+    return s
