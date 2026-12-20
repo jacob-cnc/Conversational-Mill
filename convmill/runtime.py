@@ -71,7 +71,13 @@ def _adaptive_core() -> Check:
                      "missing: adaptive clearing uses the slower Python engine; build it "
                      "with: python -m pip install ./native (needs build-essential cmake "
                      "python3-dev)")
-    return Check("Adaptive core (C++)", OK, getattr(mod, "VERSION", "present"))
+    from convmill.geometry import adaptive
+    ver = getattr(mod, "VERSION", "present")
+    if adaptive._core_version(mod) < adaptive.CORE_NEEDED:
+        return Check("Adaptive core (C++)", WARN,
+                     f"{ver} is older than this app needs (open sides and rest); the "
+                     "slower Python engine is used. Rebuild: python -m pip install ./native")
+    return Check("Adaptive core (C++)", OK, ver)
 
 
 def _fonts() -> Check:
