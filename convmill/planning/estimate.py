@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 
-from convmill.planning.moves import ArcMove, DrillCycle, Feed, Rapid, ToolChange
+from convmill.planning.moves import ArcMove, DrillCycle, Dwell, Feed, Rapid, ToolChange
 
 TOOL_CHANGE_S = 30.0
 
@@ -42,4 +42,6 @@ def seconds(moves, rapid_ipm: float, start=(0.0, 0.0, 0.0)) -> float:
                 x, y = px, py
         elif isinstance(m, ToolChange):
             t += TOOL_CHANGE_S
+        elif isinstance(m, Dwell):
+            t += m.seconds
     return t

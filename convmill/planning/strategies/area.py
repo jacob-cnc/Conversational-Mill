@@ -175,7 +175,8 @@ def plan_pocket(b: Builder, ctx) -> None:
             raise PlanError("incomplete", "finish only, but no finish pass is ticked")
     else:
         prev = ctx.surface_z
-        for z in z_levels:
+        for i, z in enumerate(z_levels, 1):
+            b.mark_pass(i, len(z_levels), z)
             _clear(b, ctx, rough, rings, prev, z, gap, angle, entry_feed, ctx.feed_xy, CUT)
             prev = z
     if floor:

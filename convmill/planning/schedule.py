@@ -10,6 +10,12 @@ Order modes:
 Events (comments, pauses, optional stops, custom blocks) are emitted once
 per placement or once per program. Barrier events split the program into
 segments; tool grouping never moves work across a barrier.
+
+Tool grouping also never moves work on holes ahead of the drilling that
+makes them: a toolpath (other than another drill) on the same holes as an
+earlier drill or helical bore stays after it on each blank, in a later group
+for its tool if need be. Drill-to-drill order changes still need the
+reorder approval.
 """
 
 from __future__ import annotations
@@ -72,7 +78,7 @@ def schedule(job: Job, only=None) -> list:
         return out
     if mode == "by_tool":
         for segment, barrier in _segments(units):
-            for group in _tool_groups(segment):
+            for group in _tool_groups(segment, job):
                 for i in range(n):
                     for unit in group:
                         for op in unit:
@@ -125,30 +131,68 @@ def _segments(units):
     yield seg, None
 
 
-def _tool_groups(segment):
+def _tool_groups(segment, job=None):
     """Units grouped by tool in order of first use (a locked group counts by
     its first machining member). A non-barrier event travels with the next
-    machining unit (or the last group at the segment end)."""
+    machining unit (or the last group at the segment end). A unit on holes
+    made by an earlier unit joins a group after that unit's group."""
     groups: dict = {}
     order = []
     pending = []
+    made = []                                  # (group index, hole set) of hole makers
+    latest = {}                                # tool -> key of its newest group
     for op in segment:                         # op: a unit (list of operations)
         machining = [o for o in op if not o.is_event]
         if not machining:
             pending.append(op)
             continue
-        key = machining[0].tool
-        if key not in groups:
+        tool = machining[0].tool
+        holes = set().union(*(_holes(job, o) for o in machining)) if job else set()
+        needs = any(o.kind != "drill" for o in machining)    # drills order by approval
+        after = max((g for g, h in made if holes & h), default=-1) if needs else -1
+        key = latest.get(tool)
+        if key is None or order.index(key) < after:
+            key = (tool, len(order))
             groups[key] = []
             order.append(key)
+            latest[tool] = key
         groups[key].extend(pending + [op])
         pending = []
+        if job and any(_makes_holes(job, o) for o in machining):
+            made.append((order.index(key), holes))
     if pending:
         if order:
             groups[order[-1]].extend(pending)
         else:
             return [pending]
     return [groups[k] for k in order]
+
+
+def _makes_holes(job, op) -> bool:
+    if op.kind == "drill":
+        return True
+    return op.kind == "pocket" and any(
+        (f := job.feature(fid)) is not None and f.kind in ("circle", "pattern")
+        for fid in op.feature_ids)
+
+
+def _holes(job, op) -> set:
+    """Hole centres an operation works on (rounded), for drill-first order."""
+    from convmill.geometry import pattern
+    from convmill.geometry.features import GeometryIncomplete, points_of
+    out = set()
+    for fid in op.feature_ids:
+        f = job.feature(fid)
+        if f is None:
+            continue
+        try:
+            inst = pattern.instances(job, f) if f.kind == "pattern" else [f]
+            for g in inst:
+                if g.kind in ("points", "bolt_circle", "grid", "circle"):
+                    out |= {(round(x, 4), round(y, 4)) for x, y in points_of(g)}
+        except (GeometryIncomplete, ValueError, TypeError, AttributeError):
+            out.add(("feature", fid))
+    return out
 
 
 def reordered(job: Job, occurrences: list) -> bool:

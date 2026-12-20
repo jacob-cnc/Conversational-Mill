@@ -624,3 +624,78 @@ def make_group(job: Job, op_ids, name: str = "", lock: bool = False):
 
 def ungroup(job: Job, gid: str) -> None:
     job.groups = [g for g in job.groups if g.id != gid]
+
+
+STOCK_MARGIN = 0.1          # inch each side when the stock is fitted to the geometry
+
+
+def fit_stock(job, margin: float = STOCK_MARGIN) -> bool:
+    """Turn the material simulation on with a block around everything drawn
+    (the geometry, expanded patterns included) plus ``margin``. Top Z
+    becomes the highest Surface Z of the toolpaths, when any is set; Bottom
+    Z keeps its value unless it would not be below the top. False when
+    there is no geometry with values yet."""
+    from convmill.geometry import pattern
+    from convmill.geometry.features import GeometryIncomplete, outline_of, points_of
+    xs, ys = [], []
+    for f in pattern.expand(job, job.features):
+        try:
+            lines = outline_of(f, 0.002)
+            pts = [q for line in lines for q in line] if lines is not None else points_of(f)
+        except (GeometryIncomplete, ArithmeticError, TypeError, ValueError):
+            continue
+        xs += [p[0] for p in pts]
+        ys += [p[1] for p in pts]
+    if not xs:
+        return False
+    st = job.stock
+    st.enabled = True
+    if st.shape == "outline":
+        st.shape = "block"
+    st.x_min, st.x_max = min(xs) - margin, max(xs) + margin
+    st.y_min, st.y_max = min(ys) - margin, max(ys) + margin
+    tops = [o.heights.surface_z for o in job.operations
+            if o.heights is not None and o.heights.surface_z is not None]
+    if tops:
+        st.top_z = max(tops)
+    if st.top_z is None:
+        st.top_z = 0.0
+    if st.bottom_z is None or st.bottom_z >= st.top_z:
+        st.bottom_z = st.top_z - 0.5
+    return True
+
+
+CUT_DATA_FIELDS = ("rpm", "feed_xy", "feed_plunge", "stepdown")
+
+
+def cut_data_for(job: Job, op: Operation, tools, profile):
+    """The cutting data suggestion for ``op`` with its current tool, or None
+    (no material, no tool, or the tool diameter is unknown)."""
+    from convmill.planning import cutdata
+    from convmill.tools.contract import make_record
+    if op.is_event or op.tool is None:
+        return None
+    rec = tools.get(op.tool) if tools else None
+    if rec is None and op.tool_seen and op.tool_seen.get("diameter"):
+        rec = make_record(op.tool, op.tool_seen["diameter"], None, "")
+    return cutdata.suggest(job.material, rec, op.kind, op.params, profile)
+
+
+def apply_cut_data(job: Job, oid: str, tools, profile, fields=CUT_DATA_FIELDS):
+    """Write the suggested values into an operation (one undo step: the caller
+    checkpoints first). Only the named fields change. Returns the suggestion
+    applied, or None when there is none."""
+    op = job.operation(oid)
+    s = cut_data_for(job, op, tools, profile) if op is not None else None
+    if s is None:
+        return None
+    c = op.cutting
+    if "rpm" in fields:
+        c.rpm = s.rpm
+    if "feed_xy" in fields and s.feed_xy is not None:
+        c.feed_xy = s.feed_xy
+    if "feed_plunge" in fields:
+        c.feed_plunge = s.feed_plunge
+    if "stepdown" in fields and s.stepdown is not None and hasattr(op.params, "stepdown"):
+        op.params.stepdown = s.stepdown
+    return s

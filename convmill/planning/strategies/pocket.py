@@ -79,7 +79,8 @@ def _pocket(b: Builder, ctx, region, name: str) -> None:
         if not floor:                         # down over the roughed floor
             b.rapid_z(min(rough_floor + gap, ctx.feed_start_z), purpose="position")
             b.feed(z=rough_floor, f=ctx.feed_plunge, purpose=LINK)
-    for z in levels:
+    for i, z in enumerate(levels, 1):
+        b.mark_pass(i, len(levels), z)
         if b.z > prev + gap + 1e-9:
             b.rapid_z(prev + gap, purpose="position")
         _set_rpm(b, entry_rpm, ctx.rpm)

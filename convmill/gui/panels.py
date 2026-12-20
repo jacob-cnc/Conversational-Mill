@@ -234,7 +234,7 @@ class SetupPanel(QWidget):
             self.table.setCellWidget(r, 2, edit)
         self.tools.clear()
         if snapshot is None:
-            self.tools.addItem("No tool table loaded (Tools > Load tool table)")
+            self.tools.addItem("No tool table loaded (toolbar: Tool table...)")
         else:
             for n in sorted(snapshot.tools):
                 rec = snapshot.tools[n]

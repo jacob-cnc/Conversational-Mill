@@ -213,7 +213,11 @@
   "inspector.box_settings.b_pick_right": 194,
   "inspector.box_contour.b_cedit_edit_segment": 195,
   "inspector.box_contour.b_cedit_flip": 196,
-  "inspector.box_contour.spin_cedit_segment": 197
+  "inspector.box_contour.spin_cedit_segment": 197,
+  "inspector.box_settings.combo_depth_ref": 198,
+  "inspector.box_settings.field_tab_height": 199,
+  "inspector.box_settings.field_tab_width": 200,
+  "inspector.box_settings.field_tabs": 201
  },
  "P": {
   "program": 1,
@@ -264,7 +268,8 @@
   "setup.table.field_unnamed_6": 38,
   "setup.fix_add_btn": 39,
   "setup.fix_del_btn": 40,
-  "setup.fixture_pick": 41
+  "setup.fixture_pick": 41,
+  "setup.form.combo_material": 42
  },
  "V": {
   "view": 1
@@ -341,6 +346,16 @@
   "main.sketch.readout": 69,
   "main.sketch.size": 70,
   "main.b_toolpath": 71,
-  "main.b_wizards": 72
+  "main.playback": 72,
+  "main.playback.b_back": 73,
+  "main.playback.b_fwd": 74,
+  "main.playback.b_next_op": 75,
+  "main.playback.b_play": 76,
+  "main.playback.b_prev_op": 77,
+  "main.playback.info": 78,
+  "main.playback.slider": 79,
+  "main.playback.speed": 80,
+  "main.material.fit": 81,
+  "main.b_wizards": 82
  }
 }

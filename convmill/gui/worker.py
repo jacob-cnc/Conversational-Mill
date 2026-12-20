@@ -38,6 +38,11 @@ class _Task(QRunnable):
                 clear = job.clearance_z if job.clearance_z is not None else 0.5
                 drawn = {oid: strokes(moves, start=(None, None, clear))
                          for oid, moves in plan.op_moves.items()}
+                from convmill.simulation import playback
+                # Move-by-move preview (gui/playback_bar.py), on the plan's clock.
+                plan.preview_timeline = playback.build(
+                    plan, self.profile.rapid_feed if self.profile else 39.0, clear,
+                    total=plan.seconds)
             self.signals.done.emit(self.token, (plan, findings, drawn, None))
         except cancel.PlanCancelled:
             return                                # a newer edit is planning

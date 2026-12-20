@@ -7,7 +7,7 @@ This guide is for the person programming parts for the 3040 mill. The mill GUI l
 | Where | How |
 | --- | --- |
 | Mill PC (Debian 13) | Use the mill GUI's **Conversational** button, or the menu entry *Conversational Mill*, or run `convmill` |
-| Windows PC | *Conversational Mill.cmd* on the desktop (offline only) |
+| Windows PC | *Conversational Mill.cmd* on the desktop (offline only), or *Conversational Mill (latest)*, which fetches the newest build of a branch at each start (`packaging/windows/install-latest.ps1`; needs Git and Python 3.13; its log is `%LOCALAPPDATA%\ConversationalMill\latest\update.log`) |
 | Example to explore | **Examples › Bracket (fully programmed)**, or `convmill --demo` |
 
 The status bar shows the units, the tool data source, and either **offline** or **mill connected**. Press **F12** to show each element's code, which helps when you report a problem.
@@ -15,7 +15,7 @@ The status bar shows the units, the tool data source, and either **offline** or 
 ## 2. Screen layout
 
 - **Left:** **Program** (the toolpath list; drag to reorder, untick to suppress), **Geometry** and **Setup**.
-- **Middle:** the viewport. **Top**, **Front**, **Iso** and **Fit** change the view; mouse wheel zooms, drag pans, right-drag orbits.
+- **Middle:** the viewport. **Top**, **Front**, **Iso** and **Fit** change the view; mouse wheel zooms, drag pans, right-drag orbits. Under the view buttons: the **Material** row and the **playback** row (below).
 - **Right:** the inspector, which edits whatever is selected.
 - **Bottom:** **Findings** (what blocks output or needs your approval), **Table** (all toolpaths as a spreadsheet), **Sequence** and **Program output**.
 
@@ -25,12 +25,13 @@ The status bar shows the units, the tool data source, and either **offline** or 
 2. **+ Toolpath** › choose the type. It uses the selected geometry. A new toolpath copies the tool and cutting values from the last one of the same type. It never copies dimensions or depths.
 3. In the inspector set the **tool**, **Surface Z** and **Bottom Z**, and the feeds and spindle speed.
 4. Check **Findings**. Errors block output. Approvals (such as reordering, or corners the tool cannot reach) need **Accept**. Warnings and Info are for reading.
-5. **Generate program** (Ctrl+G), and choose inch or mm for the file. This is the only action that writes an NGC file.
-6. **Send to Edit** (mill connected) offers the file to the mill's Edit screen. The mill asks you there. It never loads or starts the program by itself.
+5. **Generate program** (Ctrl+G) posts the program in the job's display units and shows it in **Program output**. It asks nothing and writes nothing.
+6. **Save** (Ctrl+S) writes the job (`.json`) and its program (`.ngc`, same name, or where Save As last put it) over the files already there. **Save As** asks for the job file and then the program file, so each can have its own name; cancel the second to save the job only. If findings block the program, Save writes the job only and says why. A saved job remembers its tool table and loads it again when reopened.
+7. **Send to Edit** (mill connected) offers the file to the mill's Edit screen. The mill asks you there. It never loads or starts the program by itself.
 
 ## 4. Tools
 
-The mill's LinuxCNC tool table is the only tool list. On Windows use **Load tool table** with a copy of it. Tool shapes come only from the explicit tags the mill's tool editor writes, such as `[FLAT N=3]`, `[THREAD ...]` and `[CHAMFER ...]`. An untagged tool gives a diameter only. Edit tools in the mill, never here.
+The mill's LinuxCNC tool table is the only tool list. On Windows use **Tool table...** on the toolbar with a copy of it. Tool shapes come only from the explicit tags the mill's tool editor writes, such as `[FLAT N=3]`, `[THREAD ...]` and `[CHAMFER ...]`. An untagged tool gives a diameter only. Edit tools in the mill, never here.
 
 ## 5. Geometry tools
 
@@ -76,23 +77,34 @@ A **Text** shape takes one or more lines in a single-stroke font (sans, roman, t
 
 In **Setup**, enable the work offsets G54 to G59.3, one per blank. Choose the order: by blank, by toolpath, or by tool. By tool groups tool changes and asks for approval when that changes your order.
 
-## 9. Stock and material simulation (optional)
+## 9. Step through the program (playback)
 
-**Setup › Simulate material** sets a block or round bar, or **Use as stock outline** on any closed shape. Then tick **Material** above the viewport and drag the slider to step through the toolpaths.
+The playback row steps through the planned program move by move, in the order the posted program runs, tool changes and drilling cycles included.
+
+- Drag the slider to any moment, or press **▶** (speed 1x to 500x). **◀** and **▶|** step one move; **|◀** and **▶▶** jump to the start of a toolpath. With the view focused: Left/Right arrow step, Space plays or pauses, Page Up/Down jump between toolpaths. Picking a toolpath in the Program list while playing back jumps to it.
+- The path cut so far is drawn in its colours, the rest faint, and the tool (its diameter and flute length, pointed for drills, spot drills, V-bits and chamfer mills) where it is. The line shows the toolpath, work offset, tool, what the move is (cut, entry, plunge, rapid...) with its feed, the position and the time into the program on the same clock as the run-time estimate.
+- With **Material** on, the stock is cut as the tool moves. The material slider hides meanwhile, and Shift+drag box queries use the moment shown.
+- After **Generate program**, the **Program output** tab selects the block of the toolpath being played.
+- At the right end of the slider (the default) the view shows the whole program as before.
+
+## 10. Stock and material simulation (optional)
+
+**Setup › Simulate material** sets a block or round bar, or **Use as stock outline** on any closed shape. Then tick **Material** above the viewport and drag the slider to step through the toolpaths. The stock is drawn shaded in every view, so pockets, bores and walls read in **Iso** and **Front** as well as **Top**; a cut through the stock shows as a hole.
 
 - The info line flags rapids through material and cuts into **fixtures** (clamps you add in Setup).
 - Shift+drag a box in the top view to see what is left inside it.
 - The simulation is a coarse height map: **it cannot prove clearance**.
 
-## 10. Saving and recovery
+## 11. Saving and recovery
 
 - **Save** keeps the job (`.json`). Every save also goes into a ten-version history in the app data folder.
-- After a crash, the next start offers to recover the unsaved work as a draft. Your saved file stays unchanged.
+- After a crash, the next start offers to recover the unsaved work as a draft, naming the job, its file and when it was autosaved. Your saved file stays unchanged. The draft counts as unsaved work (closing it asks first), and **Save** offers its original file. If several jobs were recovered, one is offered per start; the others wait.
+- Accepting an approval is a change to save: closing the job asks first.
 - If an NGC file was edited by hand, generating again asks before replacing it (Save As, Overwrite or Cancel).
 
 App data: `~/.local/share/conversational-mill` (Linux), `%LOCALAPPDATA%\ConversationalMill` (Windows).
 
-## 11. Install, update and roll back
+## 12. Install, update and roll back
 
 **Mill PC (Debian 13):**
 
@@ -108,11 +120,11 @@ convmill doctor                                    # check the runtime
 
 **Windows:** unzip the *Conversational-Mill-windows* build over the old folder. To roll back, keep the previous zip and unzip it again. Jobs are plain JSON and open in either version. A newer job opens read-only in an older app.
 
-## 12. If something goes wrong
+## 13. If something goes wrong
 
 An unexpected error no longer closes the app: it shows a message, the app keeps running (save your job), and the details go to `logs/errors.log` in the app data folder (Windows `%LOCALAPPDATA%\ConversationalMill`, Debian `~/.local/share/conversational-mill`). A hard crash leaves `logs/fatal.log`, and the next start says so. Send the file with a note of what you were doing.
 
-## 13. Limits to keep in mind
+## 14. Limits to keep in mind
 
 - The tool change sequence (`G53 G0 Z0`, `T M6`, `G43 H`) is **provisional** until a safe G53 height is confirmed on the machine.
 - The spindle range 3000 to 24000 rpm is a placeholder.
