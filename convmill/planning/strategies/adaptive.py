@@ -86,7 +86,9 @@ def plan_adaptive(b: Builder, ctx) -> None:
             raise PlanError("incomplete", "finish only, but no finish pass is ticked")
     else:
         prev = ctx.surface_z
-        for z in depth_levels(ctx.surface_z, rough_floor, p.stepdown):
+        levels = depth_levels(ctx.surface_z, rough_floor, p.stepdown)
+        for i, z in enumerate(levels, 1):
+            b.mark_pass(i, len(levels), z)
             _level(b, ctx, res, rough, prev, z, gap, angle, entry_feed, ctx.feed_xy, CUT, climb)
             prev = z
     if floor:

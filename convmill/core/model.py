@@ -16,6 +16,7 @@ from convmill.core import registry
 from convmill.core.ids import new_id
 from convmill.core.record import (BOOL, CHOICE, FEED, LENGTH, NONE, RPM, TEXT, Record, fld)
 from convmill.core.units import INCH, UNITS
+from convmill.planning.cutdata import CHOICES as MATERIAL_CHOICES, UNSPECIFIED
 
 SCHEMA = "conversational-mill/job"
 SCHEMA_VERSION = 1
@@ -208,6 +209,10 @@ class Job(Record):
     order_mode: str = fld("by_blank", label="Order", unit=CHOICE, choices=ORDER_MODES)
     clearance_z: Optional[float] = fld(0.5, label="Clearance Z", unit=LENGTH,
                                        help="Absolute Z for travel between toolpaths")
+    material: str = fld(UNSPECIFIED, label="Workpiece material", unit=CHOICE,
+                        choices=MATERIAL_CHOICES,
+                        help="Used to suggest and check speeds and feeds. It never "
+                             "changes a value you entered")
     stock: Stock = fld(factory=Stock, record=Stock, form=True)
     groups: list = fld(factory=list, record=Group, many=True, form=False)
     fixtures: list = fld(factory=list, record=Fixture, many=True, form=False)

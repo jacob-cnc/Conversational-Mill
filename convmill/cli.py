@@ -2,6 +2,7 @@
 
     python -m convmill inspect  JOB.json
     python -m convmill validate JOB.json [--tools tool.tbl] [--json]
+    python -m convmill suggest  JOB.json [--tools tool.tbl] [--apply] [--json]
     python -m convmill generate JOB.json --units inch|mm -o OUT.ngc [--tools tool.tbl]
                                 [--overwrite] [--no-update-job]
 
@@ -117,6 +118,47 @@ def cmd_generate(args) -> int:
     return 0
 
 
+def cmd_suggest(args) -> int:
+    """Suggested speeds and feeds per toolpath for the job's material.
+    --apply writes them into the job (rpm, feeds and depth per pass)."""
+    from convmill.app.edits import apply_cut_data, cut_data_for
+    from convmill.planning.cutdata import material
+    ws = _workspace(args)
+    job = ws.job
+    mat = material(job.material)
+    if mat is None:
+        print("The job has no workpiece material: set it in the job setup first",
+              file=sys.stderr)
+        return 1
+    profile = ws.profile or ws.profiles.default()
+    rows = []
+    for i, op in enumerate(job.operations, 1):
+        s = cut_data_for(job, op, ws.tools, profile)
+        if s is None:
+            continue
+        if args.apply:
+            if ws.report.read_only:
+                print("error: the job is read only", file=sys.stderr)
+                return 2
+            apply_cut_data(job, op.id, ws.tools, profile)
+        rows.append({"op": op.id, "name": op.name, "tool": op.tool, "rpm": s.rpm,
+                     "feed_xy": s.feed_xy, "feed_plunge": s.feed_plunge,
+                     "stepdown": s.stepdown, "sfm": round(s.sfm), "chip_load": s.chip_load,
+                     "basis": s.basis, "assumptions": s.assumptions, "limits": s.limits})
+        if not args.json:
+            print(f"{i:02d} {op.name} (T{op.tool}): {s.summary()}")
+            for line in s.basis + s.assumptions + s.limits:
+                print(f"     {line}")
+    if args.apply and rows:
+        ws.save()
+    if args.json:
+        print(json.dumps({"material": mat.id, "applied": bool(args.apply),
+                          "toolpaths": rows}, indent=2))
+    elif not rows:
+        print("No toolpath has a tool with a known diameter")
+    return 0
+
+
 def cmd_send(args) -> int:
     """Send to Edit without the GUI (SIM round trips, scripts): offer the
     job's last generated program to the running mill GUI and print its
@@ -196,6 +238,14 @@ def build_parser() -> argparse.ArgumentParser:
                            help="replace an existing NGC even if it was edited")
             p.add_argument("--no-update-job", action="store_true",
                            help="do not record the generation in the job file")
+    p = sub.add_parser("suggest", help="suggested speeds and feeds for the job's material")
+    p.add_argument("job")
+    p.add_argument("--tools", help="LinuxCNC tool table (offline copy)")
+    p.add_argument("--profile", help="machine profile id")
+    p.add_argument("--apply", action="store_true",
+                   help="write the suggestions into the job (rpm, feeds, depth per pass)")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(fn=cmd_suggest)
     p = sub.add_parser("send", help="Send to Edit: offer the last generated program "
                                     "to the running mill GUI (never loads or starts it)")
     p.add_argument("job")

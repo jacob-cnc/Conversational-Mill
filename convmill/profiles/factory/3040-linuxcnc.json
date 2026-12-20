@@ -12,6 +12,7 @@
   "rapid_feed": 39.0,
   "spindle_min": 3000.0,
   "spindle_max": 24000.0,
+  "spindle_spinup": 3.0,
   "spindle_reverse": false,
   "tool_change": "manual",
   "tool_change_z": "G53 G0 Z0",
@@ -21,5 +22,5 @@
   "output": {"header": true, "tool_list": true, "operation_comments": true,
              "runtime_estimate": true, "line_numbers": false, "native_cycles": true, "subroutines": false,
              "decimals_inch": 4, "decimals_mm": 3},
-  "notes": "Travel and velocity from the mill's SIM config (config/sim/industry-mill-sim.ini). Spindle range is a placeholder until the VFD is commissioned."
+  "notes": "Travel and velocity from the mill's SIM config (config/sim/industry-mill-sim.ini). Spindle range is a placeholder until the VFD is commissioned. Spin-up dwell 3 s per Jacob (2026-12-20), to adjust after commissioning."
 }
