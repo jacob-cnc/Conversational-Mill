@@ -19,6 +19,8 @@ CUT_EDGE = np.array((120, 170, 220), dtype=np.float64)     # just below the top
 DEEP = np.array((214, 120, 40), dtype=np.float64)          # at stock bottom
 WALL = np.array((186, 194, 204), dtype=np.float64)         # side walls
 EDGE = QColor(22, 26, 32)
+XRAY = QColor(150, 205, 255)                               # see-through outlines
+XRAY_STEP = 0.03                                           # of the stock height: a real step
 LIGHT = np.array((-0.45, 0.55, 0.70))                       # world X, Y, Z, from the operator's left
 LIGHT = LIGHT / np.linalg.norm(LIGHT)
 SMOOTH_COS = math.cos(math.radians(35))                    # wall shading: same curve
@@ -192,6 +194,29 @@ def _wall_color(level: int) -> QColor:
         v = np.clip(WALL * level * SHADE_STEP / 255.0, 0, 255).astype(int)
         c = _WALL_COLORS[level] = QColor(int(v[0]), int(v[1]), int(v[2]))
     return c
+
+
+def xray(p: QPainter, surf, cam: Camera, strength: float) -> None:
+    """See-through aid: the outlines of every real step (floors, hole
+    rims and bottoms, the stock's edge) drawn over the stock, stronger as
+    the stock gets more transparent, so holes and floors hidden behind
+    material can be judged."""
+    if surf is None or surf.empty or strength <= 0:
+        return
+    span = max(surf.top - surf.bottom, 1e-9)
+    col = QColor(XRAY)
+    col.setAlpha(int(40 + 170 * min(max(strength, 0.0), 1.0)))
+    pen = QPen(col, 1.0)
+    pen.setCosmetic(True)
+    p.setPen(pen)
+    p.setBrush(Qt.NoBrush)
+    for lv in surf.levels:
+        if not lv.loops or (lv.z - lv.below) / span < XRAY_STEP:
+            continue
+        for loop in lv.loops:
+            p.drawPolygon(_poly(cam.screen(loop, lv.z)))
+            if cam.cp > 1e-3:
+                p.drawPolygon(_poly(cam.screen(loop, lv.below)))
 
 
 def image(surf, width, height, yaw, pitch, scale, pan, dpr=1.0) -> QImage:

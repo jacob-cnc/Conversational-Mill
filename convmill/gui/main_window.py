@@ -261,6 +261,14 @@ class MainWindow(QMainWindow):
         self.material.image.connect(self._material_image)
         self.material.fit_stock.connect(self.stock_from_geometry)
         self.material.toggle.toggled.connect(self._material_ticked)
+        from convmill.gui.viewport import MATERIAL_TRANSPARENCY
+        try:
+            see = int(self.settings.value("material_transparency", MATERIAL_TRANSPARENCY))
+        except (TypeError, ValueError):
+            see = MATERIAL_TRANSPARENCY
+        self.material.see.setValue(max(0, min(see, 90)))
+        self.viewport.set_transparency(self.material.see.value())
+        self.material.transparency.connect(self._transparency)
         ct.addWidget(self.material)
         from convmill.gui.playback_bar import PlaybackBar
         self.playback = PlaybackBar()
@@ -515,6 +523,10 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(
             f"Stock: block around the geometry, Top Z {fmt(st.top_z, 'length', u)}, Bottom Z "
             f"{fmt(st.bottom_z, 'length', u)}. Check both in Setup.", 12000)
+
+    def _transparency(self, percent):
+        self.viewport.set_transparency(percent)
+        self.settings.setValue("material_transparency", int(percent))
 
     # -- move-by-move playback --------------------------------------------------
     def _material_image(self, state):

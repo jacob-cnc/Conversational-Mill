@@ -21,7 +21,8 @@ from convmill.geometry.pattern import base_id
 from convmill.gui import style
 
 SNAP_PX = 12.0
-MATERIAL_OPACITY = 235 / 255             # the stock lets a hint of the grid through
+MATERIAL_TRANSPARENCY = 8                # percent, the default (a hint of the grid shows)
+XRAY_FROM = 15                           # percent: hidden outlines show from here up
 PLAY_TRACE_S = 0.10                      # playing: newest stock outlines at most this often
 VIEWS = {"top": (0.0, 90.0), "front": (0.0, 0.0), "iso": (-35.0, 32.0)}
 LEGEND = (("rapid", "Rapid"), ("cut", "Cut"), ("plunge", "Plunge"), ("ramp", "Entry"),
@@ -56,6 +57,7 @@ class Viewport(QWidget):
         self.show_rapids = True
         self.material = None              # (z or None, present, grid): stock height map
         self._mat_cache = None            # (key, QImage) shaded stock for the current camera
+        self.transparency = MATERIAL_TRANSPARENCY   # percent: see-through stock
         self._surf_cache = {}             # coarse? -> (z, present, grid, outlines, built at)
         self._box = None                  # Shift+drag region in world X/Y (top view)
         self._sel = None                  # Ctrl+drag selection box, screen points
@@ -91,6 +93,13 @@ class Viewport(QWidget):
         gui/material_paint.py)."""
         self.material = state
         self._mat_cache = None
+        self.update()
+
+    def set_transparency(self, percent: int) -> None:
+        """How see-through the stock is (0 = solid, 90 = nearly glass).
+        From XRAY_FROM up, the outlines of floors and holes hidden behind
+        material are drawn too."""
+        self.transparency = max(0, min(int(percent), 90))
         self.update()
 
     def _surface(self, coarse: bool):
@@ -221,9 +230,14 @@ class Viewport(QWidget):
             self._grid(p)
         img = self._material_image()
         if img is not None:
-            p.setOpacity(MATERIAL_OPACITY)
+            p.setOpacity(1.0 - self.transparency / 100.0)
             p.drawImage(QRectF(0, 0, self.width(), self.height()), img)
             p.setOpacity(1.0)
+            if self.transparency >= XRAY_FROM:
+                from convmill.gui import material_paint as MP
+                cam = MP.Camera(self.width(), self.height(), self.yaw, self.pitch, self.scale,
+                                self.pan)
+                MP.xray(p, self._mat_cache[1], cam, self.transparency / 100.0)
         self._axes(p)
         self._geometry(p)
         box = self._box

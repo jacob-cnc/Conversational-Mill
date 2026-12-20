@@ -430,3 +430,30 @@ def test_ticking_material_without_stock_fits_one(tmp_path, monkeypatch):
     win.material.toggle.setChecked(True)
     assert win.ws.job.stock.enabled and win.ws.can_undo
     _close(win, monkeypatch)
+
+
+def test_material_see_through_slider(tmp_path, monkeypatch):
+    """Jacob, 2026-12-20: a slider for material transparency, to judge holes."""
+    monkeypatch.setenv("CONVMILL_DATA", str(tmp_path))
+    pytest.importorskip("numpy")
+    _app()
+    ws = _bracket()
+    ws.job.stock.enabled = True
+    win = _window(ws)
+    bar = win.material
+    assert not bar.see.isVisibleTo(win)              # only with Material ticked
+    bar.toggle.setChecked(True)
+    bar.pool.waitForDone(30000)
+    for _ in range(20):
+        _app().processEvents()
+    assert bar.see.isVisibleTo(win)
+    win.viewport.set_view("iso")
+    solid = win.viewport.grab().toImage()
+    bar.see.setValue(70)
+    assert win.viewport.transparency == 70
+    assert int(win.settings.value("material_transparency")) == 70
+    clear = win.viewport.grab().toImage()
+    assert solid != clear
+    from convmill.gui.viewport import MATERIAL_TRANSPARENCY
+    bar.see.setValue(MATERIAL_TRANSPARENCY)          # leave the setting as it was
+    _close(win, monkeypatch)
