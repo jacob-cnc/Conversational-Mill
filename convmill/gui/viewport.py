@@ -9,6 +9,7 @@ Windows bundle small and works on the Debian controller without GL drivers.
 from __future__ import annotations
 
 import math
+import time
 
 from PyQt5.QtCore import QPointF, QRectF, Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QFont, QImage, QPainter, QPen, QPolygonF
@@ -20,6 +21,8 @@ from convmill.geometry.pattern import base_id
 from convmill.gui import style
 
 SNAP_PX = 12.0
+MATERIAL_OPACITY = 235 / 255             # the stock lets a hint of the grid through
+PLAY_TRACE_S = 0.10                      # playing: newest stock outlines at most this often
 VIEWS = {"top": (0.0, 90.0), "front": (0.0, 0.0), "iso": (-35.0, 32.0)}
 LEGEND = (("rapid", "Rapid"), ("cut", "Cut"), ("plunge", "Plunge"), ("ramp", "Entry"),
           ("lead", "Lead"), ("wall_finish", "Wall finish"), ("floor_finish", "Floor finish"))
@@ -53,6 +56,7 @@ class Viewport(QWidget):
         self.show_rapids = True
         self.material = None              # (z or None, present, grid): stock height map
         self._mat_cache = None            # (key, QImage) shaded stock for the current camera
+        self._surf_cache = {}             # coarse? -> (z, present, grid, outlines, built at)
         self._box = None                  # Shift+drag region in world X/Y (top view)
         self._sel = None                  # Ctrl+drag selection box, screen points
         self.snaps = None                 # pick mode: [(label, x, y)] or None
@@ -82,33 +86,56 @@ class Viewport(QWidget):
 
     def set_material(self, state=None) -> None:
         """Show the stock: ``state`` is (height map or None for raw stock,
-        present mask, simulation grid), or None to hide it. It is drawn
-        shaded in every view (simulation/render.py)."""
+        present mask, simulation grid), or None to hide it. It is drawn as
+        stacked, antialiased outlines in every view (simulation/surface.py,
+        gui/material_paint.py)."""
         self.material = state
         self._mat_cache = None
         self.update()
 
+    def _surface(self, coarse: bool):
+        """Outlines of the current material, traced once per material and
+        reused for every camera. While playing or dragging a lighter trace
+        is used, at most every PLAY_TRACE_S, so the tool keeps moving
+        smoothly while the stock catches up."""
+        from convmill.simulation import surface as S
+        z, present, g = self.material
+        hit = self._surf_cache.get(coarse)
+        if hit is not None and hit[0] is z and hit[1] is present and hit[2] is g:
+            return hit[3]
+        now = time.monotonic()
+        if (coarse and hit is not None and hit[1] is present and hit[2] is g
+                and now - hit[4] < PLAY_TRACE_S):
+            self._settle.start()                     # the latest material follows soon
+            return hit[3]
+        if coarse:
+            surf = S.build(z, present, g, max_side=S.COARSE_SIDE, max_levels=S.COARSE_LEVELS)
+        else:
+            surf = S.build(z, present, g)
+        # The arrays stay referenced with their outlines, so an id is never
+        # reused for different material.
+        self._surf_cache[coarse] = (z, present, g, surf, now)
+        return surf
+
     def _material_image(self):
-        """The shaded stock for the current camera, cached until the camera,
-        the size or the material changes. While dragging it is drawn at
-        half resolution so orbiting stays smooth."""
+        """The stock for the current camera, cached until the camera, the
+        size or the material changes."""
         if self.material is None:
             return None
-        from convmill.simulation import render as R
-        if R.np is None:
+        from convmill.simulation import surface as S
+        if S.np is None:
             return None
-        z, present, g = self.material
-        k = 2 if (self._drag is not None or self._busy) else 1
-        key = (id(z), id(present), k, self.width(), self.height(), self.yaw, self.pitch,
-               self.scale, self.pan)
+        coarse = self._drag is not None or self._busy
+        surf = self._surface(coarse)
+        dpr = self.devicePixelRatioF()
+        key = (id(surf), self.width(), self.height(), dpr, self.yaw, self.pitch, self.scale,
+               self.pan)
         if self._mat_cache is not None and self._mat_cache[0] == key:
-            return self._mat_cache[1]
-        rgba = R.render(z, present, g, self.width() // k, self.height() // k, self.yaw,
-                        self.pitch, self.scale / k, self.pan,
-                        max_side=R.MAX_SIDE if k == 1 else R.MAX_SIDE * 2 // 3)
-        h, w = rgba.shape[:2]
-        img = QImage(rgba.data, w, h, 4 * w, QImage.Format_RGBA8888).copy()
-        self._mat_cache = (key, img)
+            return self._mat_cache[2]
+        from convmill.gui import material_paint as MP
+        img = MP.image(surf, self.width(), self.height(), self.yaw, self.pitch, self.scale,
+                       self.pan, dpr)
+        self._mat_cache = (key, surf, img)       # surf: keeps id(surf) from being reused
         return img
 
     def set_playback(self, state=None) -> None:
@@ -194,8 +221,9 @@ class Viewport(QWidget):
             self._grid(p)
         img = self._material_image()
         if img is not None:
-            p.setRenderHint(QPainter.SmoothPixmapTransform)
+            p.setOpacity(MATERIAL_OPACITY)
             p.drawImage(QRectF(0, 0, self.width(), self.height()), img)
+            p.setOpacity(1.0)
         self._axes(p)
         self._geometry(p)
         box = self._box

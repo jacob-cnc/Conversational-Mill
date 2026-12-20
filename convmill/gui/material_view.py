@@ -1,6 +1,6 @@
 """Material simulation controls: a toggle, a step slider (raw stock, then
 after each operation), a blank choice, and the height map as an image
-shaded in every view (simulation/render.py). The simulation runs off the GUI thread."""
+drawn in every view (simulation/surface.py, gui/material_paint.py). The simulation runs off the GUI thread."""
 
 from __future__ import annotations
 

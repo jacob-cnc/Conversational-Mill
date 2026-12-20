@@ -61,21 +61,68 @@ def test_material_part_way_through_a_toolpath():
     assert abs(removed(z_end) - removed(after)) <= 1e-3 * removed(after)
 
 
-def test_stock_picture_shows_walls_in_iso():
+def test_stock_outlines_follow_the_cuts():
     np = pytest.importorskip("numpy")
-    from convmill.simulation import material as M, render as R
+    from convmill.simulation import material as M, surface as S
     ws, plan = _plan(stock=True)
     res = M.simulate(plan)
     b, g = res.blanks[0], res.grid
+    surf = S.build(b.snapshots[-1].z, b.present, g)
+    zs = [lv.z for lv in surf.levels]
+    assert zs == sorted(zs) and len(zs) <= S.MAX_LEVELS
+    assert abs(zs[-1] - g.top) < 1e-3                     # the uncut top is a level
+    for lo, hi in zip(surf.levels, surf.levels[1:]):
+        assert hi.below == lo.z                          # walls stack without gaps
+    # the through bore is a hole (clockwise loop) in every level
+    assert all(any(S._area(p) < 0 for p in lv.loops) for lv in surf.levels)
+    # raw stock is one level with one counter-clockwise outline round the stock
+    raw = S.build(None, b.present, g)
+    assert len(raw.levels) == 1 and len(raw.levels[0].loops) == 1
+    stock = float(b.present.sum()) * g.cell * g.cell
+    assert abs(S._area(raw.levels[0].loops[0]) - stock) < 0.01 * stock
+
+
+def test_traced_outline_is_sub_cell_accurate():
+    np = pytest.importorskip("numpy")
+    from convmill.simulation import surface as S
+    from convmill.simulation.material import Grid
+    n, cell = 80, 0.01
+    g = Grid(0.0, 0.0, cell, n, n, 0.0, -1.0)
+    xs = (np.arange(n) + 0.5) * cell
+    X, Y = np.meshgrid(xs, xs)
+    z = np.where((X - 0.4) ** 2 + (Y - 0.4) ** 2 <= 0.25 ** 2, -0.5, 0.0).astype(np.float32)
+    surf = S.build(z, np.ones((n, n), bool), g)
+    assert [round(lv.z, 4) for lv in surf.levels] == [-0.5, 0.0]
+    hole = [p for p in surf.levels[1].loops if S._area(p) < 0]
+    assert len(hole) == 1
+    r = np.hypot(hole[0][:, 0] - 0.4, hole[0][:, 1] - 0.4)
+    assert abs(r.mean() - 0.25) < cell / 2 and r.max() - r.min() < 1.5 * cell
+
+
+def test_stock_picture_shows_walls_in_iso():
+    pytest.importorskip("numpy")
+    pytest.importorskip("PyQt5")
+    from PyQt5.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])  # noqa: F841
+    from convmill.gui import material_paint as MP
+    from convmill.simulation import material as M, surface as S
+    ws, plan = _plan(stock=True)
+    res = M.simulate(plan)
+    b, g = res.blanks[0], res.grid
+    surf = S.build(b.snapshots[-1].z, b.present, g)
     cx, cy = (g.x0 + g.nx * g.cell / 2), (g.y0 + g.ny * g.cell / 2)
-    top = R.render(b.snapshots[-1].z, b.present, g, 400, 300, 0, 90, 70, (cx, cy))
-    iso = R.render(b.snapshots[-1].z, b.present, g, 400, 300, -35, 32, 70, (0.9, 0.2))
-    assert top[..., 3].any() and iso[..., 3].any()
+    top = MP.image(surf, 400, 300, 0, 90, 70, (cx, cy))
+    iso = MP.image(surf, 400, 300, -35, 32, 70, (0.9, 0.2))
+
+    def alpha(img, x, y):
+        return img.pixelColor(x, y).alpha()
     # the through bore leaves a hole in the top view at the part centre
-    assert top[150, 200, 3] == 0 or top[..., 3].mean() > 0
-    # raw stock draws too (z None)
-    raw = R.render(None, b.present, g, 200, 150, -35, 32, 35, (0.9, 0.2))
-    assert raw[..., 3].sum() > 0
+    assert alpha(top, 200, 150) == 0 and alpha(top, 200, 60) > 0
+    assert any(alpha(iso, x, y) for x in range(0, 400, 10) for y in range(0, 300, 10))
+    # raw stock draws too (z None), and HiDPI screens get a full-size image
+    raw = MP.image(S.build(None, b.present, g), 200, 150, -35, 32, 35, (0.9, 0.2), dpr=2.0)
+    assert (raw.width(), raw.height()) == (400, 300) and raw.devicePixelRatio() == 2.0
+    assert alpha(raw, 200, 150) > 0
 
 
 def test_stock_from_geometry_fits_the_drawn_parts():
