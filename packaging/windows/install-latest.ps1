@@ -1,12 +1,12 @@
 # Put a "Conversational Mill (latest)" icon on the desktop that opens the
 # newest build of a branch each time (launch-latest.ps1). Run once:
 #
-#   powershell -ExecutionPolicy Bypass -File packaging\windows\install-latest.ps1 [-Branch claude/integration]
+#   powershell -ExecutionPolicy Bypass -File packaging\windows\install-latest.ps1 [-Branch main]
 #
 # Needs Git for Windows and Python 3.13. Leaves the bundled install in
 # Downloads and its shortcuts alone.
 
-param([string]$Branch = "claude/integration")
+param([string]$Branch = "main")
 
 $ErrorActionPreference = "Stop"
 $Here = Split-Path -Parent $MyInvocation.MyCommand.Path

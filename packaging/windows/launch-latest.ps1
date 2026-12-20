@@ -13,7 +13,7 @@
 # makes the desktop shortcut). The title bar shows the revision it runs.
 
 param(
-    [string]$Branch = "claude/integration",
+    [string]$Branch = "main",
     [string]$Repo = "https://github.com/jacob-cnc/Conversational-Mill.git"
 )
 
@@ -26,6 +26,11 @@ New-Item -ItemType Directory -Force -Path $Root | Out-Null
 $BranchFile = Join-Path $Root "branch.txt"
 if (Test-Path $BranchFile) {
     $b = (Get-Content $BranchFile -TotalCount 1).Trim()
+    if ($b -eq "claude/integration") {
+        # The integration branch was merged into main (2026-12-20): follow main.
+        $b = "main"
+        Set-Content -Path $BranchFile -Value $b
+    }
     if ($b) { $Branch = $b }
 }
 
