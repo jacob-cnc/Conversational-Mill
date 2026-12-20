@@ -201,13 +201,23 @@ class MainWindow(QMainWindow):
                             tip="Review and hand-edit the generated program offline: "
                                 "backplot of the edited text, checks, changes, checklist "
                                 "(no mill needed)")
-        tb.addAction(self.a_review)
         self.a_send = act("Send to Edit", self.send_to_edit,
                           tip="Offline: not connected to the mill. Send to Edit asks the mill "
                               "to review the program; it never loads or starts it. "
                               "Edit NGC works offline.")
+        self.addAction(self.a_review)                 # Ctrl+E without the toolbar
         self.a_send.setEnabled(False)
-        tb.addAction(self.a_send)
+        # One button for both (the toolbar must fit 1920 px): click = review
+        # and edit offline; the arrow also offers Send to Edit for the mill.
+        edit_menu = QMenu(self)
+        edit_menu.addAction(self.a_review)
+        edit_menu.addAction(self.a_send)
+        self.edit_button = QToolButton()
+        self.edit_button.setDefaultAction(self.a_review)
+        self.edit_button.setMenu(edit_menu)
+        self.edit_button.setPopupMode(QToolButton.MenuButtonPopup)
+        self.edit_button.setProperty("inspectKey", "edit_ngc")
+        tb.addWidget(self.edit_button)
         self.a_generate = act("Generate program", self.generate, "Ctrl+G",
                               tip="Post the program and show it in Program output "
                                   "(writes nothing; Save writes the job and program)")

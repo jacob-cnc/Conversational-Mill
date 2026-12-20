@@ -184,7 +184,8 @@ def test_toolbar_still_fits_with_edit_ngc(tmp_path, monkeypatch):
     app, win = _win(tmp_path, monkeypatch)
     try:
         tb = win.findChildren(QToolBar)[0]
-        assert tb.widgetForAction(win.a_review) is not None
+        assert win.edit_button.defaultAction() is win.a_review
+        assert win.a_send in win.edit_button.menu().actions()      # Send to Edit kept
         assert tb.sizeHint().width() <= 1920
     finally:
         _close(win, monkeypatch)
