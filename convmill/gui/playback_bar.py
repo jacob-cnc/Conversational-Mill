@@ -44,12 +44,12 @@ class PlaybackBar(QWidget):
             b.clicked.connect(slot)
             row.addWidget(b)
             return b
-        self.b_prev_op = button("|◀", "Start of this toolpath, or the one before", self.prev_op,
+        self.b_prev_op = button("|◀", "Start of this toolpath, or the one before (Page Up in the view)", self.prev_op,
                                 "play_prev_op")
-        self.b_back = button("◀", "One move back", self.step_back, "play_back")
-        self.b_play = button("▶", "Play the program from here (from the start when at the end)", self.toggle_play, "play_play")
-        self.b_fwd = button("▶|", "One move forward", self.step_fwd, "play_fwd")
-        self.b_next_op = button("▶▶", "Start of the next toolpath", self.next_op, "play_next_op")
+        self.b_back = button("◀", "One move back (Left arrow in the view)", self.step_back, "play_back")
+        self.b_play = button("▶", "Play from here, or from the start when at the end (Space in the view)", self.toggle_play, "play_play")
+        self.b_fwd = button("▶|", "One move forward (Right arrow in the view)", self.step_fwd, "play_fwd")
+        self.b_next_op = button("▶▶", "Start of the next toolpath (Page Down in the view)", self.next_op, "play_next_op")
         self.speed = QComboBox()
         self.speed.setProperty("inspectKey", "play_speed")
         self.speed.setToolTip("Playback speed")

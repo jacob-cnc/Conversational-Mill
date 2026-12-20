@@ -219,6 +219,10 @@ class MainWindow(QMainWindow):
         from convmill.gui.playback_bar import PlaybackBar
         self.playback = PlaybackBar()
         self.playback.moved.connect(self._played)
+        self.viewport.playKey.connect(lambda k: {
+            "back": self.playback.step_back, "fwd": self.playback.step_fwd,
+            "play": self.playback.toggle_play, "prev_op": self.playback.prev_op,
+            "next_op": self.playback.next_op}[k]())
         ct.addWidget(self.playback)
         self._play_cache = {}
         self._mat_state = None

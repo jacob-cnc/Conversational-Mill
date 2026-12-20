@@ -32,6 +32,7 @@ class Viewport(QWidget):
     featuresBoxed = pyqtSignal(list)                         # Ctrl+drag window/crossing
     pointPicked = pyqtSignal(float, float, str)   # pick mode: world X, Y, snap label ("" = free)
     pickCancelled = pyqtSignal()
+    playKey = pyqtSignal(str)                     # "back", "fwd", "play" (arrow keys, Space)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -655,6 +656,11 @@ class Viewport(QWidget):
         if e.key() == Qt.Key_Escape and self.snaps is not None:
             self.stop_pick()
             self.pickCancelled.emit()
+            return
+        play = {Qt.Key_Left: "back", Qt.Key_Right: "fwd", Qt.Key_Space: "play",
+                Qt.Key_PageUp: "prev_op", Qt.Key_PageDown: "next_op"}.get(e.key())
+        if play:
+            self.playKey.emit(play)
             return
         key = {Qt.Key_T: "top", Qt.Key_F: "front", Qt.Key_I: "iso"}.get(e.key())
         if key:

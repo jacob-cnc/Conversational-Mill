@@ -75,7 +75,7 @@ In **Setup**, enable the work offsets G54 to G59.3, one per blank. Choose the or
 
 The playback row steps through the planned program move by move, in the order the posted program runs, tool changes and drilling cycles included.
 
-- Drag the slider to any moment, or press **▶** (speed 1x to 500x). **◀** and **▶|** step one move; **|◀** and **▶▶** jump to the start of a toolpath.
+- Drag the slider to any moment, or press **▶** (speed 1x to 500x). **◀** and **▶|** step one move; **|◀** and **▶▶** jump to the start of a toolpath. With the view focused: Left/Right arrow step, Space plays or pauses, Page Up/Down jump between toolpaths. Picking a toolpath in the Program list while playing back jumps to it.
 - The path cut so far is drawn in its colours, the rest faint, and the tool (its diameter and flute length, pointed for drills, spot drills, V-bits and chamfer mills) where it is. The line shows the toolpath, work offset, tool, what the move is (cut, entry, plunge, rapid...) with its feed, the position and the time into the program on the same clock as the run-time estimate.
 - With **Material** on, the stock is cut as the tool moves. The material slider hides meanwhile, and Shift+drag box queries use the moment shown.
 - After **Generate program**, the **Program output** tab selects the block of the toolpath being played.
