@@ -133,7 +133,8 @@ def _width(ctx, n) -> str:
         return f" | Stepover {p.stepover:g}% ({n(d * p.stepover / 100)}) along {p.along.upper()}"
     if kind == "profile":
         side = {"on": "on the line", "left": "side 1", "right": "side 2"}.get(p.side, p.side)
-        return f" | {side} | {p.direction}"
+        entry = f" | ramp {p.entry_angle:g} deg" if getattr(p, "entry", "plunge") == "ramp" else ""
+        return f" | {side} | {p.direction}{entry}"
     return ""
 
 

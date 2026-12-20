@@ -135,6 +135,11 @@ class ProfileParams(Record):
                            "toolpath on the same geometry (Extract finish makes one)")
     lead: Optional[float] = fld(None, label="Lead length (blank = tool radius)", unit=LENGTH,
                                 minimum=0)
+    entry: str = fld("plunge", label="Entry", unit=CHOICE, choices=("plunge", "ramp"),
+                     help="plunge: straight down at the lead point each pass. ramp: down "
+                          "along the contour at the ramp angle (no centre-cutting needed, "
+                          "kinder to the cutter); closed shapes only")
+    entry_angle: float = fld(3.0, label="Ramp angle", unit=ANGLE, minimum=0.1)
     tabs: int = fld(0, label="Holding tabs", unit=COUNT, minimum=0,
                     help="Bridges left at the bottom of a closed cut-out so the part stays "
                          "in the sheet. 0 = none")

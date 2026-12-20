@@ -171,3 +171,30 @@ def test_tabs_that_do_not_fit_are_refused():
     assert ws.plan().errors[cut.id].code == "tabs"
     cut.params.tabs, cut.params.tab_width, cut.params.tab_height = 2, 0.25, 0.6
     assert ws.plan().errors[cut.id].code == "tabs"
+
+
+@pytest.mark.parametrize("tabs_on", [False, True])
+def test_profile_ramp_entry_stays_in_the_cut(tabs_on):
+    from convmill.planning.moves import ArcMove, Feed
+    ws = bracket()
+    cut = op(ws, "Cut out plate")
+    cut.params.entry, cut.params.entry_angle = "ramp", 3.0
+    cut.params.finish_pass = False
+    if tabs_on:
+        cut.params.tabs = 4
+    moves = ws.plan().op_moves[cut.id]
+    z, lowest, drops = None, 0.0, []
+    for m in moves:
+        if isinstance(m, (Feed, ArcMove)) and m.z is not None:
+            if m.purpose == "ramp" and z is not None and m.z < z - 1e-9:
+                drops.append(m)
+            z = m.z
+            lowest = min(lowest, z)
+    assert drops and lowest == pytest.approx(cut.heights.bottom_z)
+    ramps = [m for m in moves if getattr(m, "purpose", "") == "ramp" and isinstance(m, Feed)
+             and m.x is not None]
+    # no straight plunge inside the ramped levels; tabs keep the bottom plunge loop
+    plunges = [m for m in moves if isinstance(m, Feed) and m.purpose == "plunge"
+               and m.z < -1e-9]
+    assert len(plunges) == (1 if tabs_on else 0)
+    assert ramps

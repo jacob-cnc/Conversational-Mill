@@ -15,10 +15,10 @@ runs the same way, retracting between levels.
 from __future__ import annotations
 
 from convmill.geometry.contour import Contour
-from convmill.geometry.path import Line, Path
+from convmill.geometry.path import Arc, Line, Path
 from convmill.planning.builder import Builder, PlanError, depth_levels
 from convmill.planning.context import shape
-from convmill.planning.moves import CUT, LEAD, PLUNGE, WALL, Spindle
+from convmill.planning.moves import CUT, LEAD, PLUNGE, RAMP, WALL, Spindle
 from convmill.planning.strategies import tabs
 from convmill.planning.strategies.common import (approach, climb_ccw, leave, oriented,
                                                  outward_normal)
@@ -91,16 +91,118 @@ def _loops(b, ctx, base, room, inside, direction, levels, feed, purpose, lead) -
     else:
         lx, ly = sx + nx * lead, sy + ny * lead
     path = oriented(base, climb_ccw(direction, inside))
+    cuts, tab_top = _tabs(ctx, path)
+    ramp = (ctx.op.kind == "profile" and purpose == CUT
+            and getattr(ctx.params, "entry", "plunge") == "ramp")
+    total, first = len(levels), 1
+    if ramp:
+        rest = _ramp_levels(b, ctx, path, levels, cuts, tab_top, feed, purpose, inside, lead)
+        first += len(levels) - len(rest)
+        levels = rest
+        if not levels:
+            return
     if b.z is None or (b.x, b.y) != (lx, ly):
         approach(b, ctx, lx, ly)
-    cuts, tab_top = _tabs(ctx, path)
-    for i, z in enumerate(levels, 1):
-        b.mark_pass(i, len(levels), z, _label(purpose))
+    for i, z in enumerate(levels, first):
+        b.mark_pass(i, total, z, _label(purpose))
         b.feed(z=z, f=ctx.feed_plunge, purpose=PLUNGE)
         b.feed(sx, sy, f=feed, purpose=LEAD)
         tabs.follow_with_tabs(b, path, cuts, z, tab_top, f=feed, plunge=ctx.feed_plunge,
                               purpose=purpose)
         b.feed(lx, ly, f=feed, purpose=LEAD)
+
+def _ramp_levels(b, ctx, path, levels, cuts, tab_top, feed, purpose, inside, lead) -> list:
+    """Ramp entry: from the path start, ramp down along the loop at the ramp
+    angle (wrapping as often as needed), cut a full loop at depth, and ramp
+    on to the next level from wherever that loop ended, without leaving the
+    cut. Levels below the tab top are returned for the plunge loops (a ramp
+    would cut through the tabs); the cutter has then left the cut."""
+    import math as _m
+    T = path.length
+    if T < 1e-6:
+        raise PlanError("entry_infeasible", "the contour is too short to ramp on; use plunge")
+    ramped = [z for z in levels if not (cuts and z < tab_top - 1e-9)]
+    rest = levels[len(ramped):]
+    if not ramped:
+        return rest
+    tan = _m.tan(_m.radians(max(ctx.params.entry_angle, 0.1)))
+    if b.z is None or (b.x, b.y) != path.start:
+        approach(b, ctx, *path.start)
+    b.feed(z=ctx.surface_z, f=ctx.feed_plunge, purpose=PLUNGE)
+    loop, prev = path, ctx.surface_z
+    n = len(levels)
+    for i, z in enumerate(ramped, 1):
+        b.mark_pass(i, n, z, _label(purpose))
+        L = (prev - z) / tan
+        remaining, zz = L, prev
+        while remaining > 1e-9:
+            part = min(T, remaining)
+            segs = loop.segments if part >= T - 1e-9 else tabs.pieces(loop, [(0.0, part)])[0][0]
+            for seg in segs:
+                zz -= seg.length * tan
+                _seg(b, seg, max(zz, z), feed, RAMP)
+            remaining -= part
+        loop = _rotated(loop, L % T)
+        b.feed(z=z, f=feed, purpose=RAMP)          # rounding only
+        b.follow(loop, f=feed, purpose=purpose)
+        prev = z
+    tx, ty = _tangent(loop.segments[0])
+    nx, ny = (ty, -tx) if loop.is_ccw else (-ty, tx)   # outward: right of travel on CCW
+    if inside:
+        nx, ny = -nx, -ny
+    d = ctx.tool_radius if lead is None else min(lead, ctx.tool_radius)
+    b.feed(b.x + nx * d, b.y + ny * d, f=feed, purpose=LEAD)
+    if rest:
+        leave(b, ctx)
+    return rest
+
+
+def _seg(b, seg, z, feed, purpose) -> None:
+    if isinstance(seg, Line):
+        b.feed(seg.x1, seg.y1, z, f=feed, purpose=purpose)
+    else:
+        b.arc(seg, z, f=feed, purpose=purpose)
+
+
+def _rotated(path, s: float):
+    """The same closed loop starting ``s`` along it."""
+    if s <= 1e-9:
+        return path
+    first = tabs.pieces(path, [(0.0, s)])
+    head = [seg for segs, _ in first[:1] for seg in segs]
+    tail = [seg for segs, _ in first[1:] for seg in segs]
+    return Path(tuple(_merged(tail + head)), True)
+
+
+def _merged(segs) -> list:
+    """Rejoin straight pieces split by earlier rotations (one G1 per edge)."""
+    out = []
+    for seg in segs:
+        if out and isinstance(seg, Line) and isinstance(out[-1], Line):
+            a = out[-1]
+            cross = (a.x1 - a.x0) * (seg.y1 - seg.y0) - (a.y1 - a.y0) * (seg.x1 - seg.x0)
+            dot = (a.x1 - a.x0) * (seg.x1 - seg.x0) + (a.y1 - a.y0) * (seg.y1 - seg.y0)
+            if abs(cross) < 1e-12 and dot > 0:
+                out[-1] = Line(a.x0, a.y0, seg.x1, seg.y1)
+                continue
+        if out and isinstance(seg, Arc) and isinstance(out[-1], Arc):
+            a = out[-1]
+            if (abs(a.cx - seg.cx) < 1e-9 and abs(a.cy - seg.cy) < 1e-9
+                    and abs(a.r - seg.r) < 1e-9 and (a.sweep > 0) == (seg.sweep > 0)
+                    and abs(a.sweep + seg.sweep) <= 2 * 3.141592653589793):
+                out[-1] = Arc(a.cx, a.cy, a.r, a.a0, a.sweep + seg.sweep)
+                continue
+        out.append(seg)
+    return out
+
+
+def _tangent(seg) -> tuple:
+    import math as _m
+    if isinstance(seg, Line):
+        L = seg.length or 1.0
+        return ((seg.x1 - seg.x0) / L, (seg.y1 - seg.y0) / L)
+    s = 1 if seg.sweep > 0 else -1
+    return (-_m.sin(seg.a0) * s, _m.cos(seg.a0) * s)
 
 
 def _tabs(ctx, path) -> tuple:
