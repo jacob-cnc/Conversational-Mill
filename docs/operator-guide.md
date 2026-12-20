@@ -97,6 +97,22 @@ The playback row steps through the planned program move by move, in the order th
 - Shift+drag a box in the top view to see what is left inside it.
 - The simulation is a coarse height map: **it cannot prove clearance**.
 
+## 10a. Review and hand-edit the program (Edit NGC, Ctrl+E)
+
+Works offline; no mill connection needed (Send to Edit is the one that needs the mill).
+
+1. Press **Edit NGC**. If the program is not generated yet it is generated first (preview only, nothing is written).
+2. The window shows the program text on the left and a backplot of the text **as edited** on the right. Move the cursor and that line's motion is highlighted. Top / Front / Iso / Fit as in the main view.
+3. Edit freely (Undo/Redo, Ctrl+F find, Ctrl+H replace, Replace all is one Undo). About a third of a second after you stop typing, the program is read again:
+   - **Checks**: feed moves with no F or the spindle off, F above the machine max, S above the spindle max, arcs whose end is off the circle or with no centre, rapids through material nothing has cut yet (stock top taken as Z0), unknown G/M codes, tools not in the tool table, cutting without G43, code after M2, missing G20/G21 or M2. Click a check (or press F8) to jump to its line. A dot in the gutter marks a line with a check.
+   - **Changes**: every edit against the program as opened; a green bar in the gutter marks changed lines.
+   - **Summary**: tools in order with speeds, feeds, deepest Z and work offsets, the cutting extents and a motion time.
+   - **Checklist**: things to confirm before running, filled in from the program. Tick them as you review (practice aid; not saved).
+4. **Save edited as** writes a separate `.ngc` (default `<program>-edited.ngc`) with a first line saying it is a hand edit. It refuses the job's own program file, because Save in the main window rewrites that file from the job and would lose the edits. To keep a change for good, change the job and generate again.
+5. **Open NGC** reviews any other program file the same way.
+
+The reader is an offline aid, not LinuxCNC: parameters, O-words, G28/G30/G92 and cutter compensation are flagged as "not interpreted". LinuxCNC SIM or the mill's Edit tab stays the final check. Same checks from a terminal: `python -m convmill review program.ngc --tools tool.tbl`.
+
 ## 11. Saving and recovery
 
 - **Save** keeps the job (`.json`). Every save also goes into a ten-version history in the app data folder.
