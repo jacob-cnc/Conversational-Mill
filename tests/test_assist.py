@@ -368,3 +368,25 @@ def test_starter_and_help_dialogs(tmp_path, monkeypatch):
     win.sel_ops = [win.ws.job.operations[1].id]
     win.toolpath_help()
     assert shown and "What goes wrong most often?" in shown[0] and "Pocket" in shown[0]
+
+
+def test_generate_says_what_blocks_before_any_dialog(tmp_path, monkeypatch):
+    pytest.importorskip("PyQt5")
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    monkeypatch.setenv("CONVMILL_DATA", str(tmp_path))
+    from PyQt5.QtWidgets import QApplication, QFileDialog, QMessageBox
+    from convmill.gui.main_window import MainWindow
+    app = QApplication.instance() or QApplication([])
+    ws = _bracket()
+    pocket = next(o for o in ws.job.operations if o.kind == "pocket")
+    pocket.tool = None
+    win = MainWindow(ws)
+    shown = []
+    monkeypatch.setattr(QMessageBox, "information", lambda *a: shown.append(a[2]))
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: pytest.fail("asked to save"))
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *a, **k: pytest.fail("file dialog"))
+    win.generate()
+    app.processEvents()
+    assert shown and "must be fixed" in shown[0]
+    assert win.findings_panel.current().blocking
+    assert any(b.isVisible() or b.text() for b in win.finding_fixes.buttons)

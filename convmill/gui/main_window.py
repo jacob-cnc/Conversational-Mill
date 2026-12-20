@@ -38,6 +38,26 @@ SCOPES = (("selected", "Selected toolpaths"), ("through", "Through selection"),
           ("all", "Whole program"))
 
 
+def _example_job_ids() -> set:
+    """Job ids of the bundled examples (read once)."""
+    global _EXAMPLE_IDS
+    if _EXAMPLE_IDS is None:
+        import glob
+        import json
+        from convmill.gui.app import resource
+        _EXAMPLE_IDS = set()
+        for path in glob.glob(resource("examples", "*.json")):
+            try:
+                with open(path, encoding="utf-8") as fh:
+                    _EXAMPLE_IDS.add(str(json.load(fh).get("id")))
+            except (OSError, ValueError, AttributeError):
+                pass
+    return _EXAMPLE_IDS
+
+
+_EXAMPLE_IDS = None
+
+
 class MainWindow(QMainWindow):
     def __init__(self, ws: Workspace, from_mill: bool = False, link: bool = False,
                  link_endpoint=None):
@@ -398,6 +418,11 @@ class MainWindow(QMainWindow):
         self._play_cache = {}
         self.playback.set_timeline(getattr(plan, "preview_timeline", None), self.ws.job,
                                    self.ws.job.display_units)
+        if not self.playback.b_play.isEnabled() and self.ws.job.operations:
+            self.playback.info.setText(
+                "Playback: no tool table loaded, so nothing is planned "
+                "(toolbar: Tool table...)" if self.ws.tools is None else
+                "Playback: nothing planned yet (see Findings)")
         if self.inspector.subject and self.inspector.subject[0] == "op":
             ctx_changed = self.inspector.subject[1] in plan.contexts
             if ctx_changed:
@@ -1290,6 +1315,24 @@ class MainWindow(QMainWindow):
         self.output_view.clear()
         self.reload_all()
 
+    def load_job_tools(self, ws) -> None:
+        """Give an opened job a tool table: the one it was saved with, else
+        the last one loaded with Tool table..., else the one already open
+        (_adopt keeps it). Without one nothing plans and nothing plays."""
+        from convmill.gui.app import resource
+        example = resource("examples", "tool.tbl")
+        # A job saved from a bundled example before jobs remembered their
+        # table still carries the example's job id: give it the example's.
+        from_example = example if str(ws.job.id) in _example_job_ids() else ""
+        for path in (ws.tool_table_hint(example),
+                     self.settings.value("tool_table") or "", from_example):
+            if path and os.path.isfile(path):
+                try:
+                    ws.load_tools(path)
+                    return
+                except OSError:
+                    continue
+
     def new_job(self):
         if self._confirm_discard():
             self._adopt(Workspace(profiles=self.ws.profiles))
@@ -1308,6 +1351,7 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Open job", f"Could not open {path}:\n{e}")
             return
         self.settings.setValue("last_dir", os.path.dirname(path))
+        self.load_job_tools(ws)
         self._adopt(ws)
         if ws.report.notes:
             QMessageBox.information(self, "Opened", "\n".join(ws.report.notes))
@@ -1480,7 +1524,12 @@ class MainWindow(QMainWindow):
         """Where Save writes the program: where this job last wrote it, else
         next to the job file with the same name."""
         gen = self.ws.job.generated or {}
-        return gen.get("path") or os.path.splitext(job_path)[0] + ".ngc"
+        ui = self.ws.job.ui if isinstance(self.ws.job.ui, dict) else {}
+        moved = ui.get("saved_as") and \
+            os.path.abspath(ui["saved_as"]) != os.path.abspath(job_path)
+        if gen.get("path") and not moved:
+            return gen["path"]
+        return os.path.splitext(job_path)[0] + ".ngc"   # new, or a copied job file
 
     def _save_pair(self, job_path: str, ngc_path) -> bool:
         """Write the program (when one is wanted and nothing blocks it), then
@@ -1533,6 +1582,9 @@ class MainWindow(QMainWindow):
     def generate(self):
         """Post the program and show it in Program output. Writes nothing:
         Save writes the job and this program together."""
+        from convmill.gui.finding_fixes import blocked_before_generate
+        if blocked_before_generate(self):             # say what blocks, with its fix buttons
+            return
         units = self.ws.job.display_units
         try:
             plan, res = self.ws.post_program(units)
@@ -1541,6 +1593,7 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Generate program",
                                 f"Resolve or accept these first:\n\n{text}")
             self.bottom.setCurrentWidget(self.findings_panel)
+            self.finding_fixes.select_first_blocking()
             return
         from convmill.core import digest
         self._show_output(res.text, digest.sha256(res.text.encode("utf-8")),

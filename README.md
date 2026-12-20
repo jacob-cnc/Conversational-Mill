@@ -82,7 +82,8 @@ Implementation status and open architecture questions: [agent-sync/claude-cam.md
 4. [Machine profiles and integration boundary](docs/machine-profiles.md)
 5. [Postprocessor and program readability](docs/postprocessor.md)
 6. [Project portability, recovery and revision history](docs/project-portability.md)
-7. Reviews: [0.1](docs/reviews/claude-review-0.1.md), [0.2](docs/reviews/claude-review-0.2.md)
+7. [Lessons from the lathe CAM](docs/lathe-lessons.md)
+8. Reviews: [0.1](docs/reviews/claude-review-0.1.md), [0.2](docs/reviews/claude-review-0.2.md)
 
 ## Planning record
 

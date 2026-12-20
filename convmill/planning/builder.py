@@ -59,15 +59,19 @@ class Builder:
         if z is not None:
             self.z = z
 
-    def follow(self, path: Path, *, f: float, purpose: str, z: Optional[float] = None) -> None:
-        """Feed along a path from its start (the builder must already be there)."""
+    def follow(self, path: Path, *, f: float, purpose: str, z: Optional[float] = None,
+               edge=None) -> None:
+        """Feed along a path from its start (the builder must already be there).
+
+        ``edge = (tool radius, material on the right of travel)`` keeps the
+        cutting edge at ``f`` on arcs that wrap the cutter (see edge_feed)."""
         if z is not None:
             self.feed(z=z, f=f, purpose=purpose)
         for seg in path.segments:
             if isinstance(seg, Line):
                 self.feed(seg.x1, seg.y1, f=f, purpose=purpose)
             else:
-                self.arc(seg, f=f, purpose=purpose)
+                self.arc(seg, f=edge_feed(seg, f, *edge) if edge else f, purpose=purpose)
 
     def helix(self, cx: float, cy: float, radius: float, z_from: float, z_to: float,
               pitch: float, *, ccw: bool, f: float, purpose: str) -> None:
@@ -94,6 +98,26 @@ class Builder:
     def _fill(self, x, y, z):
         return (self.x if x is None else x, self.y if y is None else y,
                 self.z if z is None else z)
+
+
+EDGE_FEED_MIN = 0.3        # never below 30% of the programmed feed
+
+
+def edge_feed(arc: Arc, f: float, tool_radius: float, material_right: bool) -> float:
+    """Centre-line feed for an arc whose wall wraps around the cutter.
+
+    Where the material is on the outside of the arc (a concave wall: inside
+    a pocket or a round boss's mirror), the cutting edge travels on radius
+    r + tool radius, faster than the centre-line. Slowing the centre to
+    f x r / (r + R) keeps the edge, and the chip, at the programmed feed.
+    Convex walls are left at ``f``."""
+    concave = arc.ccw if material_right else not arc.ccw
+    if not concave or tool_radius <= 0 or arc.r <= 0:
+        return f
+    k = arc.r / (arc.r + tool_radius)
+    if k > 0.95:
+        return f
+    return round(f * max(k, EDGE_FEED_MIN), 3)
 
 
 def _same(a, b, eps=1e-9):

@@ -108,6 +108,7 @@ def offer_recovery(win, profiles) -> None:
         "Open it as an unsaved draft? Your last saved file is unchanged. "
         f"No discards the draft.{more}")
     if r == QMessageBox.Yes:
+        win.load_job_tools(rec)
         win._adopt(rec)
     try:
         os.unlink(latest)
@@ -151,13 +152,9 @@ def main(argv=None) -> int:
     win = MainWindow(ws, from_mill=args.from_mill, link=not (args.offline or shooting),
                      link_endpoint=args.link_endpoint)
     if ws.tools is None and not shooting:
-        last = win.settings.value("tool_table")
-        if last and os.path.isfile(last):
-            try:
-                ws.load_tools(last)
-                win.reload_all()
-            except OSError:
-                pass
+        win.load_job_tools(ws)
+        if ws.tools is not None:
+            win.reload_all()
     if args.select:
         win.sel_ops = [args.select]
         win.reload_all()

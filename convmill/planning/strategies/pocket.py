@@ -86,7 +86,7 @@ def _pocket(b: Builder, ctx, region, name: str) -> None:
         _set_rpm(b, entry_rpm, ctx.rpm)
         _entry(b, ctx, rough, medial, entry_xy, prev + gap, z, entry_feed)
         _set_rpm(b, ctx.rpm, ctx.rpm)
-        _clear_level(b, medial, loops, ccw, ctx.feed_xy, CUT)
+        _clear_level(b, medial, loops, ccw, ctx.feed_xy, CUT, rt)
         prev = z
         if z != levels[-1]:
             b.rapid_z(min(z + gap, ctx.feed_start_z), purpose="position")
@@ -99,7 +99,7 @@ def _pocket(b: Builder, ctx, region, name: str) -> None:
         _set_rpm(b, entry_rpm, ctx.rpm)
         _entry(b, ctx, rough, medial, entry_xy, rough_floor + gap, ctx.bottom_z, entry_feed)
         _set_rpm(b, p.floor_override.resolve_rpm(ctx.rpm), ctx.rpm)
-        _clear_level(b, medial, loops, ccw, ff, FLOOR)
+        _clear_level(b, medial, loops, ccw, ff, FLOOR, rt)
 
     if p.wall_finish:
         finish = region.offset(-rt)
@@ -108,7 +108,7 @@ def _pocket(b: Builder, ctx, region, name: str) -> None:
         _set_rpm(b, p.wall_override.resolve_rpm(ctx.rpm), ctx.rpm)
         back = (b.x, b.y)
         b.feed(*path.start, f=wf, purpose=WALL)
-        b.follow(path, f=wf, purpose=WALL)
+        b.follow(path, f=wf, purpose=WALL, edge=(rt, ccw))
         b.feed(*back, f=wf, purpose=WALL)
     _set_rpm(b, ctx.rpm, ctx.rpm)
     leave(b, ctx)
@@ -121,14 +121,14 @@ def _set_rpm(b: Builder, rpm, base) -> None:
         b.rpm = rpm
 
 
-def _clear_level(b, medial, loops, ccw, feed, purpose) -> None:
+def _clear_level(b, medial, loops, ccw, feed, purpose, rt=0.0) -> None:
     if medial is not None:
         b.feed(*medial.start, f=feed, purpose=LINK)
         b.follow(medial, f=feed, purpose=purpose)
     for loop in loops:
         path = oriented(loop.path(), ccw)
         b.feed(*path.start, f=feed, purpose=purpose)
-        b.follow(path, f=feed, purpose=purpose)
+        b.follow(path, f=feed, purpose=purpose, edge=(rt, ccw) if rt else None)
 
 
 def _entry(b, ctx, rough, medial, xy, z_from, z_to, feed) -> None:

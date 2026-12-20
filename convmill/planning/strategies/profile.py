@@ -92,11 +92,14 @@ def _loops(b, ctx, base, room, inside, direction, levels, feed, purpose, lead) -
         lx, ly = sx + nx * lead, sy + ny * lead
     path = oriented(base, climb_ccw(direction, inside))
     cuts, tab_top = _tabs(ctx, path)
+    edge = ((ctx.tool_radius, path.is_ccw == inside)
+            if ctx.op.kind == "profile" and getattr(ctx.params, "side", "") != "on" else None)
     ramp = (ctx.op.kind == "profile" and purpose == CUT
             and getattr(ctx.params, "entry", "plunge") == "ramp")
     total, first = len(levels), 1
     if ramp:
-        rest = _ramp_levels(b, ctx, path, levels, cuts, tab_top, feed, purpose, inside, lead)
+        rest = _ramp_levels(b, ctx, path, levels, cuts, tab_top, feed, purpose, inside, lead,
+                            edge)
         first += len(levels) - len(rest)
         levels = rest
         if not levels:
@@ -108,10 +111,11 @@ def _loops(b, ctx, base, room, inside, direction, levels, feed, purpose, lead) -
         b.feed(z=z, f=ctx.feed_plunge, purpose=PLUNGE)
         b.feed(sx, sy, f=feed, purpose=LEAD)
         tabs.follow_with_tabs(b, path, cuts, z, tab_top, f=feed, plunge=ctx.feed_plunge,
-                              purpose=purpose)
+                              purpose=purpose, edge=edge)
         b.feed(lx, ly, f=feed, purpose=LEAD)
 
-def _ramp_levels(b, ctx, path, levels, cuts, tab_top, feed, purpose, inside, lead) -> list:
+def _ramp_levels(b, ctx, path, levels, cuts, tab_top, feed, purpose, inside, lead,
+                 edge=None) -> list:
     """Ramp entry: from the path start, ramp down along the loop at the ramp
     angle (wrapping as often as needed), cut a full loop at depth, and ramp
     on to the next level from wherever that loop ended, without leaving the
@@ -140,11 +144,11 @@ def _ramp_levels(b, ctx, path, levels, cuts, tab_top, feed, purpose, inside, lea
             segs = loop.segments if part >= T - 1e-9 else tabs.pieces(loop, [(0.0, part)])[0][0]
             for seg in segs:
                 zz -= seg.length * tan
-                _seg(b, seg, max(zz, z), feed, RAMP)
+                _seg(b, seg, max(zz, z), feed, RAMP, edge)
             remaining -= part
         loop = _rotated(loop, L % T)
         b.feed(z=z, f=feed, purpose=RAMP)          # rounding only
-        b.follow(loop, f=feed, purpose=purpose)
+        b.follow(loop, f=feed, purpose=purpose, edge=edge)
         prev = z
     tx, ty = _tangent(loop.segments[0])
     nx, ny = (ty, -tx) if loop.is_ccw else (-ty, tx)   # outward: right of travel on CCW
@@ -157,11 +161,12 @@ def _ramp_levels(b, ctx, path, levels, cuts, tab_top, feed, purpose, inside, lea
     return rest
 
 
-def _seg(b, seg, z, feed, purpose) -> None:
+def _seg(b, seg, z, feed, purpose, edge=None) -> None:
+    from convmill.planning.builder import edge_feed
     if isinstance(seg, Line):
         b.feed(seg.x1, seg.y1, z, f=feed, purpose=purpose)
     else:
-        b.arc(seg, z, f=feed, purpose=purpose)
+        b.arc(seg, z, f=edge_feed(seg, feed, *edge) if edge else feed, purpose=purpose)
 
 
 def _rotated(path, s: float):
