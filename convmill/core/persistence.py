@@ -31,6 +31,12 @@ class LoadReport:
 
 def job_from_data(data: dict, path: str = "") -> tuple:
     report = LoadReport(path=path)
+    env = data.get("envelope") if isinstance(data, dict) else None
+    if isinstance(env, dict) and env.get("product") and env.get("product") != "conversational-mill":
+        # The lathe's job files carry an envelope naming the product.
+        what = env.get("product", "").replace("-", " ").title()
+        raise JobFileError(f"this is a {what} job ({env.get('machine_type') or 'another machine'}); "
+                           "open it in that application")
     if not isinstance(data, dict) or data.get("schema") != SCHEMA:
         raise JobFileError("not a Conversational Mill job file")
     version = data.get("schema_version")

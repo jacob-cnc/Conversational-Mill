@@ -342,6 +342,16 @@
   "main.sketch.radius": 68,
   "main.sketch.readout": 69,
   "main.sketch.size": 70,
-  "main.b_toolpath": 71
+  "main.b_toolpath": 71,
+  "main.playback": 72,
+  "main.playback.b_back": 73,
+  "main.playback.b_fwd": 74,
+  "main.playback.b_next_op": 75,
+  "main.playback.b_play": 76,
+  "main.playback.b_prev_op": 77,
+  "main.playback.info": 78,
+  "main.playback.slider": 79,
+  "main.playback.speed": 80,
+  "main.material.fit": 81
  }
 }

@@ -76,6 +76,46 @@ def _place(win, size: str) -> None:
     win.showMaximized()
 
 
+def offer_recovery(win, profiles) -> None:
+    """Offer the most recent recovery draft. Only the draft the operator
+    answered is removed; any others wait for the next start, so several
+    unsaved jobs are never lost at once. A recovered draft opens as unsaved
+    work: closing it asks before discarding it."""
+    import datetime as _dt
+    pending = storage.pending_recoveries()
+    if not pending:
+        return
+    latest = max(pending, key=os.path.getmtime)
+    try:
+        with open(latest, encoding="utf-8") as fh:
+            rec = Workspace.recovered(fh.read(), profiles)
+    except (OSError, ValueError, TypeError) as e:
+        QMessageBox.warning(win, "Recover work", f"A recovery file could not be read and was "
+                            f"set aside:\n{latest}\n\n{e}")
+        try:
+            os.replace(latest, latest + ".bad")
+        except OSError:
+            pass
+        return
+    when = _dt.datetime.fromtimestamp(os.path.getmtime(latest)).strftime("%Y-%m-%d %H:%M")
+    where = os.path.basename(rec.origin) if rec.origin else "never saved"
+    more = (f"\n\n{len(pending) - 1} other recovered job(s) will be offered next time."
+            if len(pending) > 1 else "")
+    r = QMessageBox.question(
+        win, "Recover work",
+        f"Unsaved work was recovered after an unexpected exit:\n\n"
+        f"    {rec.job.name}  ({where}, autosaved {when})\n\n"
+        "Open it as an unsaved draft? Your last saved file is unchanged. "
+        f"No discards the draft.{more}")
+    if r == QMessageBox.Yes:
+        win.load_job_tools(rec)
+        win._adopt(rec)
+    try:
+        os.unlink(latest)
+    except OSError:
+        pass
+
+
 def _version() -> str:
     import convmill
     return f"convmill {convmill.__version__}"
@@ -112,13 +152,9 @@ def main(argv=None) -> int:
     win = MainWindow(ws, from_mill=args.from_mill, link=not (args.offline or shooting),
                      link_endpoint=args.link_endpoint)
     if ws.tools is None and not shooting:
-        last = win.settings.value("tool_table")
-        if last and os.path.isfile(last):
-            try:
-                ws.load_tools(last)
-                win.reload_all()
-            except OSError:
-                pass
+        win.load_job_tools(ws)
+        if ws.tools is not None:
+            win.reload_all()
     if args.select:
         win.sel_ops = [args.select]
         win.reload_all()
@@ -156,23 +192,7 @@ def main(argv=None) -> int:
 
     if notice:
         QMessageBox.warning(win, APP_NAME, notice)
-    pending = storage.pending_recoveries()
-    if pending:
-        r = QMessageBox.question(
-            win, "Recover work",
-            f"{len(pending)} unsaved job(s) were recovered after an unexpected exit. Open "
-            "the most recent as an unsaved draft? (Your last saved file is unchanged.)")
-        latest = max(pending, key=os.path.getmtime)
-        if r == QMessageBox.Yes:
-            with open(latest, encoding="utf-8") as fh:
-                rec = Workspace.from_text(fh.read())
-            rec.profiles = profiles
-            win._adopt(rec)
-        for p in pending:
-            try:
-                os.unlink(p)
-            except OSError:
-                pass
+    offer_recovery(win, profiles)
     return app.exec_()
 
 

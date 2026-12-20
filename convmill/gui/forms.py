@@ -60,6 +60,9 @@ class RecordForm(QWidget):
         self.layout_.setContentsMargins(0, 0, 0, 0)
         self.layout_.setHorizontalSpacing(10)
         self.layout_.setVerticalSpacing(6)
+        # Long labels go above their field when the inspector is narrow, so
+        # nothing is cut off at the right edge (no horizontal scrolling).
+        self.layout_.setRowWrapPolicy(QFormLayout.WrapLongRows)
         self.editors: dict = {}
         for f in record.form_fields():
             if f.name in skip:
@@ -85,6 +88,7 @@ class RecordForm(QWidget):
                 continue
             w.setProperty("inspectKey", f.name)
             label = QLabel(meta.get("label") or pretty(f.name))
+            label.setWordWrap(True)
             if meta.get("help"):
                 label.setToolTip(meta["help"])
                 w.setToolTip(meta["help"])
@@ -146,7 +150,7 @@ class RecordForm(QWidget):
         lay.setSpacing(6)
         edit = QLineEdit()
         edit.setProperty("inspectKey", f.name)
-        edit.setMinimumWidth(110)
+        edit.setMinimumWidth(90)
         if kind == COUNT:
             edit.setValidator(QIntValidator(edit))
         else:

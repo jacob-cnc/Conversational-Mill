@@ -101,7 +101,9 @@ def run_checks(gui: bool = True) -> list[Check]:
     from convmill.app.storage import data_dir
     from convmill.link.transport import default_endpoint_path
 
-    checks = [_python()]
+    from convmill import __version__, build_info
+    checks = [Check("Conversational Mill", OK, f"{__version__} {build_info() or '(revision unknown)'}"),
+              _python()]
     if gui:
         checks.append(_pyqt())
     checks += [

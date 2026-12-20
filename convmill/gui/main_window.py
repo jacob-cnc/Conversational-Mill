@@ -38,6 +38,26 @@ SCOPES = (("selected", "Selected toolpaths"), ("through", "Through selection"),
           ("all", "Whole program"))
 
 
+def _example_job_ids() -> set:
+    """Job ids of the bundled examples (read once)."""
+    global _EXAMPLE_IDS
+    if _EXAMPLE_IDS is None:
+        import glob
+        import json
+        from convmill.gui.app import resource
+        _EXAMPLE_IDS = set()
+        for path in glob.glob(resource("examples", "*.json")):
+            try:
+                with open(path, encoding="utf-8") as fh:
+                    _EXAMPLE_IDS.add(str(json.load(fh).get("id")))
+            except (OSError, ValueError, AttributeError):
+                pass
+    return _EXAMPLE_IDS
+
+
+_EXAMPLE_IDS = None
+
+
 class MainWindow(QMainWindow):
     def __init__(self, ws: Workspace, from_mill: bool = False, link: bool = False,
                  link_endpoint=None):
@@ -90,7 +110,9 @@ class MainWindow(QMainWindow):
 
         self.a_new = act("New", self.new_job, "Ctrl+N")
         self.a_open = act("Open", self.open_job, "Ctrl+O")
-        self.a_save = act("Save", self.save_job, "Ctrl+S")
+        self.a_save = act("Save", self.save_job, "Ctrl+S",
+                         tip="Save the job (.json) and its program (.ngc), "
+                             "over the files already there")
         self.a_save_as = act("Save As", self.save_job_as, "Ctrl+Shift+S")
         self.a_undo = act("Undo", self.undo, "Ctrl+Z")
         self.a_redo = act("Redo", self.redo, "Ctrl+Y")
@@ -129,20 +151,25 @@ class MainWindow(QMainWindow):
         self._menu_button(tb, "+ Toolpath", op_menu)
         tb.addSeparator()
 
-        tb.addWidget(QLabel(" Units "))
+        # No "Units" / "Machine" captions: the boxes say inch or mm and the
+        # machine's name, and the toolbar must fit 1920 px with the primary
+        # Generate button visible (it was pushed off the right edge).
         self.units_box = QComboBox()
+        self.units_box.setToolTip("Display units of this job (the program's units are "
+                                  "chosen when you generate)")
         self.units_box.addItem("inch", "inch")
         self.units_box.addItem("mm", "mm")
         self.units_box.currentIndexChanged.connect(self._units_changed)
         tb.addWidget(self.units_box)
-        tb.addWidget(QLabel("  Machine "))
         self.profile_box = QComboBox()
-        self.profile_box.setMinimumWidth(190)
+        self.profile_box.setToolTip("Machine profile")
+        self.profile_box.setMinimumWidth(150)
         self.profile_box.currentIndexChanged.connect(self._profile_changed)
         tb.addWidget(self.profile_box)
-        self.a_tools = act("Load tool table", self.load_tools,
-                           tip="Read an offline copy of the mill's LinuxCNC tool table")
+        self.a_tools = act("Tool table...", self.load_tools,
+                           tip="Load tool table: read an offline copy of the mill's LinuxCNC tool table")
         tb.addAction(self.a_tools)
+        tb.widgetForAction(self.a_tools).setProperty("inspectKey", "load_tool_table")
         tb.addSeparator()
         tb.addWidget(QLabel(" Preview "))
         self.scope_box = QComboBox()
@@ -159,7 +186,9 @@ class MainWindow(QMainWindow):
                               "to review the program; it never loads or starts it.")
         self.a_send.setEnabled(False)
         tb.addAction(self.a_send)
-        self.a_generate = act("Generate program", self.generate, "Ctrl+G")
+        self.a_generate = act("Generate program", self.generate, "Ctrl+G",
+                              tip="Post the program and show it in Program output "
+                                  "(writes nothing; Save writes the job and program)")
         tb.addAction(self.a_generate)
         btn = tb.widgetForAction(self.a_generate)
         if isinstance(btn, QToolButton):
@@ -213,8 +242,19 @@ class MainWindow(QMainWindow):
         ct.setSpacing(0)
         ct.addWidget(views)
         self.material = MaterialBar()
-        self.material.image.connect(self.viewport.set_material)
+        self.material.image.connect(self._material_image)
+        self.material.fit_stock.connect(self.stock_from_geometry)
         ct.addWidget(self.material)
+        from convmill.gui.playback_bar import PlaybackBar
+        self.playback = PlaybackBar()
+        self.playback.moved.connect(self._played)
+        self.viewport.playKey.connect(lambda k: {
+            "back": self.playback.step_back, "fwd": self.playback.step_fwd,
+            "play": self.playback.toggle_play, "prev_op": self.playback.prev_op,
+            "next_op": self.playback.next_op}[k]())
+        ct.addWidget(self.playback)
+        self._play_cache = {}
+        self._mat_state = None
         ct.addWidget(self.viewport, 1)
 
         self.bottom = QTabWidget()
@@ -227,6 +267,8 @@ class MainWindow(QMainWindow):
         self.output_view = QPlainTextEdit()
         self.output_view.setReadOnly(True)
         self.output_view.setLineWrapMode(QPlainTextEdit.NoWrap)
+        self.output_view.setToolTip("Click a line to show that moment in the playback")
+        self.output_view.cursorPositionChanged.connect(self._output_clicked)
         from convmill.gui.op_table import OperationTable
         self.op_table = OperationTable()
         self.op_table.edit.connect(self._table_edit)
@@ -281,7 +323,11 @@ class MainWindow(QMainWindow):
         self.profile_box.blockSignals(True)
         self.profile_box.clear()
         for p in self.ws.profiles.all():
-            self.profile_box.addItem(p.name + ("  (factory)" if p.protected else ""), p.id)
+            self.profile_box.addItem(p.name, p.id)
+            self.profile_box.setItemData(
+                self.profile_box.count() - 1,
+                f"Machine profile: {p.name}" + (" (factory, protected)" if p.protected else ""),
+                Qt.ToolTipRole)
         self.profile_box.setCurrentIndex(max(self.profile_box.findData(job.profile_id), 0))
         self.profile_box.blockSignals(False)
         self.viewport.units = job.display_units
@@ -304,10 +350,18 @@ class MainWindow(QMainWindow):
         self.op_table.fill(self.ws.job, self.ws.job.display_units)
 
     def _title(self):
-        name = os.path.basename(self.ws.path) if self.ws.path else "unsaved"
+        name = os.path.basename(self.ws.path) if self.ws.path else (
+            f"recovered draft of {os.path.basename(self.ws.origin)}" if self.ws.origin
+            else "unsaved")
         star = "*" if self.ws.dirty else ""
         ro = " [read-only]" if self.ws.report.read_only else ""
-        self.setWindowTitle(f"{self.ws.job.name}{star} ({name}){ro} - {APP_NAME} {__version__}")
+        build = getattr(self, "_build_label", None)
+        if build is None:
+            from convmill import build_info
+            build = self._build_label = build_info()
+        rev = f" ({build})" if build else ""
+        self.setWindowTitle(f"{self.ws.job.name}{star} ({name}){ro} - {APP_NAME} "
+                            f"{__version__}{rev}")
         self.a_undo.setEnabled(self.ws.can_undo)
         self.a_redo.setEnabled(self.ws.can_redo)
         tools = self.ws.tools.source if self.ws.tools else "no tool table"
@@ -341,12 +395,22 @@ class MainWindow(QMainWindow):
                 f"{self.ws.job.order_mode.replace('_', ' ')} · estimated {m} min {s:02d} s", ""]
         self.schedule_view.setPlainText("\n".join(head + lines))
         state = "ready to generate" if plan.complete and not n_err else "incomplete"
-        self.summary.setText(f"{len(plan.occurrences)} ops · est. {m}:{s:02d} · {state}")
+        n_occ = len(plan.occurrences)
+        self.summary.setText(f"{n_occ} toolpath{'' if n_occ == 1 else 's'} scheduled · "
+                             f"est. {m}:{s:02d} · {state}")
         self.a_generate.setEnabled(not self.ws.report.read_only)
         self._fill_lists()
         self._show_paths()
         clear = self.ws.job.clearance_z if self.ws.job.clearance_z is not None else 0.5
         self.material.plan_changed(plan, clear)
+        self._play_cache = {}
+        self.playback.set_timeline(getattr(plan, "preview_timeline", None), self.ws.job,
+                                   self.ws.job.display_units)
+        if not self.playback.b_play.isEnabled() and self.ws.job.operations:
+            self.playback.info.setText(
+                "Playback: no tool table loaded, so nothing is planned "
+                "(toolbar: Tool table...)" if self.ws.tools is None else
+                "Playback: nothing planned yet (see Findings)")
         if self.inspector.subject and self.inspector.subject[0] == "op":
             ctx_changed = self.inspector.subject[1] in plan.contexts
             if ctx_changed:
@@ -406,6 +470,165 @@ class MainWindow(QMainWindow):
         self.viewport.set_content(pattern.expand(self.ws.job, self.ws.job.features), shown, self.sel_ops, self.sel_features,
                                   label)
         self.viewport.set_side_hint(self._side_hint())
+
+    def stock_from_geometry(self):
+        self.ws.checkpoint()
+        if not edits.fit_stock(self.ws.job):
+            self.ws.discard_checkpoint()
+            self.statusBar().showMessage("Draw some geometry first: the stock is fitted "
+                                         "around it.", 8000)
+            return
+        self.left.setCurrentWidget(self.setup)
+        self.edited()
+        st = self.ws.job.stock
+        from convmill.core.units import fmt
+        u = self.ws.job.display_units
+        self.statusBar().showMessage(
+            f"Stock: block around the geometry, Top Z {fmt(st.top_z, 'length', u)}, Bottom Z "
+            f"{fmt(st.bottom_z, 'length', u)}. Check both in Setup.", 12000)
+
+    # -- move-by-move playback --------------------------------------------------
+    def _material_image(self, state):
+        """The material bar's height map, unless playback shows a moment of
+        its own."""
+        self._mat_state = state
+        self._play_cache = {}
+        if self.playback.active:
+            self._played()
+        else:
+            self.viewport.set_material(state)
+
+    def _tool_shape(self, occ):
+        tl = self.playback.timeline
+        oc = tl.occurrences[occ] if 0 <= occ < len(tl.occurrences) else None
+        ctx = self.plan.contexts.get(oc.op_id) if (oc and self.plan) else None
+        tool = getattr(ctx, "tool", None)
+        if tool is None or not tool.diameter:
+            return None
+        flds = getattr(tool, "fields", None)
+        values = flds.values if flds is not None else {}
+        length = values.get("FL") or max(tool.diameter * 3, 0.5)
+        return (tool.diameter / 2, float(length), flds.kind if flds is not None else "")
+
+    def _played(self):
+        bar = self.playback
+        if not bar.active:
+            self.viewport.set_playback(None)
+            if self.material.follow is not None:
+                self.material.follow_playback(None)     # shows the slider's step again
+            else:
+                self.viewport.set_material(self._mat_state)
+            return
+        idx, step, frac = bar.current()
+        tl = bar.timeline
+        self.viewport.set_playback((tl, idx, frac, self._tool_shape(step.occ)))
+        res = self.material.result if self.material.on else None
+        if res is not None and res.blanks and self._mat_state is not None:
+            first, last = tl.occ_steps.get(step.occ, (idx, idx))
+            got = None
+            if step.occ >= 0 and first <= idx < last and step.occ in res.occ_snap:
+                got = res.during(step.occ, tl.steps[first:last], idx - first, frac,
+                                 self._play_cache)
+                si = res.occ_snap[step.occ][1]
+                n_step = si + 1
+                label = f"during {si + 1}: {res.blanks[got[0]].snapshots[si].label}" \
+                    if got else ""
+            else:                               # between toolpaths: the last one finished
+                done = [k for k, (a, b) in tl.occ_steps.items()
+                        if b <= idx and k in res.occ_snap]
+                if done:
+                    bi, si = res.occ_snap[max(done)]
+                    got = (bi, res.blanks[bi].snapshots[si].z)
+                    n_step = si + 1
+                    label = f"after {si + 1}: {res.blanks[bi].snapshots[si].label}"
+            if got is not None:
+                bi, z = got
+                self.material.follow_playback((bi, n_step, z, label))
+                self.viewport.set_material((z, res.blanks[bi].present, res.grid))
+        self._highlight_output(step.occ)
+
+    def _output_current(self):
+        """The program shown in Program output (its move_lines/line_map)
+        when it is this job's current program, else None (no misleading
+        links to stale text)."""
+        shown = getattr(self, "_shown_output", None)
+        if not shown or not self.output_view.toPlainText():
+            return None
+        from convmill.core import digest
+        if shown["identity"] != digest.job_identity(self.ws.job):
+            return None
+        return shown
+
+    def _highlight_output(self, occ):
+        """Select the posted line of the move being played (when the post
+        records them), else the block of its toolpath."""
+        gen = self._output_current()
+        tl = self.playback.timeline
+        if gen is None or tl is None:
+            return
+        idx, step, _k = self.playback.current()
+        lines = gen.get("move_lines")
+        first = last = None
+        if lines and 0 <= step.move < len(lines):
+            k = step.move
+            while k >= 0 and lines[k] is None:
+                k -= 1
+            if k >= 0:
+                first = last = int(lines[k])
+        if first is None:
+            if occ < 0 or occ >= len(tl.occurrences):
+                return
+            oc = tl.occurrences[occ]
+            entry = next((e for e in gen.get("line_map") or [] if e.get("op_id") == oc.op_id
+                          and e.get("placement_id") == oc.placement_id), None)
+            if entry is None:
+                return
+            first, last = int(entry["first_line"]), int(entry["last_line"])
+        key = (first, last, gen.get("digest"))
+        if getattr(self, "_out_shown", None) == key:
+            return
+        self._out_shown = key
+        doc = self.output_view.document()
+        a = doc.findBlockByNumber(max(first - 1, 0))
+        b = doc.findBlockByNumber(max(last - 1, 0))
+        if not a.isValid():
+            return
+        from PyQt5.QtGui import QTextCursor
+        cur = QTextCursor(a)
+        end = b if b.isValid() else doc.lastBlock()
+        cur.setPosition(end.position() + max(end.length() - 1, 0), QTextCursor.KeepAnchor)
+        self._jumping = True
+        self.output_view.setTextCursor(cur)
+        self._jumping = False
+        self.output_view.centerCursor()
+
+    def _output_clicked(self):
+        """A click in Program output jumps playback to that line's move (or
+        its toolpath's start)."""
+        if getattr(self, "_jumping", False):
+            return
+        gen = self._output_current()
+        tl = self.playback.timeline
+        if gen is None or tl is None or not tl.steps:
+            return
+        line = self.output_view.textCursor().blockNumber() + 1
+        lines = gen.get("move_lines")
+        if lines:
+            ks = [k for k, n in enumerate(lines) if n is not None and n <= line]
+            if ks:
+                i = tl.first_step_of_move(max(ks))
+                if i is not None:
+                    self.playback.pause()
+                    self.playback.seek(tl.steps[i].t0 + 1e-6)
+                    return
+        for e in gen.get("line_map") or []:
+            if int(e["first_line"]) <= line <= int(e["last_line"]):
+                occ = next((k for k, oc in enumerate(tl.occurrences)
+                            if oc.op_id == e.get("op_id")
+                            and oc.placement_id == e.get("placement_id")), None)
+                if occ is not None:
+                    self.playback.seek_occurrence(occ)
+                return
 
     def edited(self, rebuild: bool = True):
         if rebuild:
@@ -480,6 +703,14 @@ class MainWindow(QMainWindow):
             self.sel_features = list(op.feature_ids) if op else []
         self._show_inspector()
         self._show_paths()
+        bar = self.playback
+        if len(ids) == 1 and bar.active and bar.timeline is not None:
+            # Playing back: picking a toolpath jumps to where it starts.
+            occ = next((k for k, oc in enumerate(bar.timeline.occurrences)
+                        if oc.op_id == ids[0]), None)
+            cur = bar.current()[1].occ
+            if occ is not None and (cur < 0 or bar.timeline.occurrences[cur].op_id != ids[0]):
+                bar.seek_occurrence(occ)
 
     def _features_selected(self, ids):
         self.sel_features = ids
@@ -701,6 +932,7 @@ class MainWindow(QMainWindow):
                 copies = edits.pattern_feature(job, fid, xforms, dlg.label(),
                                                dlg.add_ops.isChecked(), dlg.original_move())
             except GeometryIncomplete as e:
+                self.ws.drop_checkpoint_if_unchanged()   # no empty undo step
                 QMessageBox.warning(self, "Duplicate", f"{f.name} needs its values first "
                                     f"({', '.join(e.fields)}) to be turned or mirrored.")
                 return
@@ -1011,6 +1243,24 @@ class MainWindow(QMainWindow):
         self.output_view.clear()
         self.reload_all()
 
+    def load_job_tools(self, ws) -> None:
+        """Give an opened job a tool table: the one it was saved with, else
+        the last one loaded with Tool table..., else the one already open
+        (_adopt keeps it). Without one nothing plans and nothing plays."""
+        from convmill.gui.app import resource
+        example = resource("examples", "tool.tbl")
+        # A job saved from a bundled example before jobs remembered their
+        # table still carries the example's job id: give it the example's.
+        from_example = example if str(ws.job.id) in _example_job_ids() else ""
+        for path in (ws.tool_table_hint(example),
+                     self.settings.value("tool_table") or "", from_example):
+            if path and os.path.isfile(path):
+                try:
+                    ws.load_tools(path)
+                    return
+                except OSError:
+                    continue
+
     def new_job(self):
         if self._confirm_discard():
             self._adopt(Workspace(profiles=self.ws.profiles))
@@ -1029,6 +1279,7 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Open job", f"Could not open {path}:\n{e}")
             return
         self.settings.setValue("last_dir", os.path.dirname(path))
+        self.load_job_tools(ws)
         self._adopt(ws)
         if ws.report.notes:
             QMessageBox.information(self, "Opened", "\n".join(ws.report.notes))
@@ -1170,31 +1421,70 @@ class MainWindow(QMainWindow):
         self._adopt(ws)
 
     def save_job(self) -> bool:
+        """Save: the job file and its program, over the files already there."""
         if not self.ws.path or self.ws.report.read_only:
             return self.save_job_as()
-        try:
-            self.ws.save()
-        except OSError as e:
-            QMessageBox.warning(self, "Save", str(e))
-            return False
-        self.statusBar().showMessage(f"Saved {self.ws.path}", 4000)
-        self._title()
-        return True
+        return self._save_pair(self.ws.path, self._program_path(self.ws.path))
 
     def save_job_as(self) -> bool:
-        start = self.ws.path or os.path.join(self._dir(), f"{self.ws.job.name}.json")
+        """Save As: pick the job file, then the program file (each can get
+        its own name; cancelling the second saves the job only)."""
+        start = self.ws.path or self.ws.origin or \
+            os.path.join(self._dir(), f"{self.ws.job.name}.json")
         path, _ = QFileDialog.getSaveFileName(self, "Save job as", start,
                                               "Conversational Mill job (*.json)")
         if not path:
             return False
         if not path.lower().endswith(".json"):
             path += ".json"
+        units = self.ws.job.display_units
+        ngc, _ = QFileDialog.getSaveFileName(
+            self, f"Save program as ({units})", os.path.splitext(path)[0] + ".ngc",
+            "LinuxCNC program (*.ngc)")
+        if ngc and not ngc.lower().endswith(".ngc"):
+            ngc += ".ngc"
+        ok = self._save_pair(path, ngc or None)
+        if ok:
+            self.settings.setValue("last_dir", os.path.dirname(path))
+        return ok
+
+    def _program_path(self, job_path: str) -> str:
+        """Where Save writes the program: where this job last wrote it, else
+        next to the job file with the same name."""
+        gen = self.ws.job.generated or {}
+        ui = self.ws.job.ui if isinstance(self.ws.job.ui, dict) else {}
+        moved = ui.get("saved_as") and \
+            os.path.abspath(ui["saved_as"]) != os.path.abspath(job_path)
+        if gen.get("path") and not moved:
+            return gen["path"]
+        return os.path.splitext(job_path)[0] + ".ngc"   # new, or a copied job file
+
+    def _save_pair(self, job_path: str, ngc_path) -> bool:
+        """Write the program (when one is wanted and nothing blocks it), then
+        the job file, so the job records the program it matches."""
+        units = self.ws.job.display_units
+        note = ""
+        if ngc_path:
+            try:
+                if not self.ws.program_written(ngc_path, units):
+                    res = self.ws.generate(ngc_path, units, overwrite=True)
+                    self._show_output(res.text, res.digest)
+                note = f" and {os.path.basename(ngc_path)}"
+            except GenerationBlocked as e:
+                n = len(e.findings)
+                note = (f"; program not written: {n} finding{'' if n == 1 else 's'} "
+                        "block it (see Findings)" if n else
+                        "; program not written: no post for this machine")
+                self.bottom.setCurrentWidget(self.findings_panel)
+            except OSError as e:
+                QMessageBox.warning(self, "Save program", str(e))
+                note = "; program not written"
         try:
-            self.ws.save(path)
+            self.ws.save(job_path)
         except OSError as e:
             QMessageBox.warning(self, "Save", str(e))
             return False
-        self.settings.setValue("last_dir", os.path.dirname(path))
+        self.statusBar().showMessage(f"Saved {os.path.basename(job_path)}{note}", 8000)
         self._title()
         return True
 
@@ -1218,55 +1508,45 @@ class MainWindow(QMainWindow):
             self._show_inspector(keep_scroll=True)
 
     def generate(self):
-        if self.ws.dirty or not self.ws.path:
-            r = QMessageBox.question(
-                self, "Generate program",
-                "Save the job first so the program and job file stay a matching pair?",
-                QMessageBox.Save | QMessageBox.Cancel)
-            if r != QMessageBox.Save or not self.save_job():
-                return
+        """Post the program and show it in Program output. Writes nothing:
+        Save writes the job and this program together."""
         units = self.ws.job.display_units
-        default = (self.ws.job.generated or {}).get("path") or \
-            os.path.splitext(self.ws.path)[0] + ".ngc"
-        path, _ = QFileDialog.getSaveFileName(self, f"Generate program ({units})", default,
-                                              "LinuxCNC program (*.ngc)",
-                                              options=QFileDialog.DontConfirmOverwrite)
-        if not path:
+        try:
+            plan, res = self.ws.post_program(units)
+        except GenerationBlocked as e:
+            text = "\n".join(f"- {f.message}" for f in e.findings[:12]) or "No post available"
+            QMessageBox.warning(self, "Generate program",
+                                f"Resolve or accept these first:\n\n{text}")
+            self.bottom.setCurrentWidget(self.findings_panel)
             return
-        overwrite = False
-        while True:
-            try:
-                res = self.ws.generate(path, units, overwrite=overwrite)
-                break
-            except GenerationBlocked as e:
-                text = "\n".join(f"- {f.message}" for f in e.findings[:12]) or "No post available"
-                QMessageBox.warning(self, "Generate program",
-                                    f"Resolve or accept these first:\n\n{text}")
-                self.bottom.setCurrentWidget(self.findings_panel)
-                return
-            except OutputConflict as e:
-                box = QMessageBox(QMessageBox.Warning, "Program exists", str(e), parent=self)
-                save_as = box.addButton("Save As...", QMessageBox.AcceptRole)
-                over = box.addButton("Overwrite", QMessageBox.DestructiveRole)
-                box.addButton(QMessageBox.Cancel)
-                box.exec_()
-                if box.clickedButton() is over:
-                    overwrite = True
-                    continue
-                if box.clickedButton() is save_as:
-                    path, _ = QFileDialog.getSaveFileName(self, "Save program as", path,
-                                                          "LinuxCNC program (*.ngc)")
-                    if not path:
-                        return
-                    continue
-                return
-        self.ws.save()
-        self.output_view.setPlainText(res.text)
-        self.bottom.setCurrentWidget(self.output_view)
-        m, s = divmod(int(res.plan.seconds), 60)
+        from convmill.core import digest
+        self._show_output(res.text, digest.sha256(res.text.encode("utf-8")),
+                          getattr(res, "move_lines", None), res.line_map)
+        m, s = divmod(int(plan.seconds), 60)
+        where = os.path.basename(self._program_path(self.ws.path)) if self.ws.path else \
+            "the job and program"
         self.statusBar().showMessage(
-            f"Wrote {res.path} · revision {res.revision} · {res.units} · est. {m}:{s:02d}", 10000)
+            f"Program ready · {units} · est. {m}:{s:02d} · not written yet: Save writes "
+            f"{where}", 10000)
         self._title()
+
+    def _show_output(self, text, out_digest, move_lines=None, line_map=None):
+        """Show a posted program and remember what it belongs to, so
+        playback links to it only while the job is unchanged."""
+        from convmill.core import digest
+        gen = self.ws.job.generated or {}
+        if move_lines is None and gen.get("output_digest") == out_digest:
+            move_lines, line_map = gen.get("move_lines"), gen.get("line_map")
+        self._shown_output = {"identity": digest.job_identity(self.ws.job),
+                              "digest": out_digest, "move_lines": move_lines,
+                              "line_map": line_map}
+        self._out_shown = None
+        self._jumping = True
+        self.output_view.setPlainText(text)
+        self._jumping = False
+        self.bottom.setCurrentWidget(self.output_view)
+        self._highlight_output(self.playback.current()[1].occ
+                               if self.playback.active else -1)
 
     # -- live link to the mill (Send to Edit) ----------------------------------
     def _link_state(self, state: str, detail: str):
@@ -1349,11 +1629,13 @@ class MainWindow(QMainWindow):
 
     # -- recovery and close ------------------------------------------------
     def _write_recovery(self):
-        if self.ws.dirty:
-            try:
+        try:
+            if self.ws.dirty:
                 storage.write_recovery(self.ws.job.id, self.ws.path, self.ws.recover_text())
-            except OSError:
-                pass
+            else:                       # back to the saved state (Undo): no stale draft
+                storage.clear_recovery(self.ws.job.id, self.ws.path)
+        except OSError:
+            pass
 
     def closeEvent(self, e):
         if not self._confirm_discard():
