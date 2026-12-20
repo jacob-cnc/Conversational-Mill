@@ -132,3 +132,42 @@ def test_stock_collisions_block_output(monkeypatch):
     hit = next(f for f in findings if f.code == "rapid_in_stock")
     assert hit.blocking and hit.subject == pocket.id
     assert "Set Surface Z to 0.1500 (G54, G55)" in hit.message
+
+
+def test_profile_tabs_lift_over_the_bridges(tmp_path):
+    from convmill.planning.moves import ArcMove, Feed
+    ws = bracket()
+    cut = op(ws, "Cut out plate")
+    cut.params.tabs, cut.params.tab_width, cut.params.tab_height = 4, 0.25, 0.03
+    plan = ws.plan()
+    assert not plan.errors
+    moves = plan.op_moves[cut.id]
+    top = cut.heights.bottom_z + 0.03
+    z, ups = None, 0
+    for m in moves:
+        if isinstance(m, (Feed, ArcMove)) and m.z is not None:
+            if m.purpose == "tab" and z is not None and z < top - 1e-9 and abs(m.z - top) < 1e-9:
+                ups += 1
+            z = m.z
+    deepest = sum(1 for m in moves if isinstance(m, Feed) and m.purpose == "plunge"
+                  and abs(m.z - cut.heights.bottom_z) < 1e-9)
+    assert deepest and ups == 4 * deepest
+    # nothing below the tab top inside a tab span
+    z, x, y = None, None, None
+    for m in moves:
+        if isinstance(m, (Feed, ArcMove)):
+            moved_xy = (m.x, m.y) != (x, y)
+            if m.purpose == "tab" and moved_xy:
+                assert z >= top - 1e-9                      # crossing a tab, never below it
+            x, y, z = m.x, m.y, (z if m.z is None else m.z)
+    text = ws.generate(str(tmp_path / "t.ngc"), "inch").text
+    assert "; over tab" in text and "Tabs: 4 x 0.25 wide, 0.03 high (top Z-0.49)" in text
+
+
+def test_tabs_that_do_not_fit_are_refused():
+    ws = bracket()
+    cut = op(ws, "Cut out plate")
+    cut.params.tabs, cut.params.tab_width = 40, 0.5
+    assert ws.plan().errors[cut.id].code == "tabs"
+    cut.params.tabs, cut.params.tab_width, cut.params.tab_height = 2, 0.25, 0.6
+    assert ws.plan().errors[cut.id].code == "tabs"

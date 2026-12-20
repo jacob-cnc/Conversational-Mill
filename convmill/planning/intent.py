@@ -43,6 +43,9 @@ def lines(ctx, n, material_id=None, chip=None, metric=False) -> list:
         leave = _leave(ctx, n)
         if leave:
             out.append(leave)
+        if kind == "profile" and getattr(p, "tabs", 0):
+            out.append(f"Tabs: {p.tabs} x {n(p.tab_width or 0)} wide, "
+                       f"{n(p.tab_height or 0)} high (top Z{n(ctx.bottom_z + (p.tab_height or 0))})")
     return [x for x in out if x]
 
 

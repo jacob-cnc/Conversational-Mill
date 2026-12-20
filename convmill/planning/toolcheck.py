@@ -133,6 +133,19 @@ def check(ctx) -> list:
                                 f"{tool.diameter:.4f} in: the hole comes out at the drill "
                                 "size. Use a pocket or bore for other sizes"))
 
+    # -- holding tabs -----------------------------------------------------
+    if op.kind == "profile" and getattr(p := ctx.params, "tabs", 0):
+        open_ = [f.name for f in ctx.features
+                 if f.kind == "contour" and not getattr(f.params, "closed", True)]
+        if open_:
+            out.append((WARNING, "tabs_open",
+                        f"tabs are only left on closed shapes; {', '.join(open_)} is cut "
+                        "without them"))
+        if p.tab_height and p.tab_height < 0.01:
+            out.append((WARNING, "tabs_thin",
+                        f"{p.tab_height:.4f} in tabs are very thin and may break before the "
+                        "last pass ends"))
+
     # -- helix entry -----------------------------------------------------
     p = ctx.params
     if op.kind == "pocket" and getattr(p, "entry", "") == "helix" and \

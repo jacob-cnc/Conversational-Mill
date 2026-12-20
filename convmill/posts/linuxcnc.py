@@ -28,7 +28,7 @@ POST_ID = "linuxcnc"
 POST_VERSION = "1.1.0"
 
 CYCLE_CODE = {"standard": "G81", "spot": "G82", "peck": "G83", "chip_break": "G73"}
-PURPOSE_NOTES = {RAMP: "entry", WALL: "wall finish", FLOOR: "floor finish"}
+PURPOSE_NOTES = {RAMP: "entry", WALL: "wall finish", FLOOR: "floor finish", "tab": "over tab"}
 
 
 class PostError(ValueError):

@@ -211,7 +211,10 @@
   "inspector.box_contour.b_cedit_edit_segment": 195,
   "inspector.box_contour.b_cedit_flip": 196,
   "inspector.box_contour.spin_cedit_segment": 197,
-  "inspector.box_settings.combo_depth_ref": 198
+  "inspector.box_settings.combo_depth_ref": 198,
+  "inspector.box_settings.field_tab_height": 199,
+  "inspector.box_settings.field_tab_width": 200,
+  "inspector.box_settings.field_tabs": 201
  },
  "P": {
   "program": 1,

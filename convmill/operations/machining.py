@@ -135,6 +135,13 @@ class ProfileParams(Record):
                            "toolpath on the same geometry (Extract finish makes one)")
     lead: Optional[float] = fld(None, label="Lead length (blank = tool radius)", unit=LENGTH,
                                 minimum=0)
+    tabs: int = fld(0, label="Holding tabs", unit=COUNT, minimum=0,
+                    help="Bridges left at the bottom of a closed cut-out so the part stays "
+                         "in the sheet. 0 = none")
+    tab_width: Optional[float] = fld(0.25, label="Tab width", unit=LENGTH, minimum=0,
+                                     help="Length of material left along the part edge")
+    tab_height: Optional[float] = fld(0.03, label="Tab height", unit=LENGTH, minimum=0,
+                                      help="Thickness left above Bottom Z")
     wall_override: Override = _ov()
 
 

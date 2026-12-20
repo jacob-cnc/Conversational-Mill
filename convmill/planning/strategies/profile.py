@@ -19,6 +19,7 @@ from convmill.geometry.path import Line, Path
 from convmill.planning.builder import Builder, PlanError, depth_levels
 from convmill.planning.context import shape
 from convmill.planning.moves import CUT, LEAD, PLUNGE, WALL, Spindle
+from convmill.planning.strategies import tabs
 from convmill.planning.strategies.common import (approach, climb_ccw, leave, oriented,
                                                  outward_normal)
 
@@ -92,12 +93,25 @@ def _loops(b, ctx, base, room, inside, direction, levels, feed, purpose, lead) -
     path = oriented(base, climb_ccw(direction, inside))
     if b.z is None or (b.x, b.y) != (lx, ly):
         approach(b, ctx, lx, ly)
+    cuts, tab_top = _tabs(ctx, path)
     for i, z in enumerate(levels, 1):
         b.mark_pass(i, len(levels), z, _label(purpose))
         b.feed(z=z, f=ctx.feed_plunge, purpose=PLUNGE)
         b.feed(sx, sy, f=feed, purpose=LEAD)
-        b.follow(path, f=feed, purpose=purpose)
+        tabs.follow_with_tabs(b, path, cuts, z, tab_top, f=feed, plunge=ctx.feed_plunge,
+                              purpose=purpose)
         b.feed(lx, ly, f=feed, purpose=LEAD)
+
+
+def _tabs(ctx, path) -> tuple:
+    """(lifted spans, tab top Z) for a profile with holding tabs."""
+    p = ctx.params
+    count = getattr(p, "tabs", 0) or 0
+    if ctx.op.kind != "profile" or not count:
+        return [], ctx.bottom_z
+    tabs.check(count, p.tab_width, p.tab_height, ctx.surface_z - ctx.bottom_z)
+    return (tabs.spans(path, int(count), p.tab_width, 2 * ctx.tool_radius),
+            ctx.bottom_z + p.tab_height)
 
 
 def _label(purpose: str) -> str:
