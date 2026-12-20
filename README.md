@@ -28,6 +28,7 @@ The agreed requirements and research below are pinned to the original review for
 - [Stock research](https://github.com/jacob-cnc/Mach3-to-LinuxCNC/blob/d2f2af8/docs/cam/stock-research.md)
 - [Machine profiles and integration boundary](docs/machine-profiles.md)
 - [Postprocessor and program readability](docs/postprocessor.md)
+- [Lessons from the lathe CAM](docs/lathe-lessons.md)
 - [Project portability, recovery and revision history](docs/project-portability.md)
 
 Implementation, library adoption and release readiness remain subject to review. Thread milling is required for the first release. Adaptive clearing and rest machining are high-priority candidates, assessed independently.
