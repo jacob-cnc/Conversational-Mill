@@ -390,8 +390,11 @@ class MainWindow(QMainWindow):
         tools = self.ws.tools.source if self.ws.tools else "no tool table"
         live = " (live)" if self.ws.tools and self.ws.tools.connected else ""
         mill = "mill connected" if self.link_state[0] == "connected" else "offline"
+        shown = os.path.basename(tools) if self.ws.tools else tools
+        if self.ws.tools and shown == "standard.tbl":
+            shown = "standard table (touch off on the mill)"
         self.status_units.setText(f"  {self.ws.job.display_units}  |  tools: "
-                                  f"{os.path.basename(tools) if self.ws.tools else tools}{live}"
+                                  f"{shown}{live}"
                                   f"  |  {mill}  ")
         self._send_enabled()
 
@@ -1341,8 +1344,13 @@ class MainWindow(QMainWindow):
         # A job saved from a bundled example before jobs remembered their
         # table still carries the example's job id: give it the example's.
         from_example = example if str(ws.job.id) in _example_job_ids() else ""
+        try:                            # the ready-to-go table (engine, PR 14)
+            from convmill.tools.table import standard_table_path
+            standard = standard_table_path()
+        except ImportError:
+            standard = ""
         for path in (ws.tool_table_hint(example),
-                     self.settings.value("tool_table") or "", from_example):
+                     self.settings.value("tool_table") or "", from_example, standard):
             if path and os.path.isfile(path):
                 try:
                     ws.load_tools(path)
