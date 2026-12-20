@@ -1,0 +1,115 @@
+# Conversational Mill | Operator guide
+
+This guide is for the person programming parts for the 3040 mill. The mill GUI loads and runs programs; this app only writes them. **Nothing here has been qualified on the powered machine yet.** Treat every program as unproven until it has been reviewed in the mill and air-cut.
+
+## 1. Start
+
+| Where | How |
+| --- | --- |
+| Mill PC (Debian 13) | Use the mill GUI's **Conversational** button, or the menu entry *Conversational Mill*, or run `convmill` |
+| Windows PC | *Conversational Mill.cmd* on the desktop (offline only) |
+| Example to explore | **Examples › Bracket (fully programmed)**, or `convmill --demo` |
+
+The status bar shows the units, the tool data source, and either **offline** or **mill connected**. Press **F12** to show each element's code, which helps when you report a problem.
+
+## 2. Screen layout
+
+- **Left:** **Program** (the toolpath list; drag to reorder, untick to suppress), **Geometry** and **Setup**.
+- **Middle:** the viewport. **Top**, **Front**, **Iso** and **Fit** change the view; mouse wheel zooms, drag pans, right-drag orbits.
+- **Right:** the inspector, which edits whatever is selected.
+- **Bottom:** **Findings** (what blocks output or needs your approval), **Table** (all toolpaths as a spreadsheet), **Sequence** and **Program output**.
+
+## 3. A part from scratch
+
+1. **+ Geometry** › choose a shape (rectangle, circle, slot, points, bolt circle, grid, text). Enter the dimensions you know. Blank fields are fine for now.
+2. **+ Toolpath** › choose the type. It uses the selected geometry. A new toolpath copies the tool and cutting values from the last one of the same type. It never copies dimensions or depths.
+3. In the inspector set the **tool**, **Surface Z** and **Bottom Z**, and the feeds and spindle speed.
+4. Check **Findings**. Errors block output. Approvals (such as reordering, or corners the tool cannot reach) need **Accept**. Warnings and Info are for reading.
+5. **Generate program** (Ctrl+G), and choose inch or mm for the file. This is the only action that writes an NGC file.
+6. **Send to Edit** (mill connected) offers the file to the mill's Edit screen. The mill asks you there. It never loads or starts the program by itself.
+
+## 4. Tools
+
+The mill's LinuxCNC tool table is the only tool list. On Windows use **Load tool table** with a copy of it. Tool shapes come only from the explicit tags the mill's tool editor writes, such as `[FLAT N=3]`, `[THREAD ...]` and `[CHAMFER ...]`. An untagged tool gives a diameter only. Edit tools in the mill, never here.
+
+## 5. Geometry tools
+
+| Task | How |
+| --- | --- |
+| Import a drawing | **+ Geometry › Import DXF...**: pick units, layers, offset, rotation and mirror. Text becomes editable engraving text |
+| Draw a line or an arc | **+ Geometry › Line...** or **Arc...**. Type X and Y, choose an existing point from the list, or press **Pick** and click in the view (it snaps to the marked points; Esc cancels). Arcs: start/end/centre, start/end/radius (all possible arcs are drawn: click the one you mean), three points, centre/radius/angles, or tangent to the previous segment. **Add** keeps the dialog open and the next segment continues from the end, as one open contour; it closes itself when you get back to the start |
+| Cut along a drawn line or arc | Add a **Profile** to it and click the picture of the side: **Side 1** (left of the drawn direction), **Center** or **Side 2** (right). While that toolpath is selected the preview shades the chosen side and marks 1 and 2 beside the line, with an arrow for the drawn direction. For a closed shape the pictures are **Outside**, **Center** and **Inside**. Climb or conventional picks the travel direction |
+| Pocket with islands, or a boss | Add a **Pocket** with the outer shape and every shape inside it. Under **Cut**, click **Pocket** (clear inside, leave the inner shapes standing) or **Boss** (keep the shapes and clear around them, out to a shape marked Boundary or by the Boss margin). Each shape has a picture choice: **Auto** (outermost is the boundary, a shape inside it is kept), **Boundary** or **Keep** |
+| Hole positions from a list | **+ Geometry › Import CSV points...** |
+| Copies, arrays, mirror, scale, circular pattern | Select a shape, then **Duplicate...** in the inspector. A linked pattern is edited as one item |
+| Change a drawn line or arc | Select the contour: the view marks its start (green), end (red) and direction (arrow). Pick the **Segment** number, then **Edit…** to redraw it by its numbers (arcs by start, end and centre, by radius with the four-arc chooser, or by angles), or **Flip arc** to bulge it the other way between the same ends. A neighbouring line follows a moved end |
+| Edit a contour | Inspector › **Contour**: Reverse direction, Close with a line, Open or Split at a vertex, Extend or Trim an end (± distance), Join with another open chain. **Convert to contour** first for a rectangle, circle or slot |
+| Trim or extend to another shape | Inspector › **Contour** › **To** (pick the shape) › **Start** or **End**: the end runs along its line or arc to the nearest meeting point |
+| Select a smooth chain | **Select tangent chain** picks the pieces joined without a corner; **Select connected chain** takes every touching piece |
+| Outline lettering | Text › Font **outline**, then **Font file…** (a .ttf or .otf). Engrave follows the letter edges. **Convert to contours** makes the letters into contours to pocket or profile; the job then no longer needs the font file, which the mill PC may not have |
+| Select several shapes | Ctrl+drag. Left to right takes shapes wholly inside the box; right to left takes anything it touches. Where shapes overlap, a click asks which one you mean |
+| Send geometry to CAD | **+ Geometry › Export geometry as DXF...** (the selection, or everything) |
+
+## 6. Toolpath tools
+
+| Task | How |
+| --- | --- |
+| Compare and change values side by side | Bottom tab **Table**: one row per toolpath (tool, Surface/Bottom Z, feeds, spindle, depth per pass, stepover, wall allowance). Select cells in one column and type: a value, `120%`, `+=0.01` or `-=0.01`; empty clears. One undo step |
+| Edit many at once | Select several toolpaths (Ctrl or Shift-click), or use **Change all with same tool / same type**. Set feeds, RPM or Z to a value, a percentage or a shift. Undo reverts it in one step |
+| Separate finish pass | Tick a wall or floor finish, then **Extract wall finish** or **Extract floor finish** |
+| Corners a larger tool left | Pocket › **Rest: previous tool diameter** |
+| Deep pocket at a light load (adaptive) | Pocket › **Clearing: adaptive**. Set **Adaptive load** (radial width, default 10% of the tool, about 37°) and, if needed, **Engagement limit** (blank = 1.5 × target). Leave **Depth per pass** blank to cut the full depth in one level. The Findings list shows the measured maximum engagement and which engine ran. With the C++ core a 3 in pocket takes about 1 s; without it (Python engine) about 9 s |
+| Keep toolpaths together | Select them › **Group these N toolpaths**. **Keep together (lock)** keeps them in order on each blank |
+| Reuse settings | **Save as template...**, then **+ Toolpath › From template**. Templates never carry dimensions |
+| Merge another job | **Append** |
+
+## 7. Engraving
+
+A **Text** shape takes one or more lines in a single-stroke font (sans, roman, times, script, gothic, plus bold versions). The layout can be a straight line or an arc around a centre: *outside* reads clockwise across the top of a ring, *inside* reads anticlockwise across the bottom. Tick **Serial number** to give every blank its own number. `{SN}` marks where the number goes, and Findings lists every number before you generate. Use an **Engrave** toolpath to cut it.
+
+## 8. Several blanks (work offsets)
+
+In **Setup**, enable the work offsets G54 to G59.3, one per blank. Choose the order: by blank, by toolpath, or by tool. By tool groups tool changes and asks for approval when that changes your order.
+
+## 9. Stock and material simulation (optional)
+
+**Setup › Simulate material** sets a block or round bar, or **Use as stock outline** on any closed shape. Then tick **Material** above the viewport and drag the slider to step through the toolpaths.
+
+- The info line flags rapids through material and cuts into **fixtures** (clamps you add in Setup).
+- Shift+drag a box in the top view to see what is left inside it.
+- The simulation is a coarse height map: **it cannot prove clearance**.
+
+## 10. Saving and recovery
+
+- **Save** keeps the job (`.json`). Every save also goes into a ten-version history in the app data folder.
+- After a crash, the next start offers to recover the unsaved work as a draft. Your saved file stays unchanged.
+- If an NGC file was edited by hand, generating again asks before replacing it (Save As, Overwrite or Cancel).
+
+App data: `~/.local/share/conversational-mill` (Linux), `%LOCALAPPDATA%\ConversationalMill` (Windows).
+
+## 11. Install, update and roll back
+
+**Mill PC (Debian 13):**
+
+```text
+sudo apt install python3-venv python3-pyqt5 python3-numpy
+git -C ~/Conversational-Mill pull                 # or unpack a release
+~/Conversational-Mill/packaging/linux/install.sh  # install or update
+convmill doctor                                    # check the runtime
+```
+
+- **Roll back:** check out the previous commit or tag, then run `install.sh` again. `install.sh --uninstall` removes the app and keeps your jobs, history and templates.
+- **Mill INI:** `[DISPLAY] CONVERSATIONAL_CAM = ~/.local/bin/convmill`.
+
+**Windows:** unzip the *Conversational-Mill-windows* build over the old folder. To roll back, keep the previous zip and unzip it again. Jobs are plain JSON and open in either version. A newer job opens read-only in an older app.
+
+## 12. If something goes wrong
+
+An unexpected error no longer closes the app: it shows a message, the app keeps running (save your job), and the details go to `logs/errors.log` in the app data folder (Windows `%LOCALAPPDATA%\ConversationalMill`, Debian `~/.local/share/conversational-mill`). A hard crash leaves `logs/fatal.log`, and the next start says so. Send the file with a note of what you were doing.
+
+## 13. Limits to keep in mind
+
+- The tool change sequence (`G53 G0 Z0`, `T M6`, `G43 H`) is **provisional** until a safe G53 height is confirmed on the machine.
+- The spindle range 3000 to 24000 rpm is a placeholder.
+- Pattern subroutines are opt-in, per machine profile. Inline output is the default.
+- Adaptive clearing: no rest machining or stock awareness yet; without the C++ core (`convmill doctor` says) it is several times slower (see [adaptive design](adaptive-design.md)).
