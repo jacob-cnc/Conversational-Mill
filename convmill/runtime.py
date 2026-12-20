@@ -75,7 +75,7 @@ def _adaptive_core() -> Check:
     ver = getattr(mod, "VERSION", "present")
     if adaptive._core_version(mod) < adaptive.CORE_NEEDED:
         return Check("Adaptive core (C++)", WARN,
-                     f"{ver} is older than this app needs (open sides and rest); the "
+                     f"{ver} is older than this app needs; the "
                      "slower Python engine is used. Rebuild: python -m pip install ./native")
     return Check("Adaptive core (C++)", OK, ver)
 

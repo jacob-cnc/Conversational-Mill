@@ -421,7 +421,7 @@ py::list fit_polyline(py::array_t<double, py::array::c_style | py::array::forcec
 
 PYBIND11_MODULE(convmill_adaptive_core, m) {
     m.doc() = "Conversational Mill adaptive clearing core (C++ port of walker.py)";
-    m.attr("VERSION") = "0.2.0";   // 0.2: walk() takes starts, keep_side
+    m.attr("VERSION") = "0.3.0";   // 0.2: walk() takes starts, keep_side; 0.3: check links
     m.def("walk", &walk, "Run the adaptive walker on a material bitmap (modified in place)",
           py::arg("material"), py::arg("allowed"), py::arg("x0"), py::arg("y0"), py::arg("h"),
           py::arg("radius"), py::arg("target"), py::arg("limit"), py::arg("step"),

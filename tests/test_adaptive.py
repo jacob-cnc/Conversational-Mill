@@ -137,3 +137,22 @@ def test_adaptive_never_falls_back_silently(monkeypatch):
     op.params.rest_from = None
     plan, _ = ws.check()
     assert op.id not in plan.errors
+
+
+def test_smoothing_halves_the_segments_and_keeps_the_limit(monkeypatch):
+    base = poly.region([square(1.5)], [])
+    p = adaptive.AdaptiveParams(tool_radius=R, load=0.12)
+
+    def per_inch(res):
+        segs = [s for q in res.passes if q.path for s in q.path.segments]
+        return len(segs) / sum(s.length for s in segs)
+    monkeypatch.setattr(adaptive, "SMOOTH", False)
+    raw = adaptive.plan(base, p)
+    monkeypatch.setattr(adaptive, "SMOOTH", True)
+    adaptive._CACHE.clear()
+    smooth = adaptive.plan(base, p)
+    assert per_inch(smooth) < 0.7 * per_inch(raw)
+    assert smooth.max_deg <= smooth.limit_deg and smooth.link_deg <= adaptive.LINK_SLACK
+    assert outside(all_paths(smooth), poly.offset(base, -R)) < 1e-6
+    lifts = lambda r: sum(1 for q in r.passes + r.laps if q.link == "lift")  # noqa: E731
+    assert lifts(smooth) <= lifts(raw) + 2

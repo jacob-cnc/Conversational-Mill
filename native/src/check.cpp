@@ -64,6 +64,7 @@ py::dict check_samples(U8 walk, U8 full, double x0, double y0, double h, double 
     };
     std::vector<double> eng;
     double worst = -1, wx = 0, wy = 0, link = 0, lap = 0;
+    std::vector<double> links;                          // worst per link, in order
     for (size_t n = 0; n < kinds.size(); ++n) {
         int kind = kinds[n].cast<int>();
         F64 arr = data[n].cast<F64>();
@@ -75,7 +76,10 @@ py::dict check_samples(U8 walk, U8 full, double x0, double y0, double h, double 
         }
         long count = long(arr.shape(0));
         if (kind == 1) {                                 // stay-down link samples
-            for (long k = 0; k < count; ++k) link = std::max(link, measure(p[2 * k], p[2 * k + 1]));
+            double one = 0;
+            for (long k = 0; k < count; ++k) one = std::max(one, measure(p[2 * k], p[2 * k + 1]));
+            link = std::max(link, one);
+            links.push_back(one);
             continue;
         }
         for (long k = 0; k < count; ++k) {
@@ -100,6 +104,9 @@ py::dict check_samples(U8 walk, U8 full, double x0, double y0, double h, double 
     out["eng"] = py::array_t<double>(py::ssize_t(eng.size()), eng.data());
     out["max_at"] = worst >= 0 ? py::object(py::make_tuple(wx, wy)) : py::object(py::none());
     out["link_deg"] = link;
+    py::list link_list;
+    for (double v : links) link_list.append(v);
+    out["links"] = link_list;
     out["lap_depth"] = lap;
     return out;
 }

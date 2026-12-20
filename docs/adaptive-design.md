@@ -294,8 +294,6 @@ A person working alone would need about 2 to 4 weeks for phases 1 and 2.
   The 8 × 6 in time is the case for the C++ core.
 - **Not yet** (still true after phase 2, apart from the speed; stock and
   rest were added on 2026-12-20, see "Open sides and rest" below):
-  - smoothing before fitting. About 20 segments per inch of path at
-    0.0005 in.
   - a busy indicator while the GUI recalculates.
 
 ## Phase 2 as built (2026-12-17)
@@ -376,3 +374,19 @@ A person working alone would need about 2 to 4 weeks for phases 1 and 2.
   | same, stock-aware | 46 | 28.3 in | none, climb kept |
   | boss band round a 1.4 in boss on a 2 in block | 11 | 50.8 in | none |
   | 1/4 in rest after 1/2 in, 1.5 x 1 in | 24 | 3.2 in | none |
+
+## Smoothing before the fit (2026-12-20)
+
+- The walker's heading search leaves a step-to-step jitter well under a
+  cell. Fitted at 0.0005 in, that came out as about 21 to 25 G2/G3/G1 per
+  inch, with arcs flipping direction, which is hard on LinuxCNC's blending.
+- Each pass gets four relaxation rounds before the fit. A point moves at
+  most 0.3 cell (about 0.001 in with a 1/4 in tool), only to an allowed
+  centre, and the movement fades out over the last 12 points at each end.
+  Laps are not smoothed.
+- Result: 10 to 17 segments per inch, and about 30% less turning per inch.
+  Engagement is unchanged.
+- The independent check measures the smoothed path. If smoothing would
+  push the maximum over the limit, the passes are refitted as walked. A
+  stay-down link that now meets a sliver (the check reports each link,
+  core 0.3.0) becomes a lift.

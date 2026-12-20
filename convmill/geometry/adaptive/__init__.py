@@ -31,7 +31,7 @@ try:                         # the C++ core (native/), optional
 except ImportError:          # pragma: no cover - depends on the install
     native = None
 
-CORE_NEEDED = (0, 2)         # walk() with pass starts (open sides, rest)
+CORE_NEEDED = (0, 3)         # walk() with pass starts (0.2), per-link check (0.3)
 
 
 def _core_version(mod) -> tuple:
@@ -48,6 +48,11 @@ ENGINE = None                # force "python" or "native" (tests); None: best av
 
 CELL_PER_D = 80               # bitmap cells across the tool diameter
 CELL_BUDGET = 4_000_000       # cells, reference engine
+SMOOTH = True                 # smooth walker passes before the arc fit
+SMOOTH_ITER = 4
+SMOOTH_TAPER = 12              # points over which smoothing fades in from each end
+LINK_SLACK = 5.0              # degrees: a stay-down link may graze this much (check resolution)
+SMOOTH_MOVE = 0.3
 _CACHE: dict = {}
 _CACHE_MAX = 16
 
@@ -120,6 +125,7 @@ class AdaptiveResult:
     lap_depth: float = 0.0          # radial depth of the boundary laps (inch)
     material_area: float = 0.0      # material the walker had to cut (sq in)
     air_starts: int = 0             # pass starts offered outside the material
+    relinked: int = 0               # stay-down links lifted after smoothing
     left_area: float = 0.0          # reachable material the walker did not cut (sq in)
     cell: float = 0.0
     seconds: float = 0.0
@@ -133,7 +139,8 @@ def _rings_key(reg):
 
 
 def _key(base, p, stock, cleared):
-    return _rings_key(base), p, _rings_key(stock), _rings_key(cleared), engine_name()
+    return (_rings_key(base), p, _rings_key(stock), _rings_key(cleared), engine_name(),
+            SMOOTH)
 
 
 def plan(base, p: AdaptiveParams, stock=None, cleared=None) -> AdaptiveResult:
@@ -223,49 +230,108 @@ def _plan(base, p: AdaptiveParams, stock=None, cleared=None) -> AdaptiveResult:
         res.air_starts = len(starts)
     out, clear_line = run_walker(grid, material, allowed, wp, _widest(rough), core, starts)
     res.notes += out.notes
-    items = []
-    for ps in out.passes:
-        if ps.seed:
-            cx, cy = ps.seed_centre
-            seed = (cx, cy, ps.seed_radius)
-            items.append(("seed", seed))
-            res.passes.append(AdaptivePass(None, "lift", seed))
-            continue
-        path = fit.fit(ps.points, p.tolerance, core)
-        prev = _end(res)
-        if ps.link == "down" and prev is not None:
-            items.append(("link", (prev, path.segments[0].start)))
-        items.append(("cut", path))
-        res.passes.append(AdaptivePass(path, ps.link))
-    # boundary clean-up laps: the tool-centre boundary pulled in by the fit
-    # tolerance, so the fitted arcs can never stray past the wall allowance.
-    # With stock or a cleared floor, only the stretches that run along a
-    # wall still standing are lapped.
-    for ring in poly.offset(rough, -p.tolerance).rings():
-        ring = ring if p.climb else list(reversed(ring))
-        runs = [ring + [ring[0]]]
-        if limited:
-            runs = _lap_runs(grid, solid_mask, ring, R, step)
-        for run in runs:
-            here = _end(res) or run[0]
-            if math.dist(run[0], run[-1]) < 1e-9:           # whole ring: start nearest
-                i = poly.nearest_index(run[:-1], *here)
-                run = poly.rotate_to(run[:-1], i)
-                run = run + [run[0]]
-            lap = fit.fit(run, p.tolerance, core)
-            link = "down" if clear_line(here, run[0]) else "lift"
-            if link == "down":
-                items.append(("link", (here, run[0])))
-            items.append(("lap", lap))
-            res.laps.append(AdaptivePass(lap, link))
     res.left_area = float(out.left_cells) * h * h
-    chk = check.check(walk_rings, mat_rings, R, h, items, step / 2, core,
-                      box_rings=rings if limited else None)
+    passes, laps = res.passes, res.laps
+
+    def assemble(smooth, lifted=frozenset()):
+        """Fit the walker passes (smoothed first, or as walked), add the
+        laps, and run the independent check on the result. ``lifted``: stay-
+        down links (by order) to make lifts instead."""
+        res.passes, res.laps = list(passes), list(laps)
+        items = []
+        n_link = [0]
+
+        def down(ok):
+            if not ok:
+                return False
+            i = n_link[0]
+            n_link[0] += 1
+            return i not in lifted
+        for ps in out.passes:
+            if ps.seed:
+                cx, cy = ps.seed_centre
+                seed = (cx, cy, ps.seed_radius)
+                items.append(("seed", seed))
+                res.passes.append(AdaptivePass(None, "lift", seed))
+                continue
+            pts = _smooth(ps.points, grid, allowed, h) if smooth else ps.points
+            path = fit.fit(pts, p.tolerance, core)
+            prev = _end(res)
+            link = ps.link
+            if link == "down" and prev is not None:
+                if down(True):
+                    items.append(("link", (prev, path.segments[0].start)))
+                else:
+                    link = "lift"
+            items.append(("cut", path))
+            res.passes.append(AdaptivePass(path, link))
+        # boundary clean-up laps: the tool-centre boundary pulled in by the
+        # fit tolerance, so the fitted arcs can never stray past the wall
+        # allowance. With stock or a cleared floor, only the stretches that
+        # run along a wall still standing are lapped.
+        for ring in poly.offset(rough, -p.tolerance).rings():
+            ring = ring if p.climb else list(reversed(ring))
+            runs = [ring + [ring[0]]]
+            if limited:
+                runs = _lap_runs(grid, solid_mask, ring, R, step)
+            for run in runs:
+                here = _end(res) or run[0]
+                if math.dist(run[0], run[-1]) < 1e-9:       # whole ring: start nearest
+                    i = poly.nearest_index(run[:-1], *here)
+                    run = poly.rotate_to(run[:-1], i)
+                    run = run + [run[0]]
+                lap = fit.fit(run, p.tolerance, core)
+                link = "down" if down(clear_line(here, run[0])) else "lift"
+                if link == "down":
+                    items.append(("link", (here, run[0])))
+                items.append(("lap", lap))
+                res.laps.append(AdaptivePass(lap, link))
+        return check.check(walk_rings, mat_rings, R, h, items, step / 2, core,
+                           box_rings=rings if limited else None)
+
+    chk = assemble(SMOOTH)
+    if SMOOTH and chk.link_deg > LINK_SLACK and chk.max_deg <= res.limit_deg:
+        # a smoothed pass can leave a sliver on a stay-down link's line:
+        # lift over those links (the check stamps no links, so the rest hold)
+        bad = frozenset(i for i, v in enumerate(chk.links) if v > LINK_SLACK)
+        chk = assemble(True, bad)
+        res.relinked = len(bad)
+    if SMOOTH and (chk.max_deg > res.limit_deg or chk.link_deg > LINK_SLACK):
+        # smoothing never buys a higher load: keep the passes as walked
+        res.notes.append("adaptive: passes kept as walked (smoothing would raise the load)")
+        chk = assemble(False)
     res.max_deg, res.p95_deg, res.link_deg, res.max_at = (chk.max_deg, chk.p95_deg,
                                                           chk.link_deg, chk.max_at)
     res.lap_depth = chk.lap_depth
     res.seconds = time.perf_counter() - t0
     return res
+
+
+def _smooth(points, grid, allowed, h):
+    """Take the step-to-step jitter of the walker's heading search out of a
+    pass before the arc fit: a few relaxation rounds, each point moving at
+    most SMOOTH_MOVE cells from where the walker put it and only to an
+    allowed centre (else it stays). Ends are kept. The independent check
+    then measures the smoothed, fitted path."""
+    p = np.asarray(points, dtype=float)
+    if len(p) < 5:
+        return p
+    o = p.copy()
+    # full freedom in the middle, none at the ends: the walker chose its
+    # stay-down links from where the passes really start and end
+    k = np.arange(len(p))
+    ramp = np.minimum(1.0, np.minimum(k, len(p) - 1 - k) / SMOOTH_TAPER)
+    dmax = SMOOTH_MOVE * h * ramp
+    for _ in range(SMOOTH_ITER):
+        q = p.copy()
+        q[1:-1] += 0.5 * (0.5 * (p[:-2] + p[2:]) - p[1:-1])
+        d = q - o
+        n = np.hypot(d[:, 0], d[:, 1])
+        q = o + d * np.minimum(1.0, dmax / np.maximum(n, 1e-12))[:, None]
+        bad = ~grid.lookup(allowed, q[:, 0], q[:, 1])
+        q[bad] = p[bad]
+        p = q
+    return p
 
 
 def _disc_hits(grid, mask, xs, ys, radius, n=48):
