@@ -93,6 +93,26 @@ class _Writer:
         """A chip load: one decimal finer than coordinates."""
         return f"{v * self.scale:.{self.dec + 1}f}".rstrip("0").rstrip(".") or "0"
 
+    def tool_record(self, tool) -> str:
+        """``CAM_TOOL_V1 T4 UNIT=inch KIND=spot DIA=0.25 A=90 SRC=explicit``:
+        what this program assumed about the tool, in output units, for an
+        advisory comparison with the controller's table (lathe Q14: never a
+        gate). Keys: UNIT, KIND (tag kind or untagged/invalid), DIA, the tag's
+        fields (lengths converted, A in degrees, N a count) and SRC."""
+        from convmill.tools.contract import EXPLICIT
+        kind = tool.kind if tool.status == EXPLICIT else tool.status
+        words = [f"CAM_TOOL_V1 T{tool.number}", f"UNIT={'mm' if self.units == MM else 'inch'}",
+                 f"KIND={kind}"]
+        if tool.diameter:
+            words.append(f"DIA={self.n(tool.diameter)}")
+        if tool.status == EXPLICIT:
+            for key in sorted(tool.fields.values):
+                v = tool.fields.values[key]
+                words.append(f"{key}={v:g}" if key in ("A", "N", "ROWS") else
+                             f"{key}={self.n(v)}")
+        words.append(f"SRC={tool.status}")
+        return " ".join(words)
+
     def msg(self, text: str) -> str:
         """An operator message; parentheses would end it early."""
         return f"(MSG, {ascii_text(text).replace('(', '[').replace(')', ']')})"
@@ -177,6 +197,12 @@ class _Writer:
                 ctx = next((c for c in self.plan.contexts.values()
                             if c.op.tool == t and c.tool), None)
                 self.comment(f"T{t:<3d} {_tool_text(ctx.tool, self.n) if ctx else ''}".rstrip())
+            if getattr(self.prefs, "tool_records", True):
+                for t in self.plan.tools_used():
+                    ctx = next((c for c in self.plan.contexts.values()
+                                if c.op.tool == t and c.tool), None)
+                    if ctx is not None:
+                        self.comment(self.tool_record(ctx.tool))
         self.comment("")
 
     # -- moves -----------------------------------------------------------

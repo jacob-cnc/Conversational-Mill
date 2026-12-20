@@ -105,3 +105,14 @@ def test_by_tool_keeps_threads_after_the_drill_on_the_same_holes():
     seq = [job.operation(oc.op_id).name for oc in schedule(job)]
     assert seq == ["Early thread"] * 2 + ["Drill"] * 2 + ["Thread"] * 2
     assert not reordered(job, schedule(job))
+
+
+def test_structured_tool_lines(tmp_path):
+    ws = bracket()
+    text = ws.generate(str(tmp_path / "b.ngc"), "mm").text
+    lines = [l for l in text.splitlines() if l.startswith("; CAM_TOOL_V1 ")]
+    assert "; CAM_TOOL_V1 T4 UNIT=mm KIND=spot DIA=6.35 A=90 SRC=explicit" in lines
+    assert "; CAM_TOOL_V1 T1 UNIT=mm KIND=flat DIA=6.35 FL=19.05 N=3 SRC=explicit" in lines
+    assert len(lines) == len(ws.plan().tools_used())
+    ws.profile.output.tool_records = False
+    assert "CAM_TOOL_V1" not in ws.generate(str(tmp_path / "c.ngc"), "mm").text

@@ -33,6 +33,10 @@ class Travel(Record):
 class OutputPrefs(Record):
     header: bool = fld(True, label="Full header", unit=BOOL)
     tool_list: bool = fld(True, label="Tool list", unit=BOOL)
+    tool_records: bool = fld(True, label="Structured tool lines (CAM_TOOL_V1)", unit=BOOL,
+                             help="One machine-readable comment per tool after the tool "
+                                  "list, for the mill GUI to compare with its tool table. "
+                                  "Advisory only: nothing gates on them")
     operation_comments: bool = fld(True, label="Toolpath comments", unit=BOOL)
     runtime_estimate: bool = fld(True, label="Runtime estimate", unit=BOOL)
     line_numbers: bool = fld(False, label="Line numbers (N10, N20...)", unit=BOOL)
