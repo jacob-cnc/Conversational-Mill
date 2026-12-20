@@ -76,6 +76,9 @@ class Workspace:
         if not target:
             raise ValueError("no file name")
         self._remember_tool_table()
+        if not isinstance(getattr(self.job, "ui", None), dict):
+            self.job.ui = {}
+        self.job.ui["saved_as"] = os.path.abspath(target)   # to notice a copied job
         save_job(self.job, target)
         from convmill.app import storage
         try:

@@ -1452,7 +1452,12 @@ class MainWindow(QMainWindow):
         """Where Save writes the program: where this job last wrote it, else
         next to the job file with the same name."""
         gen = self.ws.job.generated or {}
-        return gen.get("path") or os.path.splitext(job_path)[0] + ".ngc"
+        ui = self.ws.job.ui if isinstance(self.ws.job.ui, dict) else {}
+        moved = ui.get("saved_as") and \
+            os.path.abspath(ui["saved_as"]) != os.path.abspath(job_path)
+        if gen.get("path") and not moved:
+            return gen["path"]
+        return os.path.splitext(job_path)[0] + ".ngc"   # new, or a copied job file
 
     def _save_pair(self, job_path: str, ngc_path) -> bool:
         """Write the program (when one is wanted and nothing blocks it), then

@@ -359,3 +359,22 @@ def test_bracket_saved_before_the_fix_still_finds_the_example_tools(tmp_path, mo
     _app().processEvents()
     assert win.ws.tools is not None and win.playback.b_play.isEnabled()
     _close(win, monkeypatch)
+
+
+def test_a_copied_job_saves_its_program_next_to_the_copy(tmp_path, monkeypatch):
+    monkeypatch.setenv("CONVMILL_DATA", str(tmp_path / "data"))
+    _app()
+    import shutil
+    job, ngc = tmp_path / "b.json", tmp_path / "b.ngc"
+    win, _asked = _saving_window(tmp_path, monkeypatch,
+                                 {"Save job as": job, "Save program as": ngc})
+    assert win.save_job_as()
+    (tmp_path / "copy").mkdir()
+    shutil.copy(job, tmp_path / "copy" / "b.json")
+    before = ngc.read_text()
+    win.open_job(str(tmp_path / "copy" / "b.json"))
+    win.ws.job.name = "Copied"
+    win.edited()
+    assert win.save_job()
+    assert (tmp_path / "copy" / "b.ngc").exists() and ngc.read_text() == before
+    _close(win, monkeypatch)
