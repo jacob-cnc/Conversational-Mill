@@ -213,8 +213,19 @@ class MainWindow(QMainWindow):
         ct.setSpacing(0)
         ct.addWidget(views)
         self.material = MaterialBar()
-        self.material.image.connect(self.viewport.set_material)
+        self.material.image.connect(self._material_image)
+        self.material.fit_stock.connect(self.stock_from_geometry)
         ct.addWidget(self.material)
+        from convmill.gui.playback_bar import PlaybackBar
+        self.playback = PlaybackBar()
+        self.playback.moved.connect(self._played)
+        self.viewport.playKey.connect(lambda k: {
+            "back": self.playback.step_back, "fwd": self.playback.step_fwd,
+            "play": self.playback.toggle_play, "prev_op": self.playback.prev_op,
+            "next_op": self.playback.next_op}[k]())
+        ct.addWidget(self.playback)
+        self._play_cache = {}
+        self._mat_state = None
         ct.addWidget(self.viewport, 1)
 
         self.bottom = QTabWidget()
@@ -227,6 +238,8 @@ class MainWindow(QMainWindow):
         self.output_view = QPlainTextEdit()
         self.output_view.setReadOnly(True)
         self.output_view.setLineWrapMode(QPlainTextEdit.NoWrap)
+        self.output_view.setToolTip("Click a line to show that moment in the playback")
+        self.output_view.cursorPositionChanged.connect(self._output_clicked)
         from convmill.gui.op_table import OperationTable
         self.op_table = OperationTable()
         self.op_table.edit.connect(self._table_edit)
@@ -304,10 +317,18 @@ class MainWindow(QMainWindow):
         self.op_table.fill(self.ws.job, self.ws.job.display_units)
 
     def _title(self):
-        name = os.path.basename(self.ws.path) if self.ws.path else "unsaved"
+        name = os.path.basename(self.ws.path) if self.ws.path else (
+            f"recovered draft of {os.path.basename(self.ws.origin)}" if self.ws.origin
+            else "unsaved")
         star = "*" if self.ws.dirty else ""
         ro = " [read-only]" if self.ws.report.read_only else ""
-        self.setWindowTitle(f"{self.ws.job.name}{star} ({name}){ro} - {APP_NAME} {__version__}")
+        build = getattr(self, "_build", None)
+        if build is None:
+            from convmill import build_info
+            build = self._build = build_info()
+        rev = f" ({build})" if build else ""
+        self.setWindowTitle(f"{self.ws.job.name}{star} ({name}){ro} - {APP_NAME} "
+                            f"{__version__}{rev}")
         self.a_undo.setEnabled(self.ws.can_undo)
         self.a_redo.setEnabled(self.ws.can_redo)
         tools = self.ws.tools.source if self.ws.tools else "no tool table"
@@ -341,12 +362,17 @@ class MainWindow(QMainWindow):
                 f"{self.ws.job.order_mode.replace('_', ' ')} · estimated {m} min {s:02d} s", ""]
         self.schedule_view.setPlainText("\n".join(head + lines))
         state = "ready to generate" if plan.complete and not n_err else "incomplete"
-        self.summary.setText(f"{len(plan.occurrences)} ops · est. {m}:{s:02d} · {state}")
+        n_occ = len(plan.occurrences)
+        self.summary.setText(f"{n_occ} toolpath{'' if n_occ == 1 else 's'} scheduled · "
+                             f"est. {m}:{s:02d} · {state}")
         self.a_generate.setEnabled(not self.ws.report.read_only)
         self._fill_lists()
         self._show_paths()
         clear = self.ws.job.clearance_z if self.ws.job.clearance_z is not None else 0.5
         self.material.plan_changed(plan, clear)
+        self._play_cache = {}
+        self.playback.set_timeline(getattr(plan, "preview_timeline", None), self.ws.job,
+                                   self.ws.job.display_units)
         if self.inspector.subject and self.inspector.subject[0] == "op":
             ctx_changed = self.inspector.subject[1] in plan.contexts
             if ctx_changed:
@@ -406,6 +432,165 @@ class MainWindow(QMainWindow):
         self.viewport.set_content(pattern.expand(self.ws.job, self.ws.job.features), shown, self.sel_ops, self.sel_features,
                                   label)
         self.viewport.set_side_hint(self._side_hint())
+
+    def stock_from_geometry(self):
+        self.ws.checkpoint()
+        if not edits.fit_stock(self.ws.job):
+            self.ws.discard_checkpoint()
+            self.statusBar().showMessage("Draw some geometry first: the stock is fitted "
+                                         "around it.", 8000)
+            return
+        self.left.setCurrentWidget(self.setup)
+        self.edited()
+        st = self.ws.job.stock
+        from convmill.core.units import fmt
+        u = self.ws.job.display_units
+        self.statusBar().showMessage(
+            f"Stock: block around the geometry, Top Z {fmt(st.top_z, 'length', u)}, Bottom Z "
+            f"{fmt(st.bottom_z, 'length', u)}. Check both in Setup.", 12000)
+
+    # -- move-by-move playback --------------------------------------------------
+    def _material_image(self, state):
+        """The material bar's height map, unless playback shows a moment of
+        its own."""
+        self._mat_state = state
+        self._play_cache = {}
+        if self.playback.active:
+            self._played()
+        else:
+            self.viewport.set_material(state)
+
+    def _tool_shape(self, occ):
+        tl = self.playback.timeline
+        oc = tl.occurrences[occ] if 0 <= occ < len(tl.occurrences) else None
+        ctx = self.plan.contexts.get(oc.op_id) if (oc and self.plan) else None
+        tool = getattr(ctx, "tool", None)
+        if tool is None or not tool.diameter:
+            return None
+        flds = getattr(tool, "fields", None)
+        values = flds.values if flds is not None else {}
+        length = values.get("FL") or max(tool.diameter * 3, 0.5)
+        return (tool.diameter / 2, float(length), flds.kind if flds is not None else "")
+
+    def _played(self):
+        bar = self.playback
+        if not bar.active:
+            self.viewport.set_playback(None)
+            if self.material.follow is not None:
+                self.material.follow_playback(None)     # shows the slider's step again
+            else:
+                self.viewport.set_material(self._mat_state)
+            return
+        idx, step, frac = bar.current()
+        tl = bar.timeline
+        self.viewport.set_playback((tl, idx, frac, self._tool_shape(step.occ)))
+        res = self.material.result if self.material.on else None
+        if res is not None and res.blanks and self._mat_state is not None:
+            first, last = tl.occ_steps.get(step.occ, (idx, idx))
+            got = None
+            if step.occ >= 0 and first <= idx < last and step.occ in res.occ_snap:
+                got = res.during(step.occ, tl.steps[first:last], idx - first, frac,
+                                 self._play_cache)
+                si = res.occ_snap[step.occ][1]
+                n_step = si + 1
+                label = f"during {si + 1}: {res.blanks[got[0]].snapshots[si].label}" \
+                    if got else ""
+            else:                               # between toolpaths: the last one finished
+                done = [k for k, (a, b) in tl.occ_steps.items()
+                        if b <= idx and k in res.occ_snap]
+                if done:
+                    bi, si = res.occ_snap[max(done)]
+                    got = (bi, res.blanks[bi].snapshots[si].z)
+                    n_step = si + 1
+                    label = f"after {si + 1}: {res.blanks[bi].snapshots[si].label}"
+            if got is not None:
+                bi, z = got
+                self.material.follow_playback((bi, n_step, z, label))
+                self.viewport.set_material((z, res.blanks[bi].present, res.grid))
+        self._highlight_output(step.occ)
+
+    def _output_current(self):
+        """job.generated when the Program output shown is this job's
+        current program, else None (no misleading links to stale text)."""
+        gen = self.ws.job.generated or {}
+        if not gen or not self.output_view.toPlainText():
+            return None
+        from convmill.core import digest
+        if gen.get("input_identity") != digest.job_identity(self.ws.job) \
+                or gen.get("output_digest") != getattr(self, "_output_digest", None):
+            return None
+        return gen
+
+    def _highlight_output(self, occ):
+        """Select the posted line of the move being played (when the post
+        records them), else the block of its toolpath."""
+        gen = self._output_current()
+        tl = self.playback.timeline
+        if gen is None or tl is None:
+            return
+        idx, step, _k = self.playback.current()
+        lines = gen.get("move_lines")
+        first = last = None
+        if lines and 0 <= step.move < len(lines):
+            k = step.move
+            while k >= 0 and lines[k] is None:
+                k -= 1
+            if k >= 0:
+                first = last = int(lines[k])
+        if first is None:
+            if occ < 0 or occ >= len(tl.occurrences):
+                return
+            oc = tl.occurrences[occ]
+            entry = next((e for e in gen.get("line_map") or [] if e.get("op_id") == oc.op_id
+                          and e.get("placement_id") == oc.placement_id), None)
+            if entry is None:
+                return
+            first, last = int(entry["first_line"]), int(entry["last_line"])
+        key = (first, last, gen.get("output_digest"))
+        if getattr(self, "_out_shown", None) == key:
+            return
+        self._out_shown = key
+        doc = self.output_view.document()
+        a = doc.findBlockByNumber(max(first - 1, 0))
+        b = doc.findBlockByNumber(max(last - 1, 0))
+        if not a.isValid():
+            return
+        from PyQt5.QtGui import QTextCursor
+        cur = QTextCursor(a)
+        end = b if b.isValid() else doc.lastBlock()
+        cur.setPosition(end.position() + max(end.length() - 1, 0), QTextCursor.KeepAnchor)
+        self._jumping = True
+        self.output_view.setTextCursor(cur)
+        self._jumping = False
+        self.output_view.centerCursor()
+
+    def _output_clicked(self):
+        """A click in Program output jumps playback to that line's move (or
+        its toolpath's start)."""
+        if getattr(self, "_jumping", False):
+            return
+        gen = self._output_current()
+        tl = self.playback.timeline
+        if gen is None or tl is None or not tl.steps:
+            return
+        line = self.output_view.textCursor().blockNumber() + 1
+        lines = gen.get("move_lines")
+        if lines:
+            ks = [k for k, n in enumerate(lines) if n is not None and n <= line]
+            if ks:
+                i = tl.first_step_of_move(max(ks))
+                if i is not None:
+                    self.playback.pause()
+                    self.playback.seek(tl.steps[i].t0 + 1e-6)
+                    return
+        for e in gen.get("line_map") or []:
+            if int(e["first_line"]) <= line <= int(e["last_line"]):
+                occ = next((k for k, oc in enumerate(tl.occurrences)
+                            if oc.op_id == e.get("op_id")
+                            and oc.placement_id == e.get("placement_id")), None)
+                if occ is not None:
+                    self.playback.seek_occurrence(occ)
+                return
 
     def edited(self, rebuild: bool = True):
         if rebuild:
@@ -480,6 +665,14 @@ class MainWindow(QMainWindow):
             self.sel_features = list(op.feature_ids) if op else []
         self._show_inspector()
         self._show_paths()
+        bar = self.playback
+        if len(ids) == 1 and bar.active and bar.timeline is not None:
+            # Playing back: picking a toolpath jumps to where it starts.
+            occ = next((k for k, oc in enumerate(bar.timeline.occurrences)
+                        if oc.op_id == ids[0]), None)
+            cur = bar.current()[1].occ
+            if occ is not None and (cur < 0 or bar.timeline.occurrences[cur].op_id != ids[0]):
+                bar.seek_occurrence(occ)
 
     def _features_selected(self, ids):
         self.sel_features = ids
@@ -701,6 +894,7 @@ class MainWindow(QMainWindow):
                 copies = edits.pattern_feature(job, fid, xforms, dlg.label(),
                                                dlg.add_ops.isChecked(), dlg.original_move())
             except GeometryIncomplete as e:
+                self.ws.drop_checkpoint_if_unchanged()   # no empty undo step
                 QMessageBox.warning(self, "Duplicate", f"{f.name} needs its values first "
                                     f"({', '.join(e.fields)}) to be turned or mirrored.")
                 return
@@ -1182,7 +1376,8 @@ class MainWindow(QMainWindow):
         return True
 
     def save_job_as(self) -> bool:
-        start = self.ws.path or os.path.join(self._dir(), f"{self.ws.job.name}.json")
+        start = self.ws.path or self.ws.origin or \
+            os.path.join(self._dir(), f"{self.ws.job.name}.json")
         path, _ = QFileDialog.getSaveFileName(self, "Save job as", start,
                                               "Conversational Mill job (*.json)")
         if not path:
@@ -1261,7 +1456,10 @@ class MainWindow(QMainWindow):
                     continue
                 return
         self.ws.save()
+        self._output_digest = res.digest
+        self._jumping = True
         self.output_view.setPlainText(res.text)
+        self._jumping = False
         self.bottom.setCurrentWidget(self.output_view)
         m, s = divmod(int(res.plan.seconds), 60)
         self.statusBar().showMessage(
@@ -1349,11 +1547,13 @@ class MainWindow(QMainWindow):
 
     # -- recovery and close ------------------------------------------------
     def _write_recovery(self):
-        if self.ws.dirty:
-            try:
+        try:
+            if self.ws.dirty:
                 storage.write_recovery(self.ws.job.id, self.ws.path, self.ws.recover_text())
-            except OSError:
-                pass
+            else:                       # back to the saved state (Undo): no stale draft
+                storage.clear_recovery(self.ws.job.id, self.ws.path)
+        except OSError:
+            pass
 
     def closeEvent(self, e):
         if not self._confirm_discard():

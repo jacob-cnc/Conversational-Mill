@@ -209,23 +209,26 @@ class Inspector(QScrollArea):
             ub.clicked.connect(lambda: self.request.emit("ungroup", grp.id))
             v.addWidget(ub)
             self._group(lay, "Group", box, key="group")
-        row = QHBoxLayout()
         acts = (("Duplicate", "duplicate_op"), ("Delete", "delete_op"))
         if spec.category == "machining":
             acts += (("Save as template...", "template_op"),)
         from convmill.app.edits import finishes_of
         for which in finishes_of(op):
             acts += ((f"Extract {which} finish", f"extract_{which}"),)
-        for label, act in acts:
+        # Two buttons per row: four in one row would not fit the inspector
+        # and were cut off at its right edge.
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(6)
+        grid.setVerticalSpacing(6)
+        for i, (label, act) in enumerate(acts):
             b = QPushButton(label)
             b.setProperty("inspectKey", act)
             b.clicked.connect(lambda _=False, a=act: self.request.emit(a, op.id))
-            row.addWidget(b)
-        row.addStretch(1)
-        lay.addLayout(row)
+            grid.addWidget(b, i // 2, i % 2)
+        lay.addLayout(grid)
         if spec.category == "machining":
+            lay.addWidget(QLabel("Change all with"))
             row = QHBoxLayout()
-            row.addWidget(QLabel("Change all with"))
             same = (("same tool", "like_tool"), (f"same type ({spec.label})", "like_kind"))
             for label, act in same[0 if op.tool is not None else 1:]:
                 b = QPushButton(label)
@@ -339,12 +342,14 @@ class Inspector(QScrollArea):
         combo.setProperty("inspectKey", "tool")
         combo.addItem("Not set", None)
         tools = ws.tools.tools if ws.tools else {}
+        units = ws.job.display_units
         for n in sorted(tools):
-            combo.addItem(tools[n].label, n)
+            combo.addItem(_tool_label(tools[n], units), n)
         if op.tool is not None and op.tool not in tools:
             seen = op.tool_seen or {}
             d = seen.get("diameter")
-            combo.addItem(f"T{op.tool} (not in table{f', was D{d:.4f}' if d else ''})", op.tool)
+            was = f", was D {fmt(d, LENGTH, units)}" if d else ""
+            combo.addItem(f"T{op.tool} (not in table{was})", op.tool)
         combo.setCurrentIndex(max(combo.findData(op.tool), 0))
 
         def pick(_i):
@@ -358,7 +363,8 @@ class Inspector(QScrollArea):
         lay.addRow("Tool", combo)
         rec = ws.tools.get(op.tool) if ws.tools and op.tool is not None else None
         if rec is not None:
-            used = ", ".join(f"{k}={v:g}" for k, v in (rec.fields.values.items() if rec.fields else []))
+            used = ", ".join(_field_text(k, v, units)
+                             for k, v in (rec.fields.values.items() if rec.fields else []))
             state = {"explicit": "explicit fields", "untagged": "untagged (diameter only)",
                      "invalid": f"invalid tag: {rec.problem}"}[rec.status]
             info = QLabel(f"D {fmt(rec.diameter, LENGTH, ws.job.display_units)} · {state}"
@@ -585,3 +591,25 @@ class Inspector(QScrollArea):
         grid.setColumnStretch(2, 1)
         lay.addLayout(grid)
         lay.addStretch(1)
+
+
+_NOT_LENGTH = {"A", "N", "ROWS", "V"}     # tool tag keys that are angles or counts
+
+
+def _field_text(key, value, units) -> str:
+    """One tool tag field for the panel, lengths in the display units
+    (the tag itself keeps inches)."""
+    if key in _NOT_LENGTH:
+        return f"{key}={value:g}" + ("°" if key == "A" else "")
+    return f"{key}={fmt(value, LENGTH, units)}"
+
+
+def _tool_label(rec, units) -> str:
+    """'T1 Flat end mill D 6.350 mm': the table's tool with its diameter in
+    the job's display units."""
+    from convmill.tools.contract import LABELS, UNTAGGED
+    what = LABELS.get(rec.kind, "") if rec.kind else (
+        f"{LABELS.get(rec.guess, 'tool')}? (untagged)" if rec.status == UNTAGGED
+        else "invalid tag")
+    d = f"D {fmt(rec.diameter, LENGTH, units)}" if rec.diameter else "D?"
+    return f"T{rec.number} {what} {d}".replace("  ", " ")

@@ -14,7 +14,9 @@ a = Analysis(
            (os.path.join(ROOT, "convmill", "geometry", "fonts"),
             os.path.join("convmill", "geometry", "fonts")),
            (os.path.join(ROOT, "convmill", "gui", "inspect_codes.json"),
-            os.path.join("convmill", "gui"))],
+            os.path.join("convmill", "gui"))]
+          + ([(os.path.join(ROOT, "convmill", "BUILD"), "convmill")]   # revision (CI)
+             if os.path.isfile(os.path.join(ROOT, "convmill", "BUILD")) else []),
     hiddenimports=["convmill.operations", "convmill.geometry.features",
                    "convmill.gui.app", "convmill.cli", "pyclipper", "ezdxf",
                    "convmill_adaptive_core"],

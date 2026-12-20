@@ -48,6 +48,12 @@ mkdir -p "$BIN" "$APPS" "$ICONS"
 if [ ! -x "$VENV/bin/python" ]; then
     "$PY" -m venv --system-site-packages "$VENV"
 fi
+# Record the revision (title bar and `convmill doctor`), so the menu entry
+# can be checked against the checkout.
+if git -C "$REPO" rev-parse --git-dir >/dev/null 2>&1; then
+    git -C "$REPO" log -1 --format="%h %cs $(git -C "$REPO" rev-parse --abbrev-ref HEAD)" \
+        > "$REPO/convmill/BUILD" || true
+fi
 if ! "$VENV/bin/python" -m pip install --quiet --upgrade "$REPO"; then
     echo "pip could not fetch ezdxf/pyclipper (offline?): installing without them." >&2
     echo "DXF import and irregular pockets stay off until they are installed." >&2
