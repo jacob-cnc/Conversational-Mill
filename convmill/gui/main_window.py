@@ -313,7 +313,10 @@ class MainWindow(QMainWindow):
 
         self.status_units = QLabel()
         self.status_hover = QLabel()
+        self.status_saved = QLabel()             # program save state, kept simple
+        self.status_saved.setProperty("inspectKey", "save_state")
         self.statusBar().addPermanentWidget(self.status_hover)
+        self.statusBar().addPermanentWidget(self.status_saved)
         self.statusBar().addPermanentWidget(self.status_units)
 
     def _menu_button(self, tb, text, menu):
@@ -376,6 +379,7 @@ class MainWindow(QMainWindow):
                             f"{__version__}{rev}")
         self.a_undo.setEnabled(self.ws.can_undo)
         self.a_redo.setEnabled(self.ws.can_redo)
+        self._show_save_state()
         tools = self.ws.tools.source if self.ws.tools else "no tool table"
         live = " (live)" if self.ws.tools and self.ws.tools.connected else ""
         mill = "mill connected" if self.link_state[0] == "connected" else "offline"
@@ -1519,6 +1523,35 @@ class MainWindow(QMainWindow):
         if ok:
             self.settings.setValue("last_dir", os.path.dirname(path))
         return ok
+
+    def save_state(self) -> str:
+        """'unsaved', 'saved' (job and its current program on disk) or
+        'job_only' (job saved, program missing, blocked or out of date)."""
+        if self.ws.dirty or not self.ws.path:
+            return "unsaved"
+        try:
+            ok = self.ws.program_written(self._program_path(self.ws.path),
+                                         self.ws.job.display_units)
+        except OSError:
+            ok = False
+        return "saved" if ok else "job_only"
+
+    def _show_save_state(self):
+        state = self.save_state()
+        if state == "saved":
+            ngc = os.path.basename(self._program_path(self.ws.path))
+            text, color = f"Saved: job + {ngc}", style.ACCENT
+            tip = "The job file and its program on disk match what you see."
+        elif state == "job_only":
+            text, color = "Job saved, program not saved", style.WARN
+            tip = ("The program on disk is missing or out of date (or findings block "
+                   "it). Save writes it.")
+        else:
+            text, color = "Not saved", style.WARN
+            tip = "Changes since the last Save. Save writes the job and its program."
+        self.status_saved.setText(f"  \u25cf {text}  ")
+        self.status_saved.setStyleSheet(f"color: {color};")
+        self.status_saved.setToolTip(tip)
 
     def _program_path(self, job_path: str) -> str:
         """Where Save writes the program: where this job last wrote it, else
