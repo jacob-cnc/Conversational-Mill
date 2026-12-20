@@ -116,3 +116,28 @@ def test_structured_tool_lines(tmp_path):
     assert len(lines) == len(ws.plan().tools_used())
     ws.profile.output.tool_records = False
     assert "CAM_TOOL_V1" not in ws.generate(str(tmp_path / "c.ngc"), "mm").text
+
+
+def test_move_lines_point_at_the_emitted_line(tmp_path):
+    from convmill.planning.moves import Feed, Rapid, ToolChange
+    ws = bracket()
+    res = ws.generate(str(tmp_path / "b.ngc"), "inch")
+    lines = res.text.splitlines()
+    ml = ws.job.generated["move_lines"]
+    assert len(ml) == len(res.plan.moves)
+    for m, n in zip(res.plan.moves, ml):
+        if isinstance(m, ToolChange):
+            assert lines[n - 1].startswith("G53")
+        elif isinstance(m, Feed) and n is not None:
+            assert not lines[n - 1].startswith((";", "("))
+
+
+def test_move_lines_survive_subroutines(tmp_path):
+    from convmill.planning.moves import Feed
+    ws = bracket()
+    ws.profile.output.subroutines = True
+    res = ws.generate(str(tmp_path / "s.ngc"), "inch")
+    lines = res.text.splitlines()
+    for m, n in zip(res.plan.moves, ws.job.generated["move_lines"]):
+        if isinstance(m, Feed) and n is not None:
+            assert not lines[n - 1].startswith((";", "(", "o"))

@@ -42,6 +42,8 @@ class PostResult:
     line_map: list = field(default_factory=list)
     restart_candidates: list = field(default_factory=list)
     post: dict = field(default_factory=dict)
+    move_lines: list = field(default_factory=list)   # per plan move: 1-based line (its first
+    #   code line, else its first comment line) or None when nothing was written
 
 
 class LinuxCNCPost:
@@ -145,8 +147,13 @@ class _Writer:
         self.header()
         self.emit("G17 G90 G94 G40 G49 G80 G91.1")
         self.emit("G20" if self.units != MM else "G21")
+        self.move_index = []                 # per plan move: 0-based first line or None
         for m in self.plan.moves:
+            before = len(self.lines)
             self.move(m)
+            new = range(before, len(self.lines))
+            code = next((k for k in new if not self.lines[k].startswith((";", "("))), None)
+            self.move_index.append(code if code is not None else (before if new else None))
         self.emit("G80")
         self.emit("M5")
         if self.profile.tool_change_z:
@@ -154,7 +161,8 @@ class _Writer:
         self.emit("M2")
         text = self.number_lines()
         return PostResult(text, self.units, self.line_map, self.restarts,
-                          {"id": POST_ID, "version": POST_VERSION})
+                          {"id": POST_ID, "version": POST_VERSION},
+                          [None if i is None else i + 1 for i in self.move_index])
 
     def number_lines(self) -> str:
         if not self.prefs.line_numbers:
@@ -367,6 +375,9 @@ class _Writer:
         body = self.lines[self._body_start:]
         del self.lines[self._body_start:]
         self.emit(f"o{o} sub")
+        start = self._body_start               # the body moved down one line
+        self.move_index = [i + 1 if i is not None and i >= start else i
+                           for i in self.move_index]
         self.lines.extend(body)
         self.emit(f"o{o} endsub")
         self.param = False
