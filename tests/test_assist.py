@@ -11,6 +11,26 @@ from convmill.core.model import Job
 from convmill.tools.table import parse_table
 
 
+@pytest.fixture
+def closing(monkeypatch):
+    """Close every MainWindow a test opens before its QApplication can go
+    (a window left alive can crash a later test during cleanup)."""
+    pytest.importorskip("PyQt5")
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PyQt5 import sip
+    from PyQt5.QtWidgets import QApplication, QMessageBox
+    app = QApplication.instance() or QApplication([])   # held until the windows are gone
+    opened = []
+    yield opened.append
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.Discard)
+    for win in opened:
+        if sip.isdeleted(win):
+            continue
+        win.close()
+        win.deleteLater()
+    app.processEvents()
+
+
 def tools():
     with open(os.path.join(EXAMPLES, "tool.tbl")) as fh:
         return parse_table(fh.read())
@@ -137,7 +157,7 @@ def test_size_table_is_consistent():
         assert s.csk_dia > s.normal
 
 
-def test_wizard_dialog_creates_one_undo_step(tmp_path, monkeypatch):
+def test_wizard_dialog_creates_one_undo_step(tmp_path, monkeypatch, closing):
     pytest.importorskip("PyQt5")
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     monkeypatch.setenv("CONVMILL_DATA", str(tmp_path))
@@ -148,6 +168,7 @@ def test_wizard_dialog_creates_one_undo_step(tmp_path, monkeypatch):
     ws = Workspace.open(os.path.join(EXAMPLES, "bracket.json"))
     ws.load_tools(os.path.join(EXAMPLES, "tool.tbl"))
     win = MainWindow(ws)
+    closing(win)
     grid = next(f for f in ws.job.features if f.kind == "grid")
     win.sel_features = [grid.id]
     before = len(ws.job.operations)
@@ -233,7 +254,7 @@ def test_window_and_focus_fixes():
     assert fx and fx[0].field == "tool"
 
 
-def test_fix_buttons_follow_the_selection(tmp_path, monkeypatch):
+def test_fix_buttons_follow_the_selection(tmp_path, monkeypatch, closing):
     pytest.importorskip("PyQt5")
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     monkeypatch.setenv("CONVMILL_DATA", str(tmp_path))
@@ -244,6 +265,7 @@ def test_fix_buttons_follow_the_selection(tmp_path, monkeypatch):
     op = next(o for o in ws.job.operations if o.kind == "pocket")
     op.cutting.rpm = 30000
     win = MainWindow(ws)
+    closing(win)
     win.show()
     _plan, found = ws.check()
     win.findings_panel.fill(found)
@@ -341,7 +363,7 @@ def test_help_covers_every_toolpath_kind():
     assert "Spot mounting holes" in dict(helpmod.topic("drill"))["Example"]
 
 
-def test_starter_and_help_dialogs(tmp_path, monkeypatch):
+def test_starter_and_help_dialogs(tmp_path, monkeypatch, closing):
     pytest.importorskip("PyQt5")
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     monkeypatch.setenv("CONVMILL_DATA", str(tmp_path))
@@ -352,6 +374,7 @@ def test_starter_and_help_dialogs(tmp_path, monkeypatch):
     ws = Workspace(Job.new())
     ws.tools = tools()
     win = MainWindow(ws)
+    closing(win)
 
     def run(dlg):
         dlg.kind.setCurrentIndex(1)
@@ -370,7 +393,7 @@ def test_starter_and_help_dialogs(tmp_path, monkeypatch):
     assert shown and "What goes wrong most often?" in shown[0] and "Pocket" in shown[0]
 
 
-def test_generate_says_what_blocks_before_any_dialog(tmp_path, monkeypatch):
+def test_generate_says_what_blocks_before_any_dialog(tmp_path, monkeypatch, closing):
     pytest.importorskip("PyQt5")
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     monkeypatch.setenv("CONVMILL_DATA", str(tmp_path))
@@ -381,6 +404,7 @@ def test_generate_says_what_blocks_before_any_dialog(tmp_path, monkeypatch):
     pocket = next(o for o in ws.job.operations if o.kind == "pocket")
     pocket.tool = None
     win = MainWindow(ws)
+    closing(win)
     shown = []
     monkeypatch.setattr(QMessageBox, "information", lambda *a: shown.append(a[2]))
     monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: pytest.fail("asked to save"))
