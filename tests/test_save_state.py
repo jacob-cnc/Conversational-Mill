@@ -52,3 +52,12 @@ def test_recovery_of_a_never_saved_job(tmp_path, monkeypatch):
     with open(storage.pending_recoveries()[0], encoding="utf-8") as fh:
         rec = Workspace.recovered(fh.read())
     assert rec.dirty and rec.origin == "" and rec.job.name == "Scratch"
+
+
+def test_a_lathe_job_is_named_not_just_refused():
+    import pytest
+    from convmill.core.persistence import JobFileError, job_from_data
+    lathe = {"envelope": {"product": "conversational-lathe", "schema": 1,
+                          "machine_type": "lathe-2axis"}, "name": "Shaft"}
+    with pytest.raises(JobFileError, match="Conversational Lathe job"):
+        job_from_data(lathe)
