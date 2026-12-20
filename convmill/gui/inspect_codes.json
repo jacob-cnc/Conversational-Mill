@@ -337,6 +337,7 @@
   "main.sketch.radius": 68,
   "main.sketch.readout": 69,
   "main.sketch.size": 70,
-  "main.b_toolpath": 71
+  "main.b_toolpath": 71,
+  "main.b_wizards": 72
  }
 }

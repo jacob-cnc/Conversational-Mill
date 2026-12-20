@@ -127,6 +127,9 @@ class MainWindow(QMainWindow):
         op_menu.aboutToShow.connect(lambda m=op_menu: self._fill_op_menu(m))
         self._fill_op_menu(op_menu)
         self._menu_button(tb, "+ Toolpath", op_menu)
+        wiz_menu = QMenu(self)
+        wiz_menu.addAction("Hole wizard...", self.hole_wizard)
+        self._menu_button(tb, "Wizards", wiz_menu)
         tb.addSeparator()
 
         tb.addWidget(QLabel(" Units "))
@@ -645,6 +648,25 @@ class MainWindow(QMainWindow):
         self._fill_lists()
         self._show_inspector()
         self.edited(rebuild=False)
+
+    def hole_wizard(self):
+        from convmill.gui.wizard_holes import HoleWizard
+        from convmill.assist import holes
+        dlg = HoleWizard(self.ws, self.sel_features, self)
+        if dlg.exec_() != dlg.Accepted or not dlg.result_plan.ok:
+            return
+        self.ws.checkpoint()                          # one undo step
+        got = holes.apply(self.ws.job, dlg.result_plan, dlg.request, self.ws.tools,
+                          self.ws.profile)
+        self.left.setCurrentWidget(self.program)
+        self.sel_ops = [o.id for o in got.operations]
+        self._fill_lists()
+        self._show_inspector()
+        self.edited(rebuild=False)
+        blank = sum(1 for o in got.operations if o.tool is None)
+        self.statusBar().showMessage(
+            f"Added {got.group.name}: {len(got.operations)} toolpath(s)"
+            + (f", {blank} without a tool (see Findings)" if blank else ""), 10000)
 
     def _op_action(self, action, oid):
         job = self.ws.job
