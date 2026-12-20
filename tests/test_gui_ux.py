@@ -418,3 +418,15 @@ def test_playback_passes_tool_changes_quickly_with_a_note(tmp_path, monkeypatch)
     bar._tick()
     assert bar.t >= s.t1 - 1e-6                       # through the change already
     _close(win, monkeypatch)
+
+
+def test_ticking_material_without_stock_fits_one(tmp_path, monkeypatch):
+    """The bracket example has no stock: ticking Material used to show only
+    'No stock defined'. It now fits a block around the geometry."""
+    monkeypatch.setenv("CONVMILL_DATA", str(tmp_path))
+    _app()
+    win = _window(_bracket())
+    assert not win.ws.job.stock.enabled
+    win.material.toggle.setChecked(True)
+    assert win.ws.job.stock.enabled and win.ws.can_undo
+    _close(win, monkeypatch)

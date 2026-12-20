@@ -181,8 +181,14 @@ class MainWindow(QMainWindow):
         tb.addAction(self.a_tools)
         tb.widgetForAction(self.a_tools).setProperty("inspectKey", "load_tool_table")
         tb.addSeparator()
-        tb.addWidget(QLabel(" Preview "))
+        show = QLabel(" Show: ")
+        show.setToolTip("Which toolpaths the view draws")
+        show.setStyleSheet(f"color: {style.MUTED};")
+        show.setProperty("inspectKey", "preview")
+        tb.addWidget(show)
         self.scope_box = QComboBox()
+        self.scope_box.setToolTip("Which toolpaths the view draws: the whole program, "
+                                  "the selected toolpaths, or everything up to the selection")
         for key, label in SCOPES:
             self.scope_box.addItem(label, key)
         self.scope_box.setCurrentIndex(2)
@@ -254,6 +260,7 @@ class MainWindow(QMainWindow):
         self.material = MaterialBar()
         self.material.image.connect(self._material_image)
         self.material.fit_stock.connect(self.stock_from_geometry)
+        self.material.toggle.toggled.connect(self._material_ticked)
         ct.addWidget(self.material)
         from convmill.gui.playback_bar import PlaybackBar
         self.playback = PlaybackBar()
@@ -486,6 +493,12 @@ class MainWindow(QMainWindow):
         self.viewport.set_content(pattern.expand(self.ws.job, self.ws.job.features), shown, self.sel_ops, self.sel_features,
                                   label)
         self.viewport.set_side_hint(self._side_hint())
+
+    def _material_ticked(self, on):
+        """Ticking Material on a job without stock fits a block around the
+        geometry (one undo step), so the simulation starts at once."""
+        if on and not self.ws.job.stock.enabled and self.ws.job.features:
+            self.stock_from_geometry()
 
     def stock_from_geometry(self):
         self.ws.checkpoint()
