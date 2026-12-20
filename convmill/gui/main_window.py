@@ -225,6 +225,8 @@ class MainWindow(QMainWindow):
         self.findings_panel.activated.connect(self._select_subject)
         self.findings_panel.accept.connect(self._accept)
         self.findings_panel.accept_tool.connect(self._accept_tool)
+        from convmill.gui.finding_fixes import attach
+        self.finding_fixes = attach(self)
         self.schedule_view = QPlainTextEdit()
         self.schedule_view.setReadOnly(True)
         self.output_view = QPlainTextEdit()

@@ -165,3 +165,96 @@ def test_wizard_dialog_creates_one_undo_step(tmp_path, monkeypatch):
     assert len(ws.job.operations) == before + 3
     win.undo()
     assert len(ws.job.operations) == before
+
+
+# -- finding fixes -----------------------------------------------------------
+from convmill.assist import fixes as fixmod  # noqa: E402
+from convmill.validation.findings import Finding  # noqa: E402
+
+
+def _bracket():
+    ws = Workspace.open(os.path.join(EXAMPLES, "bracket.json"))
+    ws.tools = tools()
+    return ws
+
+
+def test_rpm_and_feed_fixes_state_and_apply_the_value():
+    ws = _bracket()
+    op = next(o for o in ws.job.operations if o.kind == "pocket")
+    op.cutting.rpm = 30000
+    op.cutting.feed_xy = 80
+    _plan, found = ws.check()
+    rpm = next(f for f in found if f.code == "rpm_range" and f.subject == op.id)
+    fx = fixmod.fixes_for(rpm, ws.job, ws.tools, ws.profile)
+    assert fx[0].label == "Set spindle to 24000 rpm"
+    fx[0].apply(ws.job)
+    feed = next(f for f in ws.check()[1] if f.code == "feed_limit" and f.subject == op.id)
+    fixmod.fixes_for(feed, ws.job, ws.tools, ws.profile)[0].apply(ws.job)
+    codes = {(f.code, f.subject) for f in ws.check()[1]}
+    assert ("rpm_range", op.id) not in codes and ("feed_limit", op.id) not in codes
+
+
+def test_full_depth_fix_sets_passes():
+    ws = _bracket()
+    op = next(o for o in ws.job.operations if o.kind == "pocket")
+    op.params.stepdown = None
+    op.heights.bottom_z = op.heights.surface_z - 1.0
+    f = next(f for f in ws.check()[1] if f.code == "full_depth")
+    fx = fixmod.fixes_for(f, ws.job, ws.tools, ws.profile)
+    assert fx[0].action == "edit" and fx[1].field == "stepdown"
+    fx[0].apply(ws.job)
+    assert op.params.stepdown and op.params.stepdown <= 0.25
+
+
+def test_residual_corners_offers_a_rest_toolpath():
+    ws = _bracket()
+    pocket = next(o for o in ws.job.operations if o.kind == "pocket" and o.tool == 1)
+    feat = ws.job.feature(pocket.feature_ids[0])
+    feat.params.corner_radius = 0.0625                 # T1 is R0.125, T3 is R0.0625
+    f = next(f for f in ws.check()[1] if f.code == "residual_corners" and f.subject == pocket.id)
+    fx = fixmod.fixes_for(f, ws.job, ws.tools, ws.profile)
+    assert fx[0].label.startswith("Add rest toolpath with T3")
+    n = len(ws.job.operations)
+    fx[0].apply(ws.job)
+    rest = ws.job.operations[ws.job.operations.index(pocket) + 1]
+    assert len(ws.job.operations) == n + 1
+    assert rest.tool == 3 and rest.params.rest_from == pytest.approx(0.25)
+
+
+def test_window_and_focus_fixes():
+    job = Job.new()
+    assert fixmod.fixes_for(Finding("info", "no_tools", "x"), job)[0].target == "load_tools"
+    from convmill.app import edits
+    g = edits.add_feature(job, "grid")
+    fx = fixmod.fixes_for(Finding("info", "unused_feature", "x", g.id), job)
+    assert fx[0].target == "hole_wizard"
+    op = edits.add_operation(job, "drill", [g.id])
+    fx = fixmod.fixes_for(Finding("error", "incomplete", "needs tool", op.id), job)
+    assert fx and fx[0].field == "tool"
+
+
+def test_fix_buttons_follow_the_selection(tmp_path, monkeypatch):
+    pytest.importorskip("PyQt5")
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    monkeypatch.setenv("CONVMILL_DATA", str(tmp_path))
+    from PyQt5.QtWidgets import QApplication
+    from convmill.gui.main_window import MainWindow
+    app = QApplication.instance() or QApplication([])
+    ws = _bracket()
+    op = next(o for o in ws.job.operations if o.kind == "pocket")
+    op.cutting.rpm = 30000
+    win = MainWindow(ws)
+    win.show()
+    _plan, found = ws.check()
+    win.findings_panel.fill(found)
+    tree = win.findings_panel.tree
+    row = next(i for i in range(tree.topLevelItemCount())
+               if tree.topLevelItem(i).data(0, 256).code == "rpm_range")
+    tree.setCurrentItem(tree.topLevelItem(row))
+    app.processEvents()
+    b = win.finding_fixes.buttons[0]
+    assert b.isVisible() and "24000" in b.text()
+    b.click()
+    assert op.cutting.rpm == 24000
+    win.undo()
+    assert ws.job.operation(op.id).cutting.rpm == 30000

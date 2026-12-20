@@ -61,6 +61,7 @@ The mill's LinuxCNC tool table is the only tool list. On Windows use **Load tool
 | Corners a larger tool left | Pocket › **Rest: previous tool diameter** |
 | Deep pocket at a light load (adaptive) | Pocket › **Clearing: adaptive**. Set **Adaptive load** (radial width, default 10% of the tool, about 37°) and, if needed, **Engagement limit** (blank = 1.5 × target). Leave **Depth per pass** blank to cut the full depth in one level. The Findings list shows the measured maximum engagement and which engine ran. With the C++ core a 3 in pocket takes about 1 s; without it (Python engine) about 9 s |
 | Keep toolpaths together | Select them › **Group these N toolpaths**. **Keep together (lock)** keeps them in order on each blank |
+| Fix a finding | Select it in **Findings**: up to three buttons appear beside it. Some make the exact change they name (*Set spindle to 24000 rpm*, *Cut in passes of 0.1250 in*, *Add rest toolpath with T3*, *Use suggested speed and feeds*) as one undo step; others take you to the field to change (*Change tool*, *Edit Bottom Z*) or open the tool table, material or hole wizard |
 | Reuse settings | **Save as template...**, then **+ Toolpath › From template**. Templates never carry dimensions |
 | Merge another job | **Append** |
 
