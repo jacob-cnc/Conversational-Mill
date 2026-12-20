@@ -444,7 +444,7 @@ class Viewport(QWidget):
             q.end()
             self._faint = (key, img)
         p.drawImage(0, 0, self._faint[1])
-        dkey = (cam, id(tl))
+        dkey = (cam, id(tl), id(self.strokes))
         if self._done is None or self._done[0] != dkey or self._done[2] > idx:
             self._done = [dkey, self._layer(), 0]
         if self._done[2] < idx:
@@ -472,8 +472,13 @@ class Viewport(QWidget):
                     pen.setStyle(Qt.DashLine)
                 p.setPen(pen)
                 p.drawPolyline(QPolygonF(run))
+        tl = self.playback[0] if self.playback else None
+        shown = set(self.strokes)                # the Preview scope (all, selected, through)
         for s in steps:
             if s.kind in ("tool_change", "dwell"):
+                continue
+            if tl is not None and 0 <= s.occ < len(tl.occurrences) \
+                    and tl.occurrences[s.occ].op_id not in shown:
                 continue
             a = self.pt(*s.p0)
             if s.kind != kind or not run or (run[-1] - a).manhattanLength() > 0.5:

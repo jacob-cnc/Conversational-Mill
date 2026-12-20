@@ -5,7 +5,8 @@ shaded in every view (simulation/render.py). The simulation runs off the GUI thr
 from __future__ import annotations
 
 from PyQt5.QtCore import QObject, QRunnable, QThreadPool, Qt, pyqtSignal
-from PyQt5.QtWidgets import QCheckBox, QComboBox, QHBoxLayout, QLabel, QSlider, QWidget
+from PyQt5.QtWidgets import (QCheckBox, QComboBox, QHBoxLayout, QLabel, QPushButton, QSlider,
+                             QWidget)
 
 from convmill.simulation import material as M
 
@@ -32,6 +33,7 @@ class MaterialBar(QWidget):
 
     image = pyqtSignal(object)                  # (height map, present, grid) or None
     status = pyqtSignal(str)
+    fit_stock = pyqtSignal()                    # "Stock from geometry" pressed
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -52,7 +54,14 @@ class MaterialBar(QWidget):
         row.addWidget(self.toggle)
         row.addWidget(self.blank)
         row.addWidget(self.slider)
+        self.fit = QPushButton("Stock from geometry")
+        self.fit.setProperty("inspectKey", "stock_fit")
+        self.fit.setToolTip("Simulate a block around the drawn geometry (0.1 in each side). "
+                            "Check its Top Z and Bottom Z in Setup")
+        self.fit.setVisible(False)
+        self.fit.clicked.connect(self.fit_stock)
         row.addWidget(self.info, 1)
+        row.addWidget(self.fit)
         self.result = None
         self.pool = QThreadPool(self)
         self.pool.setMaxThreadCount(1)
@@ -83,6 +92,7 @@ class MaterialBar(QWidget):
             self.result = None
             self.slider.setEnabled(False)
             self.blank.setVisible(False)
+            self.fit.setVisible(False)
             self.info.setText("")
             self.image.emit(None)
 
@@ -98,6 +108,8 @@ class MaterialBar(QWidget):
         if token != self.token or not self.on:
             return
         self.result = res
+        no_stock = bool(res.notes) and res.notes[0].startswith("No stock defined")
+        self.fit.setVisible(no_stock and not res.blanks)
         if not res.blanks:
             self.slider.setEnabled(False)
             self.info.setText(" ".join(res.notes))

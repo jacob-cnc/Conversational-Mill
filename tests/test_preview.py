@@ -76,3 +76,20 @@ def test_stock_picture_shows_walls_in_iso():
     # raw stock draws too (z None)
     raw = R.render(None, b.present, g, 200, 150, -35, 32, 35, (0.9, 0.2))
     assert raw[..., 3].sum() > 0
+
+
+def test_stock_from_geometry_fits_the_drawn_parts():
+    from convmill.app import edits
+    from convmill.core.model import Job
+    job = Job.new()
+    assert not edits.fit_stock(job)                      # nothing drawn yet
+    f = edits.add_feature(job, "rectangle")
+    f.params.width, f.params.height = 2.0, 1.0           # centred on 0, 0
+    op = edits.add_operation(job, "pocket", [f.id])
+    op.heights.surface_z = 0.1
+    assert edits.fit_stock(job)
+    st = job.stock
+    assert st.enabled and st.shape == "block"
+    assert (round(st.x_min, 6), round(st.x_max, 6)) == (-1.1, 1.1)
+    assert (round(st.y_min, 6), round(st.y_max, 6)) == (-0.6, 0.6)
+    assert st.top_z == 0.1 and st.bottom_z < st.top_z

@@ -214,6 +214,7 @@ class MainWindow(QMainWindow):
         ct.addWidget(views)
         self.material = MaterialBar()
         self.material.image.connect(self._material_image)
+        self.material.fit_stock.connect(self.stock_from_geometry)
         ct.addWidget(self.material)
         from convmill.gui.playback_bar import PlaybackBar
         self.playback = PlaybackBar()
@@ -419,6 +420,22 @@ class MainWindow(QMainWindow):
         self.viewport.set_content(pattern.expand(self.ws.job, self.ws.job.features), shown, self.sel_ops, self.sel_features,
                                   label)
         self.viewport.set_side_hint(self._side_hint())
+
+    def stock_from_geometry(self):
+        self.ws.checkpoint()
+        if not edits.fit_stock(self.ws.job):
+            self.ws.discard_checkpoint()
+            self.statusBar().showMessage("Draw some geometry first: the stock is fitted "
+                                         "around it.", 8000)
+            return
+        self.left.setCurrentWidget(self.setup)
+        self.edited()
+        st = self.ws.job.stock
+        from convmill.core.units import fmt
+        u = self.ws.job.display_units
+        self.statusBar().showMessage(
+            f"Stock: block around the geometry, Top Z {fmt(st.top_z, 'length', u)}, Bottom Z "
+            f"{fmt(st.bottom_z, 'length', u)}. Check both in Setup.", 12000)
 
     # -- move-by-move playback --------------------------------------------------
     def _material_image(self, state):

@@ -346,6 +346,7 @@
   "main.playback.b_prev_op": 77,
   "main.playback.info": 78,
   "main.playback.slider": 79,
-  "main.playback.speed": 80
+  "main.playback.speed": 80,
+  "main.material.fit": 81
  }
 }
