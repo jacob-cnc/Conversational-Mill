@@ -121,7 +121,7 @@ The lathe review found a real bug: changing the view unit re-parsed typed drafts
 
 1. Timestamp: **drop it** from the NGC.
 2. Tool change: **yes**, announce the tool before each `M6`.
-3. Program end: follow the LinuxCNC docs. The G-code thread kept `M2`, which the docs allow.
+3. Program end: follow the LinuxCNC docs. LinuxCNC 2.9 treats `M2` and `M30` the same (apart from pallet shuttle) and makes `%` optional, so the mill keeps `M2` without `%`.
 4. Structured tool lines: not asked yet. Still open.
 5. Rapid through stock: **block output** and recommend a specific parameter fix.
 6. Project envelope: adopt it only if it maps cleanly to milling. The UX thread found that it doesn't, so the mill keeps its own format.
