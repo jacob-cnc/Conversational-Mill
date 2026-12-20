@@ -9,7 +9,11 @@ from __future__ import annotations
 
 from PyQt5.QtWidgets import QPushButton, QWidget
 
+from PyQt5.QtCore import Qt
+
 from convmill.assist import fixes as F
+
+ROLE = Qt.UserRole                                   # FindingsPanel's item data role
 
 
 class FindingFixes:
@@ -40,6 +44,16 @@ class FindingFixes:
                 b.setVisible(True)
             else:
                 b.setVisible(False)
+
+    def select_first_blocking(self) -> bool:
+        """Select the first error or open approval so its fix buttons show."""
+        tree = self.win.findings_panel.tree
+        for i in range(tree.topLevelItemCount()):
+            f = tree.topLevelItem(i).data(0, ROLE)
+            if f is not None and f.blocking:
+                tree.setCurrentItem(tree.topLevelItem(i))
+                return True
+        return False
 
     def _run(self, i):
         if i >= len(self.current):
@@ -76,6 +90,26 @@ def focus_field(root: QWidget, key: str) -> bool:
                 child.selectAll()
             return True
     return False
+
+
+def blocked_before_generate(win) -> bool:
+    """Before Generate asks to save or for a file: if anything blocks output,
+    list it, show Findings and select the first one (with its fix buttons)."""
+    from PyQt5.QtWidgets import QMessageBox
+    _plan, findings = win.ws.check()
+    blocking = [f for f in findings if f.blocking]
+    if not blocking:
+        return False
+    win.findings_panel.fill(findings)
+    win.bottom.setCurrentWidget(win.findings_panel)
+    win.finding_fixes.select_first_blocking()
+    more = f"\n...and {len(blocking) - 10} more" if len(blocking) > 10 else ""
+    QMessageBox.information(
+        win, "Generate program",
+        f"{len(blocking)} item(s) must be fixed or accepted before a program can be "
+        "written. The first is selected in Findings, with buttons to fix it:\n\n"
+        + "\n".join(f"- {f.message}" for f in blocking[:10]) + more)
+    return True
 
 
 def attach(win) -> FindingFixes:

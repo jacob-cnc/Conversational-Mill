@@ -1290,6 +1290,9 @@ class MainWindow(QMainWindow):
             self._show_inspector(keep_scroll=True)
 
     def generate(self):
+        from convmill.gui.finding_fixes import blocked_before_generate
+        if blocked_before_generate(self):             # say what blocks before any file dialog
+            return
         if self.ws.dirty or not self.ws.path:
             r = QMessageBox.question(
                 self, "Generate program",
@@ -1315,6 +1318,7 @@ class MainWindow(QMainWindow):
                 QMessageBox.warning(self, "Generate program",
                                     f"Resolve or accept these first:\n\n{text}")
                 self.bottom.setCurrentWidget(self.findings_panel)
+                self.finding_fixes.select_first_blocking()
                 return
             except OutputConflict as e:
                 box = QMessageBox(QMessageBox.Warning, "Program exists", str(e), parent=self)
