@@ -12,6 +12,7 @@ from typing import Optional
 from convmill.core import digest
 from convmill.core.model import Job
 from convmill.geometry.features import GeometryIncomplete, shape_of
+from convmill.planning import cutdata
 from convmill.planning.pipeline import ProgramPlan, serial_assignments
 from convmill.planning.schedule import reordered
 from convmill.profiles.profile import MachineProfile
@@ -60,6 +61,10 @@ def validate(job: Job, profile: Optional[MachineProfile], tools: Optional[ToolSn
                         "toolpaths are not verified. Spindle and work offset are "
                         "restated after it."))
 
+    machining = [o for o in job.operations if o.enabled and not o.is_event]
+    if machining and cutdata.material(job.material) is None:
+        add(Finding(INFO, "no_material", "Choose the workpiece material in the job setup to "
+                                         "check speeds and feeds against it"))
     for op in job.operations:
         if not op.enabled:
             continue
@@ -164,3 +169,19 @@ def _op_rules(job, op, profile, tools, plan, add) -> None:
     if profile is not None and ctx.bottom_z < profile.travel.z_min - profile.travel.z_max - 1e-9:
         add(Finding(WARNING, "z_travel", f"{name}: Bottom Z is deeper than the machine's "
                                          "total Z travel", oid))
+    _cut_data_rules(job, op, ctx, profile, add)
+
+
+def _cut_data_rules(job, op, ctx, profile, add) -> None:
+    """Entered speeds and feeds against the workpiece material (warnings only:
+    the operator's values stay authoritative)."""
+    if ctx.tool is None or not ctx.rpm:
+        return
+    a = cutdata.assess(job.material, ctx.tool, op.kind, op.params, ctx.rpm,
+                       ctx.feed_xy, ctx.feed_plunge)
+    if a is None or not a.problems:
+        return
+    s = cutdata.suggest(job.material, ctx.tool, op.kind, op.params, profile)
+    hint = f" Suggested start: {s.summary()}." if s else ""
+    for code, text in a.problems:
+        add(Finding(WARNING, code, f"{op.name}: T{op.tool} {text}.{hint}", op.id))
