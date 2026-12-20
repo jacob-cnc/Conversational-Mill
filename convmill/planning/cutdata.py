@@ -159,6 +159,15 @@ class Suggestion:
         return ", ".join(parts)
 
 
+PECK_FACTOR = {"stainless_steel": 0.3, "mild_steel": 0.5, "brass": 0.75}
+
+
+def peck_depth(material_id: Optional[str], d: float) -> float:
+    """A starting peck for a hole deeper than three diameters: one diameter
+    in soft, free-cutting material, less in steels that pack chips."""
+    return round(d * PECK_FACTOR.get(material_id or "", 1.0), 4)
+
+
 def tool_material(tool) -> str:
     return "HSS" if tool is not None and tool.kind in HSS_KINDS else "carbide"
 

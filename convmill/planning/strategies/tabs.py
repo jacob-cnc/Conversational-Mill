@@ -89,10 +89,11 @@ def pieces(path: Path, cuts: list) -> list:
 
 
 def follow_with_tabs(b, path: Path, cuts: list, z: float, tab_top: float, *, f: float,
-                     plunge: float, purpose: str) -> None:
+                     plunge: float, purpose: str, edge=None) -> None:
     """Follow ``path`` at ``z``, climbing to ``tab_top`` over each span."""
+    from convmill.planning.builder import edge_feed
     if not cuts or z >= tab_top - 1e-9:
-        b.follow(path, f=f, purpose=purpose)
+        b.follow(path, f=f, purpose=purpose, edge=edge)
         return
     for segs, on_tab in pieces(path, cuts):
         if on_tab:
@@ -101,7 +102,8 @@ def follow_with_tabs(b, path: Path, cuts: list, z: float, tab_top: float, *, f: 
             if isinstance(seg, Line):
                 b.feed(seg.x1, seg.y1, f=f, purpose=TAB if on_tab else purpose)
             else:
-                b.arc(seg, f=f, purpose=TAB if on_tab else purpose)
+                b.arc(seg, f=edge_feed(seg, f, *edge) if edge else f,
+                      purpose=TAB if on_tab else purpose)
         if on_tab:
             b.feed(z=z, f=plunge, purpose=TAB)
 
