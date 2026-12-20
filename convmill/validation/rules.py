@@ -55,6 +55,7 @@ def validate(job: Job, profile: Optional[MachineProfile], tools: Optional[ToolSn
         for oid, rows in serial_assignments(plan).items():
             text = ", ".join(f"{wo} {' / '.join(t)}" for wo, t in rows)
             add(Finding(INFO, "serials", f"{job.operation(oid).name} serial numbers: {text}", oid))
+        _stock_rules(plan, add)
         if plan.unverified_after is not None:
             add(Finding(WARNING, "custom_block",
                         "Custom G-code is written verbatim; its effects on later "
@@ -187,3 +188,20 @@ def _cut_data_rules(job, op, ctx, profile, add) -> None:
     hint = f" Suggested start: {s.summary()}." if s else ""
     for code, text in a.problems:
         add(Finding(WARNING, code, f"{op.name}: T{op.tool} {text}.{hint}", op.id))
+
+
+def _stock_rules(plan, add) -> None:
+    """A rapid through stock or a move into a fixture blocks output (Jacob,
+    2026-12-20), with the specific parameter change that clears it. Only
+    when material simulation is on and available; the height map is
+    illustrative, so passing this never proves clearance."""
+    if plan.partial or not getattr(plan.job.stock, "enabled", False):
+        return
+    try:
+        from convmill.simulation.material import stock_collisions
+    except ImportError:
+        return
+    for c in stock_collisions(plan):
+        blanks = ", ".join(getattr(c, "work_offsets", None) or [c.work_offset])
+        code = "rapid_in_stock" if c.kind == "rapid_in_stock" else "fixture_collision"
+        add(Finding(ERROR, code, f"{c.fix} ({blanks})", c.op_id or "job"))

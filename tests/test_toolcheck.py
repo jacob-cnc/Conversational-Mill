@@ -103,3 +103,32 @@ def test_wide_helix_leaves_a_core():
     ws = bracket()
     op(ws, "Bearing pocket").params.helix_diameter = 0.3
     assert "helix_core" in codes(ws, "Bearing pocket")
+
+
+def test_stock_collisions_block_output(monkeypatch):
+    import sys
+    import types
+    from dataclasses import dataclass, field
+
+    @dataclass
+    class Hit:
+        kind: str
+        op_id: str
+        work_offset: str
+        fix: str
+        work_offsets: list = field(default_factory=list)
+
+    ws = bracket()
+    pocket = op(ws, "Bearing pocket")
+    fake = types.ModuleType("convmill.simulation.material")
+    fake.stock_collisions = lambda plan, clearance=None: [
+        Hit("rapid_in_stock", pocket.id, "G54", "Bearing pocket: Set Surface Z to 0.1500",
+            ["G54", "G55"])]
+    monkeypatch.setitem(sys.modules, "convmill.simulation.material", fake)
+    _, findings = ws.check()
+    assert not [f for f in findings if f.code == "rapid_in_stock"]     # stock off: no check
+    ws.job.stock.enabled = True
+    _, findings = ws.check()
+    hit = next(f for f in findings if f.code == "rapid_in_stock")
+    assert hit.blocking and hit.subject == pocket.id
+    assert "Set Surface Z to 0.1500 (G54, G55)" in hit.message
