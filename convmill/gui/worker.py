@@ -75,5 +75,11 @@ class Planner(QObject):
             return                                # stale: a newer edit is planning
         self.ready.emit(*result)
 
+    def cancel(self) -> None:
+        """Stop the plan in progress and ignore any result still to come."""
+        self.token += 1
+        if self._cancel is not None:
+            self._cancel.set()
+
     def wait(self, ms: int = 5000) -> None:
         self.pool.waitForDone(ms)

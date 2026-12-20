@@ -1775,7 +1775,9 @@ class MainWindow(QMainWindow):
         self.settings.setValue("geometry", self.saveGeometry())
         self.settings.setValue("split", self.split.saveState())
         self.settings.setValue("centre", self.centre.saveState())
-        self.planner.wait(2000)
+        self.planner.cancel()
+        self.planner.wait(10000)         # no worker may outlive the window
+        self.material.shutdown()
         if self.link is not None:
             self.link.stop()
         e.accept()

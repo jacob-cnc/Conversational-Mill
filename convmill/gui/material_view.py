@@ -98,6 +98,12 @@ class MaterialBar(QWidget):
             self.info.setText("")
             self.image.emit(None)
 
+    def shutdown(self, ms: int = 10000) -> None:
+        """Drop any result still to come and wait for the simulation thread,
+        so it never outlives the window."""
+        self.token += 1
+        self.pool.waitForDone(ms)
+
     def _start(self):
         if self._plan is None:
             self.info.setText("Waiting for the plan...")
