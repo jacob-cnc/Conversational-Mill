@@ -122,8 +122,8 @@ The lathe review found a real bug: changing the view unit re-parsed typed drafts
 1. Timestamp: **drop it** from the NGC.
 2. Tool change: **yes**, announce the tool before each `M6`.
 3. Program end: follow the LinuxCNC docs. LinuxCNC 2.9 treats `M2` and `M30` the same (apart from pallet shuttle) and makes `%` optional, so the mill keeps `M2` without `%`.
-4. Structured tool lines: not asked yet. Still open.
+4. Structured tool lines: **yes**, optional `CAM_TOOL_V1` lines, advisory only (the controller never gates on them).
 5. Rapid through stock: **block output** and recommend a specific parameter fix.
 6. Project envelope: adopt it only if it maps cleanly to milling. The UX thread found that it doesn't, so the mill keeps its own format.
 
-These are being built in PRs 5 and 6.
+These are being built in PRs 5 and 6 (tool lines in PR 5).
