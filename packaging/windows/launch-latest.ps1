@@ -1,0 +1,101 @@
+# Conversational Mill, latest build (Jacob's Windows PC, offline programming).
+#
+# Each start: fetch the newest commit of one branch from GitHub (public repo,
+# no sign-in), refresh a private Python environment when the pinned
+# requirements change, then open the app from that source. Offline or on a
+# GitHub error it opens the copy it already has. Nothing here touches the
+# installed bundle in Downloads, the lathe, or any other program.
+#
+#   Folder:  %LOCALAPPDATA%\ConversationalMill\latest   (src, venv, update.log)
+#   Branch:  branch.txt in that folder (one line), else the -Branch argument
+#
+# Install: packaging\windows\install-latest.ps1 (copies this script there and
+# makes the desktop shortcut). The title bar shows the revision it runs.
+
+param(
+    [string]$Branch = "claude/project-thread-ar1gjp",
+    [string]$Repo = "https://github.com/jacob-cnc/Conversational-Mill.git"
+)
+
+$ErrorActionPreference = "Stop"
+$Root = Join-Path $env:LOCALAPPDATA "ConversationalMill\latest"
+$Src = Join-Path $Root "src"
+$Venv = Join-Path $Root "venv"
+$Log = Join-Path $Root "update.log"
+New-Item -ItemType Directory -Force -Path $Root | Out-Null
+$BranchFile = Join-Path $Root "branch.txt"
+if (Test-Path $BranchFile) {
+    $b = (Get-Content $BranchFile -TotalCount 1).Trim()
+    if ($b) { $Branch = $b }
+}
+
+function Say($text) {
+    $line = "$(Get-Date -Format s)  $text"
+    Write-Host $text
+    Add-Content -Path $Log -Value $line
+}
+
+function Fail($text) {
+    Say "ERROR: $text"
+    Add-Type -AssemblyName PresentationFramework
+    [System.Windows.MessageBox]::Show("$text`n`nDetails: $Log", "Conversational Mill (latest)") | Out-Null
+    exit 1
+}
+
+$host.UI.RawUI.WindowTitle = "Conversational Mill - checking for updates"
+Say "Branch $Branch"
+
+$git = Get-Command git -ErrorAction SilentlyContinue
+if (-not $git) { Fail "Git for Windows is needed to fetch the latest build (https://git-scm.com)." }
+
+# 1. Source: a private clone of one branch, reset to the newest commit.
+$updated = $false
+if (-not (Test-Path (Join-Path $Src ".git"))) {
+    Say "First start: downloading the source..."
+    & git clone --quiet --depth 50 --branch $Branch --single-branch $Repo $Src 2>&1 | ForEach-Object { Say $_ }
+    if ($LASTEXITCODE -ne 0) { Fail "Could not download the source from GitHub (offline?)." }
+    $updated = $true
+} else {
+    $before = (& git -C $Src rev-parse HEAD).Trim()
+    & git -C $Src fetch --quiet --depth 50 origin $Branch 2>&1 | ForEach-Object { Say $_ }
+    if ($LASTEXITCODE -eq 0) {
+        & git -C $Src checkout --quiet --force -B latest FETCH_HEAD 2>&1 | ForEach-Object { Say $_ }
+        & git -C $Src clean --quiet -fdx -e convmill/BUILD 2>&1 | Out-Null
+        $after = (& git -C $Src rev-parse HEAD).Trim()
+        $updated = $before -ne $after
+        if ($updated) { Say "Updated $($before.Substring(0,7)) -> $($after.Substring(0,7))" }
+        else { Say "Up to date ($($after.Substring(0,7)))" }
+    } else {
+        Say "Could not reach GitHub; opening the copy already here."
+    }
+}
+
+# 2. Python environment (Python 3.13, as the bundle and the mill PC use).
+$py = Join-Path $Venv "Scripts\python.exe"
+if (-not (Test-Path $py)) {
+    Say "Creating the Python environment..."
+    $launcher = Get-Command py -ErrorAction SilentlyContinue
+    if ($launcher) { & py -3.13 -m venv $Venv } else { & python -m venv $Venv }
+    if (-not (Test-Path $py)) { Fail "Python 3.13 is needed (https://www.python.org/downloads/)." }
+}
+$req = Join-Path $Src "packaging\requirements-windows.txt"
+$want = (Get-FileHash $req -Algorithm SHA256).Hash
+$stamp = Join-Path $Venv "requirements.sha256"
+$have = if (Test-Path $stamp) { (Get-Content $stamp -TotalCount 1).Trim() } else { "" }
+if ($want -ne $have) {
+    Say "Installing the app's Python packages (first start or new versions)..."
+    $pins = Get-Content $req | Where-Object { $_ -match '^\s*[A-Za-z]' -and $_ -notmatch '^\s*pyinstaller' }
+    & $py -m pip install --quiet --disable-pip-version-check @pins numpy 2>&1 | ForEach-Object { Say $_ }
+    if ($LASTEXITCODE -ne 0) { Fail "Installing the Python packages failed." }
+    Set-Content -Path $stamp -Value $want
+}
+
+# 3. Revision stamp for the title bar and `convmill doctor`.
+$rev = (& git -C $Src log -1 --format="%h %cs").Trim()
+Set-Content -NoNewline -Encoding ascii -Path (Join-Path $Src "convmill\BUILD") -Value "$rev $Branch"
+Say "Opening Conversational Mill $rev"
+
+# 4. Open the app without a console window, passing any file given (a job).
+$pyw = Join-Path $Venv "Scripts\pythonw.exe"
+$appArgs = @("-m", "convmill") + $args
+Start-Process -FilePath $pyw -ArgumentList $appArgs -WorkingDirectory $Src
