@@ -90,7 +90,9 @@ class MainWindow(QMainWindow):
 
         self.a_new = act("New", self.new_job, "Ctrl+N")
         self.a_open = act("Open", self.open_job, "Ctrl+O")
-        self.a_save = act("Save", self.save_job, "Ctrl+S")
+        self.a_save = act("Save", self.save_job, "Ctrl+S",
+                         tip="Save the job (.json) and its program (.ngc), "
+                             "over the files already there")
         self.a_save_as = act("Save As", self.save_job_as, "Ctrl+Shift+S")
         self.a_undo = act("Undo", self.undo, "Ctrl+Z")
         self.a_redo = act("Redo", self.redo, "Ctrl+Y")
@@ -154,9 +156,10 @@ class MainWindow(QMainWindow):
         self.profile_box.setMinimumWidth(150)
         self.profile_box.currentIndexChanged.connect(self._profile_changed)
         tb.addWidget(self.profile_box)
-        self.a_tools = act("Load tool table", self.load_tools,
-                           tip="Read an offline copy of the mill's LinuxCNC tool table")
+        self.a_tools = act("Tool table...", self.load_tools,
+                           tip="Load tool table: read an offline copy of the mill's LinuxCNC tool table")
         tb.addAction(self.a_tools)
+        tb.widgetForAction(self.a_tools).setProperty("inspectKey", "load_tool_table")
         tb.addSeparator()
         tb.addWidget(QLabel(" Preview "))
         self.scope_box = QComboBox()
@@ -173,7 +176,9 @@ class MainWindow(QMainWindow):
                               "to review the program; it never loads or starts it.")
         self.a_send.setEnabled(False)
         tb.addAction(self.a_send)
-        self.a_generate = act("Generate program", self.generate, "Ctrl+G")
+        self.a_generate = act("Generate program", self.generate, "Ctrl+G",
+                              tip="Post the program and show it in Program output "
+                                  "(writes nothing; Save writes the job and program)")
         tb.addAction(self.a_generate)
         btn = tb.widgetForAction(self.a_generate)
         if isinstance(btn, QToolButton):
@@ -530,16 +535,16 @@ class MainWindow(QMainWindow):
         self._highlight_output(step.occ)
 
     def _output_current(self):
-        """job.generated when the Program output shown is this job's
-        current program, else None (no misleading links to stale text)."""
-        gen = self.ws.job.generated or {}
-        if not gen or not self.output_view.toPlainText():
+        """The program shown in Program output (its move_lines/line_map)
+        when it is this job's current program, else None (no misleading
+        links to stale text)."""
+        shown = getattr(self, "_shown_output", None)
+        if not shown or not self.output_view.toPlainText():
             return None
         from convmill.core import digest
-        if gen.get("input_identity") != digest.job_identity(self.ws.job) \
-                or gen.get("output_digest") != getattr(self, "_output_digest", None):
+        if shown["identity"] != digest.job_identity(self.ws.job):
             return None
-        return gen
+        return shown
 
     def _highlight_output(self, occ):
         """Select the posted line of the move being played (when the post
@@ -566,7 +571,7 @@ class MainWindow(QMainWindow):
             if entry is None:
                 return
             first, last = int(entry["first_line"]), int(entry["last_line"])
-        key = (first, last, gen.get("output_digest"))
+        key = (first, last, gen.get("digest"))
         if getattr(self, "_out_shown", None) == key:
             return
         self._out_shown = key
@@ -1444,18 +1449,14 @@ class MainWindow(QMainWindow):
         self._adopt(ws)
 
     def save_job(self) -> bool:
+        """Save: the job file and its program, over the files already there."""
         if not self.ws.path or self.ws.report.read_only:
             return self.save_job_as()
-        try:
-            self.ws.save()
-        except OSError as e:
-            QMessageBox.warning(self, "Save", str(e))
-            return False
-        self.statusBar().showMessage(f"Saved {self.ws.path}", 4000)
-        self._title()
-        return True
+        return self._save_pair(self.ws.path, self._program_path(self.ws.path))
 
     def save_job_as(self) -> bool:
+        """Save As: pick the job file, then the program file (each can get
+        its own name; cancelling the second saves the job only)."""
         start = self.ws.path or self.ws.origin or \
             os.path.join(self._dir(), f"{self.ws.job.name}.json")
         path, _ = QFileDialog.getSaveFileName(self, "Save job as", start,
@@ -1464,12 +1465,49 @@ class MainWindow(QMainWindow):
             return False
         if not path.lower().endswith(".json"):
             path += ".json"
+        units = self.ws.job.display_units
+        ngc, _ = QFileDialog.getSaveFileName(
+            self, f"Save program as ({units})", os.path.splitext(path)[0] + ".ngc",
+            "LinuxCNC program (*.ngc)")
+        if ngc and not ngc.lower().endswith(".ngc"):
+            ngc += ".ngc"
+        ok = self._save_pair(path, ngc or None)
+        if ok:
+            self.settings.setValue("last_dir", os.path.dirname(path))
+        return ok
+
+    def _program_path(self, job_path: str) -> str:
+        """Where Save writes the program: where this job last wrote it, else
+        next to the job file with the same name."""
+        gen = self.ws.job.generated or {}
+        return gen.get("path") or os.path.splitext(job_path)[0] + ".ngc"
+
+    def _save_pair(self, job_path: str, ngc_path) -> bool:
+        """Write the program (when one is wanted and nothing blocks it), then
+        the job file, so the job records the program it matches."""
+        units = self.ws.job.display_units
+        note = ""
+        if ngc_path:
+            try:
+                if not self.ws.program_written(ngc_path, units):
+                    res = self.ws.generate(ngc_path, units, overwrite=True)
+                    self._show_output(res.text, res.digest)
+                note = f" and {os.path.basename(ngc_path)}"
+            except GenerationBlocked as e:
+                n = len(e.findings)
+                note = (f"; program not written: {n} finding{'' if n == 1 else 's'} "
+                        "block it (see Findings)" if n else
+                        "; program not written: no post for this machine")
+                self.bottom.setCurrentWidget(self.findings_panel)
+            except OSError as e:
+                QMessageBox.warning(self, "Save program", str(e))
+                note = "; program not written"
         try:
-            self.ws.save(path)
+            self.ws.save(job_path)
         except OSError as e:
             QMessageBox.warning(self, "Save", str(e))
             return False
-        self.settings.setValue("last_dir", os.path.dirname(path))
+        self.statusBar().showMessage(f"Saved {os.path.basename(job_path)}{note}", 8000)
         self._title()
         return True
 
@@ -1493,58 +1531,45 @@ class MainWindow(QMainWindow):
             self._show_inspector(keep_scroll=True)
 
     def generate(self):
-        if self.ws.dirty or not self.ws.path:
-            r = QMessageBox.question(
-                self, "Generate program",
-                "Save the job first so the program and job file stay a matching pair?",
-                QMessageBox.Save | QMessageBox.Cancel)
-            if r != QMessageBox.Save or not self.save_job():
-                return
+        """Post the program and show it in Program output. Writes nothing:
+        Save writes the job and this program together."""
         units = self.ws.job.display_units
-        default = (self.ws.job.generated or {}).get("path") or \
-            os.path.splitext(self.ws.path)[0] + ".ngc"
-        path, _ = QFileDialog.getSaveFileName(self, f"Generate program ({units})", default,
-                                              "LinuxCNC program (*.ngc)",
-                                              options=QFileDialog.DontConfirmOverwrite)
-        if not path:
+        try:
+            plan, res = self.ws.post_program(units)
+        except GenerationBlocked as e:
+            text = "\n".join(f"- {f.message}" for f in e.findings[:12]) or "No post available"
+            QMessageBox.warning(self, "Generate program",
+                                f"Resolve or accept these first:\n\n{text}")
+            self.bottom.setCurrentWidget(self.findings_panel)
             return
-        overwrite = False
-        while True:
-            try:
-                res = self.ws.generate(path, units, overwrite=overwrite)
-                break
-            except GenerationBlocked as e:
-                text = "\n".join(f"- {f.message}" for f in e.findings[:12]) or "No post available"
-                QMessageBox.warning(self, "Generate program",
-                                    f"Resolve or accept these first:\n\n{text}")
-                self.bottom.setCurrentWidget(self.findings_panel)
-                return
-            except OutputConflict as e:
-                box = QMessageBox(QMessageBox.Warning, "Program exists", str(e), parent=self)
-                save_as = box.addButton("Save As...", QMessageBox.AcceptRole)
-                over = box.addButton("Overwrite", QMessageBox.DestructiveRole)
-                box.addButton(QMessageBox.Cancel)
-                box.exec_()
-                if box.clickedButton() is over:
-                    overwrite = True
-                    continue
-                if box.clickedButton() is save_as:
-                    path, _ = QFileDialog.getSaveFileName(self, "Save program as", path,
-                                                          "LinuxCNC program (*.ngc)")
-                    if not path:
-                        return
-                    continue
-                return
-        self.ws.save()
-        self._output_digest = res.digest
+        from convmill.core import digest
+        self._show_output(res.text, digest.sha256(res.text.encode("utf-8")),
+                          getattr(res, "move_lines", None), res.line_map)
+        m, s = divmod(int(plan.seconds), 60)
+        where = os.path.basename(self._program_path(self.ws.path)) if self.ws.path else \
+            "the job and program"
+        self.statusBar().showMessage(
+            f"Program ready · {units} · est. {m}:{s:02d} · not written yet: Save writes "
+            f"{where}", 10000)
+        self._title()
+
+    def _show_output(self, text, out_digest, move_lines=None, line_map=None):
+        """Show a posted program and remember what it belongs to, so
+        playback links to it only while the job is unchanged."""
+        from convmill.core import digest
+        gen = self.ws.job.generated or {}
+        if move_lines is None and gen.get("output_digest") == out_digest:
+            move_lines, line_map = gen.get("move_lines"), gen.get("line_map")
+        self._shown_output = {"identity": digest.job_identity(self.ws.job),
+                              "digest": out_digest, "move_lines": move_lines,
+                              "line_map": line_map}
+        self._out_shown = None
         self._jumping = True
-        self.output_view.setPlainText(res.text)
+        self.output_view.setPlainText(text)
         self._jumping = False
         self.bottom.setCurrentWidget(self.output_view)
-        m, s = divmod(int(res.plan.seconds), 60)
-        self.statusBar().showMessage(
-            f"Wrote {res.path} · revision {res.revision} · {res.units} · est. {m}:{s:02d}", 10000)
-        self._title()
+        self._highlight_output(self.playback.current()[1].occ
+                               if self.playback.active else -1)
 
     # -- live link to the mill (Send to Edit) ----------------------------------
     def _link_state(self, state: str, detail: str):

@@ -140,9 +140,11 @@ def test_program_output_and_playback_follow_each_other(tmp_path, monkeypatch):
     from PyQt5.QtWidgets import QFileDialog, QMessageBox
     from convmill.app.workspace import Workspace
     win = _window(Workspace())
-    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.Save)
-    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *a, **k: (
-        str(tmp_path / ("b.json" if "job" in a[1].lower() else "b.ngc")), ""))
+    asked = []
+    monkeypatch.setattr(QMessageBox, "question",
+                        lambda *a, **k: asked.append(a[1]) or QMessageBox.Discard)
+    monkeypatch.setattr(QFileDialog, "getSaveFileName",
+                        lambda *a, **k: asked.append(a[1]) or ("", ""))
     from PyQt5.QtTest import QTest
 
     def settle():
@@ -152,8 +154,11 @@ def test_program_output_and_playback_follow_each_other(tmp_path, monkeypatch):
         _app().processEvents()
     win.open_example("bracket.json")
     settle()
-    win.generate()
+    asked.clear()
+    win.generate()                    # Jacob: Generate asks nothing and writes nothing
     settle()
+    assert asked == [] and list(tmp_path.glob("*.ngc")) == []
+    assert win.output_view.toPlainText().startswith("%") or win.output_view.toPlainText()
     bar = win.playback
     assert bar.timeline is not None and bar.slider.isEnabled()
     bar.seek_occurrence(2)
@@ -162,7 +167,7 @@ def test_program_output_and_playback_follow_each_other(tmp_path, monkeypatch):
     sel = win.output_view.textCursor().selectedText()
     assert sel                                        # the toolpath's posted block (or line)
     # a click on a line of another toolpath's block jumps playback there
-    entry = win.ws.job.generated["line_map"][-1]
+    entry = win._output_current()["line_map"][-1]
     doc = win.output_view.document()
     cur = QTextCursor(doc.findBlockByNumber(int(entry["first_line"]) + 2))
     win.output_view.setTextCursor(cur)
@@ -177,7 +182,9 @@ def test_toolbar_fits_1920_with_generate_visible(tmp_path, monkeypatch):
     from PyQt5.QtWidgets import QToolBar
     win = _window(_bracket())
     tb = win.findChildren(QToolBar)[0]
-    assert tb.sizeHint().width() <= 1920 - 40          # room for one more menu
+    # The whole bar fits a 1920 px screen. CI's Linux fonts run ~5% wider
+    # than Windows Segoe UI, so this is the strict case.
+    assert tb.sizeHint().width() <= 1920
     btn = tb.widgetForAction(win.a_generate)
     assert btn is not None and btn.isVisible()
     assert btn.geometry().right() <= tb.width()
@@ -197,3 +204,84 @@ def test_title_shows_build_label_not_method(tmp_path, monkeypatch):
         assert callable(win._build)
     finally:
         _close(win, monkeypatch)
+
+
+def _saving_window(tmp_path, monkeypatch, answers):
+    """A bracket window whose Save dialogs answer from `answers` (title ->
+    path); returns (win, asked titles)."""
+    from PyQt5.QtWidgets import QFileDialog, QMessageBox
+    from PyQt5.QtTest import QTest
+    from convmill.app.workspace import Workspace
+    asked = []
+    win = _window(Workspace())
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.Discard)
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: asked.append(("warn", a[2])))
+
+    def dialog(*a, **k):
+        asked.append(a[1])
+        for key, path in answers.items():
+            if a[1].startswith(key):
+                return (str(path) if path else "", "")
+        return ("", "")
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", dialog)
+    win.open_example("bracket.json")
+    for _ in range(3):
+        QTest.qWait(200)
+        win.planner.wait(10000)
+    _app().processEvents()
+    return win, asked
+
+
+def test_save_writes_job_and_program_and_overwrites(tmp_path, monkeypatch):
+    """Jacob, 2026-12-20: Save writes the .ngc and .json, over the old ones."""
+    monkeypatch.setenv("CONVMILL_DATA", str(tmp_path / "data"))
+    _app()
+    job, ngc = tmp_path / "b.json", tmp_path / "b.ngc"
+    win, asked = _saving_window(tmp_path, monkeypatch,
+                                {"Save job as": job, "Save program as": ngc})
+    assert win.save_job()                            # first Save of a draft = Save As
+    assert asked == ["Save job as", "Save program as (inch)"]
+    assert job.exists() and ngc.exists()
+    first = ngc.read_text()
+    assert win.ws.job.generated["path"] == str(ngc) and not win.ws.dirty
+    # Save again with nothing changed: no dialog, program left as it is
+    asked.clear()
+    stamp = ngc.stat().st_mtime_ns
+    assert win.save_job() and asked == [] and ngc.stat().st_mtime_ns == stamp
+    # edit, Save: both overwritten without a question
+    ngc.write_text(first + "; hand edit\n")
+    win.ws.job.name = "Bracket renamed"
+    win.edited()
+    assert win.save_job() and asked == []
+    text = ngc.read_text()
+    assert "hand edit" not in text and text != first
+    assert '"Bracket renamed"' in job.read_text()
+    _close(win, monkeypatch)
+
+
+def test_save_as_takes_separate_job_and_program_names(tmp_path, monkeypatch):
+    monkeypatch.setenv("CONVMILL_DATA", str(tmp_path / "data"))
+    _app()
+    job, ngc = tmp_path / "jobs" / "plate.json", tmp_path / "progs" / "O1001.ngc"
+    job.parent.mkdir()
+    ngc.parent.mkdir()
+    win, asked = _saving_window(tmp_path, monkeypatch,
+                                {"Save job as": job, "Save program as": ngc})
+    assert win.save_job_as()
+    assert job.exists() and ngc.exists()
+    assert not (tmp_path / "jobs" / "plate.ngc").exists()
+    # later Saves keep writing the program where Save As put it
+    asked.clear()
+    win.ws.job.name = "Plate 2"
+    win.edited()
+    assert win.save_job() and asked == []
+    assert "Plate 2" in ngc.read_text()
+    # cancelling the program dialog saves the job only
+    job2 = tmp_path / "jobs" / "only.json"
+    win2_answers = {"Save job as": job2, "Save program as": None}
+    monkeypatch.setattr("PyQt5.QtWidgets.QFileDialog.getSaveFileName",
+                        lambda *a, **k: (str(win2_answers[next(
+                            k2 for k2 in win2_answers if a[1].startswith(k2))] or ""), ""))
+    assert win.save_job_as()
+    assert job2.exists() and not (tmp_path / "jobs" / "only.ngc").exists()
+    _close(win, monkeypatch)
