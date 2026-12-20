@@ -378,3 +378,55 @@ def test_a_copied_job_saves_its_program_next_to_the_copy(tmp_path, monkeypatch):
     assert win.save_job()
     assert (tmp_path / "copy" / "b.ngc").exists() and ngc.read_text() == before
     _close(win, monkeypatch)
+
+
+def test_save_state_indicator(tmp_path, monkeypatch):
+    """Jacob, 2026-12-20: a simple indicator of the program's save state."""
+    monkeypatch.setenv("CONVMILL_DATA", str(tmp_path / "data"))
+    _app()
+    job, ngc = tmp_path / "b.json", tmp_path / "b.ngc"
+    win, _asked = _saving_window(tmp_path, monkeypatch,
+                                 {"Save job as": job, "Save program as": ngc})
+    assert win.save_state() == "unsaved" and "Not saved" in win.status_saved.text()
+    assert win.save_job_as()
+    assert win.save_state() == "saved" and "b.ngc" in win.status_saved.text()
+    ngc.write_text("; edited by hand\n")
+    win._title()
+    assert win.save_state() == "job_only"
+    win.ws.job.name = "Changed"
+    win.edited()
+    assert win.save_state() == "unsaved"
+    _close(win, monkeypatch)
+
+
+def test_playback_passes_tool_changes_quickly_with_a_note(tmp_path, monkeypatch):
+    """Jacob, 2026-12-20: no tool change animation, a small note is fine."""
+    monkeypatch.setenv("CONVMILL_DATA", str(tmp_path))
+    _app()
+    from convmill.gui.playback_bar import PAUSE_WALL_S, pause_note
+    win = _window(_bracket())
+    bar = win.playback
+    tl = bar.timeline
+    i = next(k for k, s in enumerate(tl.steps) if s.kind == "tool_change")
+    s = tl.steps[i]
+    assert pause_note(tl, s).startswith("Tool change")
+    bar.seek(s.t0 + 1e-6)
+    bar.speed.setCurrentIndex(0)                      # slowest speed
+    bar._clock.start()
+    import time
+    time.sleep(PAUSE_WALL_S * 1.2)
+    bar._tick()
+    assert bar.t >= s.t1 - 1e-6                       # through the change already
+    _close(win, monkeypatch)
+
+
+def test_ticking_material_without_stock_fits_one(tmp_path, monkeypatch):
+    """The bracket example has no stock: ticking Material used to show only
+    'No stock defined'. It now fits a block around the geometry."""
+    monkeypatch.setenv("CONVMILL_DATA", str(tmp_path))
+    _app()
+    win = _window(_bracket())
+    assert not win.ws.job.stock.enabled
+    win.material.toggle.setChecked(True)
+    assert win.ws.job.stock.enabled and win.ws.can_undo
+    _close(win, monkeypatch)

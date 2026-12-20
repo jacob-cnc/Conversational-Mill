@@ -358,6 +358,7 @@
   "main.playback.slider": 79,
   "main.playback.speed": 80,
   "main.material.fit": 81,
-  "main.b_wizards": 82
+  "main.b_wizards": 82,
+  "main.status_saved": 83
  }
 }

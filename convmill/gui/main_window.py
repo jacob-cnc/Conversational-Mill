@@ -181,8 +181,14 @@ class MainWindow(QMainWindow):
         tb.addAction(self.a_tools)
         tb.widgetForAction(self.a_tools).setProperty("inspectKey", "load_tool_table")
         tb.addSeparator()
-        tb.addWidget(QLabel(" Preview "))
+        show = QLabel(" Show: ")
+        show.setToolTip("Which toolpaths the view draws")
+        show.setStyleSheet(f"color: {style.MUTED};")
+        show.setProperty("inspectKey", "preview")
+        tb.addWidget(show)
         self.scope_box = QComboBox()
+        self.scope_box.setToolTip("Which toolpaths the view draws: the whole program, "
+                                  "the selected toolpaths, or everything up to the selection")
         for key, label in SCOPES:
             self.scope_box.addItem(label, key)
         self.scope_box.setCurrentIndex(2)
@@ -254,6 +260,7 @@ class MainWindow(QMainWindow):
         self.material = MaterialBar()
         self.material.image.connect(self._material_image)
         self.material.fit_stock.connect(self.stock_from_geometry)
+        self.material.toggle.toggled.connect(self._material_ticked)
         ct.addWidget(self.material)
         from convmill.gui.playback_bar import PlaybackBar
         self.playback = PlaybackBar()
@@ -313,7 +320,10 @@ class MainWindow(QMainWindow):
 
         self.status_units = QLabel()
         self.status_hover = QLabel()
+        self.status_saved = QLabel()             # program save state, kept simple
+        self.status_saved.setProperty("inspectKey", "save_state")
         self.statusBar().addPermanentWidget(self.status_hover)
+        self.statusBar().addPermanentWidget(self.status_saved)
         self.statusBar().addPermanentWidget(self.status_units)
 
     def _menu_button(self, tb, text, menu):
@@ -376,6 +386,7 @@ class MainWindow(QMainWindow):
                             f"{__version__}{rev}")
         self.a_undo.setEnabled(self.ws.can_undo)
         self.a_redo.setEnabled(self.ws.can_redo)
+        self._show_save_state()
         tools = self.ws.tools.source if self.ws.tools else "no tool table"
         live = " (live)" if self.ws.tools and self.ws.tools.connected else ""
         mill = "mill connected" if self.link_state[0] == "connected" else "offline"
@@ -482,6 +493,12 @@ class MainWindow(QMainWindow):
         self.viewport.set_content(pattern.expand(self.ws.job, self.ws.job.features), shown, self.sel_ops, self.sel_features,
                                   label)
         self.viewport.set_side_hint(self._side_hint())
+
+    def _material_ticked(self, on):
+        """Ticking Material on a job without stock fits a block around the
+        geometry (one undo step), so the simulation starts at once."""
+        if on and not self.ws.job.stock.enabled and self.ws.job.features:
+            self.stock_from_geometry()
 
     def stock_from_geometry(self):
         self.ws.checkpoint()
@@ -1519,6 +1536,35 @@ class MainWindow(QMainWindow):
         if ok:
             self.settings.setValue("last_dir", os.path.dirname(path))
         return ok
+
+    def save_state(self) -> str:
+        """'unsaved', 'saved' (job and its current program on disk) or
+        'job_only' (job saved, program missing, blocked or out of date)."""
+        if self.ws.dirty or not self.ws.path:
+            return "unsaved"
+        try:
+            ok = self.ws.program_written(self._program_path(self.ws.path),
+                                         self.ws.job.display_units)
+        except OSError:
+            ok = False
+        return "saved" if ok else "job_only"
+
+    def _show_save_state(self):
+        state = self.save_state()
+        if state == "saved":
+            ngc = os.path.basename(self._program_path(self.ws.path))
+            text, color = f"Saved: job + {ngc}", style.ACCENT
+            tip = "The job file and its program on disk match what you see."
+        elif state == "job_only":
+            text, color = "Job saved, program not saved", style.WARN
+            tip = ("The program on disk is missing or out of date (or findings block "
+                   "it). Save writes it.")
+        else:
+            text, color = "Not saved", style.WARN
+            tip = "Changes since the last Save. Save writes the job and its program."
+        self.status_saved.setText(f"  \u25cf {text}  ")
+        self.status_saved.setStyleSheet(f"color: {color};")
+        self.status_saved.setToolTip(tip)
 
     def _program_path(self, job_path: str) -> str:
         """Where Save writes the program: where this job last wrote it, else

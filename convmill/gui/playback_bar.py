@@ -23,6 +23,20 @@ def clock(seconds: float) -> str:
     return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
 
 
+PAUSES = ("tool_change", "dwell")     # steps with no motion
+PAUSE_WALL_S = 0.5                    # wall-clock seconds each takes while playing
+
+
+def pause_note(timeline, step) -> str:
+    """A short on-screen note for a step with no motion, else ""."""
+    if step.kind == "tool_change":
+        tool = timeline.tools.get(step.occ) if step.occ >= 0 else None
+        return f"Tool change{f' to T{tool}' if tool is not None else ''}"
+    if step.kind == "dwell":
+        return f"Dwell {step.t1 - step.t0:.1f} s"
+    return ""
+
+
 class PlaybackBar(QWidget):
     moved = pyqtSignal()                     # time changed (or playback turned off)
 
@@ -193,7 +207,13 @@ class PlaybackBar(QWidget):
 
     def _tick(self):
         dt = self._clock.restart() / 1000.0
-        t = self.t + dt * (self.speed.currentData() or 1.0)
+        rate = self.speed.currentData() or 1.0
+        _i, s, _k = self.current()
+        if s.kind in PAUSES and s.t1 > s.t0:
+            # Tool changes and dwells play through in about half a second
+            # (the bar and the view still say what is happening).
+            rate = max(rate, (s.t1 - s.t0) / PAUSE_WALL_S)
+        t = self.t + dt * rate
         if t >= self.timeline.total:
             self.pause()
             t = self.timeline.total - 1e-6        # stop on the last move, still shown

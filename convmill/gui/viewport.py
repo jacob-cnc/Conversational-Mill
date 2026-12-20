@@ -538,6 +538,17 @@ class Viewport(QWidget):
         if self.playback is not None:
             tl, idx = self.playback[0], self.playback[1]
             scope = f"Playback: move {idx + 1} of {len(tl.steps)} (the faint path is still to come)"
+            from convmill.gui.playback_bar import pause_note
+            note = pause_note(tl, tl.steps[idx]) if 0 <= idx < len(tl.steps) else ""
+            if note:                              # a small note, no animation
+                f2 = QFont(f)
+                f2.setPointSizeF(11)
+                f2.setBold(True)
+                p.save()
+                p.setFont(f2)
+                p.setPen(QColor(style.ACCENT))
+                p.drawText(QRectF(0, 48, self.width(), 22), Qt.AlignHCenter, note)
+                p.restore()
         p.drawText(QRectF(12, 8, 700, 18), Qt.AlignLeft, f"{view}   {scope}".rstrip())
         p.drawText(QRectF(12, 26, 600, 18), Qt.AlignLeft,
                    "Planned path. The mill's LinuxCNC review checks the posted program.")
