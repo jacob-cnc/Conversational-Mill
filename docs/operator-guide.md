@@ -82,7 +82,8 @@ In **Setup**, enable the work offsets G54 to G59.3, one per blank. Choose the or
 ## 10. Saving and recovery
 
 - **Save** keeps the job (`.json`). Every save also goes into a ten-version history in the app data folder.
-- After a crash, the next start offers to recover the unsaved work as a draft. Your saved file stays unchanged.
+- After a crash, the next start offers to recover the unsaved work as a draft, naming the job, its file and when it was autosaved. Your saved file stays unchanged. The draft counts as unsaved work (closing it asks first), and **Save** offers its original file. If several jobs were recovered, one is offered per start; the others wait.
+- Accepting an approval is a change to save: closing the job asks first.
 - If an NGC file was edited by hand, generating again asks before replacing it (Save As, Overwrite or Cancel).
 
 App data: `~/.local/share/conversational-mill` (Linux), `%LOCALAPPDATA%\ConversationalMill` (Windows).

@@ -209,23 +209,26 @@ class Inspector(QScrollArea):
             ub.clicked.connect(lambda: self.request.emit("ungroup", grp.id))
             v.addWidget(ub)
             self._group(lay, "Group", box, key="group")
-        row = QHBoxLayout()
         acts = (("Duplicate", "duplicate_op"), ("Delete", "delete_op"))
         if spec.category == "machining":
             acts += (("Save as template...", "template_op"),)
         from convmill.app.edits import finishes_of
         for which in finishes_of(op):
             acts += ((f"Extract {which} finish", f"extract_{which}"),)
-        for label, act in acts:
+        # Two buttons per row: four in one row would not fit the inspector
+        # and were cut off at its right edge.
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(6)
+        grid.setVerticalSpacing(6)
+        for i, (label, act) in enumerate(acts):
             b = QPushButton(label)
             b.setProperty("inspectKey", act)
             b.clicked.connect(lambda _=False, a=act: self.request.emit(a, op.id))
-            row.addWidget(b)
-        row.addStretch(1)
-        lay.addLayout(row)
+            grid.addWidget(b, i // 2, i % 2)
+        lay.addLayout(grid)
         if spec.category == "machining":
+            lay.addWidget(QLabel("Change all with"))
             row = QHBoxLayout()
-            row.addWidget(QLabel("Change all with"))
             same = (("same tool", "like_tool"), (f"same type ({spec.label})", "like_kind"))
             for label, act in same[0 if op.tool is not None else 1:]:
                 b = QPushButton(label)

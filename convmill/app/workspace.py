@@ -56,7 +56,8 @@ class Workspace:
         self.tools: Optional[ToolSnapshot] = None
         self._undo: list = []
         self._redo: list = []
-        self._saved = digest.job_identity(self.job)
+        self.origin = ""                  # recovered draft: the file it was recovered from
+        self._saved = _saved_state(self.job)
         self._ensure_profile()
 
     # -- documents -------------------------------------------------------
@@ -65,7 +66,7 @@ class Workspace:
         job, report = load_job(path)
         ws = cls(job, profiles)
         ws.path, ws.report = path, report
-        ws._saved = digest.job_identity(job)
+        ws._saved = _saved_state(job)
         return ws
 
     def save(self, path: Optional[str] = None) -> str:
@@ -81,9 +82,15 @@ class Workspace:
             storage.clear_recovery(self.job.id, self.path or "")
         except OSError:
             pass
+        if self.origin:                 # a recovered draft is now a saved job
+            try:
+                storage.clear_recovery(self.job.id, self.origin)
+            except OSError:
+                pass
+            self.origin = ""
         self.path = target
         self.report.read_only = False
-        self._saved = digest.job_identity(self.job)
+        self._saved = _saved_state(self.job)
         return target
 
     def save_as_copy(self, path: str) -> str:
@@ -96,11 +103,33 @@ class Workspace:
         return path
 
     def recover_text(self) -> str:
-        return dumps(self.job)
+        """The job as a recovery draft. It remembers which file it belongs
+        to (``ui`` is not part of the job's identity), so a recovered draft
+        can offer that file again on Save."""
+        data = self.job.to_dict()
+        ui = dict(data.get("ui") or {})
+        ui["recovered_from"] = self.path or self.origin or ""
+        data["ui"] = ui
+        import json
+        return json.dumps(data, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
+
+    @classmethod
+    def recovered(cls, text: str, profiles: Optional[ProfileStore] = None) -> "Workspace":
+        """Open a recovery draft. It counts as unsaved work, so closing it
+        asks first instead of dropping it silently."""
+        ws = cls.from_text(text)
+        if profiles is not None:
+            ws.profiles = profiles
+        ui = ws.job.ui if isinstance(getattr(ws.job, "ui", None), dict) else {}
+        ws.origin = ui.pop("recovered_from", "") or ""
+        ws._saved = None
+        return ws
 
     @property
     def dirty(self) -> bool:
-        return digest.job_identity(self.job) != self._saved
+        # Approvals are saved with the job, so accepting one is a change
+        # to save (they stay out of the job identity used for output).
+        return _saved_state(self.job) != self._saved
 
     # -- edits and undo --------------------------------------------------
     def checkpoint(self) -> None:
@@ -112,6 +141,13 @@ class Workspace:
     def discard_checkpoint(self) -> None:
         """Drop the last checkpoint when the edit it guarded was refused."""
         if self._undo:
+            self._undo.pop()
+
+    def drop_checkpoint_if_unchanged(self) -> None:
+        """After a refused edit: drop its checkpoint only if the job is still
+        the same, so Undo never has an empty step (and a partial change
+        stays undoable)."""
+        if self._undo and self._undo[-1] == self.job.to_dict():
             self._undo.pop()
 
     def undo(self) -> bool:
@@ -215,6 +251,15 @@ class Workspace:
         ws = Workspace(job)
         ws.report = report
         return ws
+
+
+def _saved_state(job) -> str:
+    """What Save writes, minus derived metadata: the job identity plus
+    its approvals."""
+    d = job.to_dict()
+    for k in digest.DERIVED_KEYS:
+        d.pop(k, None)
+    return digest.sha256(digest.canonical(d))
 
 
 def _serials_used(plan) -> dict:

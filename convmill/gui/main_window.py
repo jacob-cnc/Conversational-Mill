@@ -304,7 +304,9 @@ class MainWindow(QMainWindow):
         self.op_table.fill(self.ws.job, self.ws.job.display_units)
 
     def _title(self):
-        name = os.path.basename(self.ws.path) if self.ws.path else "unsaved"
+        name = os.path.basename(self.ws.path) if self.ws.path else (
+            f"recovered draft of {os.path.basename(self.ws.origin)}" if self.ws.origin
+            else "unsaved")
         star = "*" if self.ws.dirty else ""
         ro = " [read-only]" if self.ws.report.read_only else ""
         self.setWindowTitle(f"{self.ws.job.name}{star} ({name}){ro} - {APP_NAME} {__version__}")
@@ -341,7 +343,9 @@ class MainWindow(QMainWindow):
                 f"{self.ws.job.order_mode.replace('_', ' ')} · estimated {m} min {s:02d} s", ""]
         self.schedule_view.setPlainText("\n".join(head + lines))
         state = "ready to generate" if plan.complete and not n_err else "incomplete"
-        self.summary.setText(f"{len(plan.occurrences)} ops · est. {m}:{s:02d} · {state}")
+        n_occ = len(plan.occurrences)
+        self.summary.setText(f"{n_occ} toolpath{'' if n_occ == 1 else 's'} scheduled · "
+                             f"est. {m}:{s:02d} · {state}")
         self.a_generate.setEnabled(not self.ws.report.read_only)
         self._fill_lists()
         self._show_paths()
@@ -701,6 +705,7 @@ class MainWindow(QMainWindow):
                 copies = edits.pattern_feature(job, fid, xforms, dlg.label(),
                                                dlg.add_ops.isChecked(), dlg.original_move())
             except GeometryIncomplete as e:
+                self.ws.drop_checkpoint_if_unchanged()   # no empty undo step
                 QMessageBox.warning(self, "Duplicate", f"{f.name} needs its values first "
                                     f"({', '.join(e.fields)}) to be turned or mirrored.")
                 return
@@ -1182,7 +1187,8 @@ class MainWindow(QMainWindow):
         return True
 
     def save_job_as(self) -> bool:
-        start = self.ws.path or os.path.join(self._dir(), f"{self.ws.job.name}.json")
+        start = self.ws.path or self.ws.origin or \
+            os.path.join(self._dir(), f"{self.ws.job.name}.json")
         path, _ = QFileDialog.getSaveFileName(self, "Save job as", start,
                                               "Conversational Mill job (*.json)")
         if not path:
@@ -1349,11 +1355,13 @@ class MainWindow(QMainWindow):
 
     # -- recovery and close ------------------------------------------------
     def _write_recovery(self):
-        if self.ws.dirty:
-            try:
+        try:
+            if self.ws.dirty:
                 storage.write_recovery(self.ws.job.id, self.ws.path, self.ws.recover_text())
-            except OSError:
-                pass
+            else:                       # back to the saved state (Undo): no stale draft
+                storage.clear_recovery(self.ws.job.id, self.ws.path)
+        except OSError:
+            pass
 
     def closeEvent(self, e):
         if not self._confirm_discard():

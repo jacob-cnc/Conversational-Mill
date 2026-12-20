@@ -1,0 +1,82 @@
+"""GUI behaviour: recovery prompts and an inspector that fits its panel."""
+
+import os
+import time
+
+import pytest
+
+pytest.importorskip("PyQt5")
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+
+_APP = []
+
+
+def _app():
+    from PyQt5.QtWidgets import QApplication
+    if not _APP:                       # keep it alive: a collected QApplication aborts
+        _APP.append(QApplication.instance() or QApplication([]))
+    return _APP[0]
+
+
+def _window(ws):
+    from convmill.gui.main_window import MainWindow
+    win = MainWindow(ws)
+    win.resize(1920, 1040)
+    win.show()
+    win._replan()
+    win.planner.wait(10000)
+    for _ in range(20):
+        _app().processEvents()
+    return win
+
+
+def _close(win, monkeypatch):
+    from PyQt5.QtWidgets import QMessageBox
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.Discard)
+    win.close()
+    win.deleteLater()
+    _app().processEvents()
+
+
+def _bracket():
+    from conftest import EXAMPLES
+    from convmill.app.workspace import Workspace
+    ws = Workspace.open(os.path.join(EXAMPLES, "bracket.json"))
+    ws.load_tools(os.path.join(EXAMPLES, "tool.tbl"))
+    return ws
+
+
+def test_recovery_offers_one_draft_and_keeps_the_others(tmp_path, monkeypatch):
+    monkeypatch.setenv("CONVMILL_DATA", str(tmp_path))
+    _app()
+    from PyQt5.QtWidgets import QMessageBox
+    from convmill.app import storage
+    from convmill.app.workspace import Workspace
+    from convmill.gui.app import offer_recovery
+    a, b = Workspace(), Workspace()
+    a.job.name, b.job.name = "Older", "Newer"
+    first = storage.write_recovery(a.job.id, "", a.recover_text())
+    os.utime(first, (time.time() - 60, time.time() - 60))
+    storage.write_recovery(b.job.id, "", b.recover_text())
+    asked = []
+    monkeypatch.setattr(QMessageBox, "question",
+                        lambda *a, **k: asked.append(a[2]) or QMessageBox.Yes)
+    win = _window(Workspace())
+    offer_recovery(win, None)
+    assert win.ws.job.name == "Newer" and win.ws.dirty
+    assert "1 other recovered job" in asked[0]
+    assert storage.pending_recoveries() == [first]       # offered next time
+    _close(win, monkeypatch)
+
+
+def test_inspector_never_wider_than_its_panel(tmp_path, monkeypatch):
+    monkeypatch.setenv("CONVMILL_DATA", str(tmp_path))
+    _app()
+    win = _window(_bracket())
+    for op in win.ws.job.operations:
+        win._ops_selected([op.id])
+        _app().processEvents()
+        need = win.inspector.widget().minimumSizeHint().width()
+        assert need <= win.inspector.viewport().width(), op.name
+    _close(win, monkeypatch)
