@@ -117,11 +117,13 @@ The lathe review found a real bug: changing the view unit re-parsed typed drafts
 4. Comment and precision fixes in the post (items 4 and 5): small, low risk.
 5. Finding fix buttons, Help catalogue and setup sheet (items 6 and 7).
 
-## Open questions for Jacob
+## Jacob's answers (2026-12-20)
 
-1. Should the mill NGC drop the generation timestamp so identical jobs give identical files? (Recommended.)
-2. Does the mill GUI's manual tool change prompt name the tool, or should CAM add `(MSG, Change to T2 ...)` before `M6`?
-3. One end-of-program convention for both machines (`M30` with `%`), or keep `M2` on the mill?
-4. Should CAM write optional structured tool lines in the mill NGC, as approved for the lathe?
-5. When stock is defined, should a rapid through stock block generation (lathe behaviour) or only warn?
-6. Should the mill adopt the lathe's `envelope` block (product, schema, app version, machine type) so both apps share one project envelope as Q24 proposed, with a migration for existing mill jobs?
+1. Timestamp: **drop it** from the NGC.
+2. Tool change: **yes**, announce the tool before each `M6`.
+3. Program end: follow the LinuxCNC docs. The G-code thread kept `M2`, which the docs allow.
+4. Structured tool lines: not asked yet. Still open.
+5. Rapid through stock: **block output** and recommend a specific parameter fix.
+6. Project envelope: adopt it only if it maps cleanly to milling. The UX thread found that it doesn't, so the mill keeps its own format.
+
+These are being built in PRs 5 and 6.
