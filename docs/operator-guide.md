@@ -30,7 +30,7 @@ The status bar shows the units, the tool data source, and either **offline** or 
 
 ## 4. Tools
 
-The mill's LinuxCNC tool table is the only tool list. On Windows use **Load tool table** with a copy of it. Tool shapes come only from the explicit tags the mill's tool editor writes, such as `[FLAT N=3]`, `[THREAD ...]` and `[CHAMFER ...]`. An untagged tool gives a diameter only. Edit tools in the mill, never here.
+The mill's LinuxCNC tool table is the only tool list. On Windows use **Tool table...** on the toolbar with a copy of it. Tool shapes come only from the explicit tags the mill's tool editor writes, such as `[FLAT N=3]`, `[THREAD ...]` and `[CHAMFER ...]`. An untagged tool gives a diameter only. Edit tools in the mill, never here.
 
 ## 5. Geometry tools
 

@@ -209,6 +209,36 @@ class Workspace:
         self.job.approvals.append(Approval(code=finding.code, subject=finding.subject,
                                            inputs=finding.inputs))
 
+    def post_program(self, units: str):
+        """Post the current job without writing anything: (plan, PostResult).
+        The revision is the one the next write would carry, so the text is
+        byte for byte what Save writes."""
+        if units not in ("inch", "mm"):
+            raise ValueError("output units must be inch or mm")
+        plan, findings = self.check()
+        blocking = [f for f in findings if f.blocking]
+        if blocking:
+            raise GenerationBlocked(blocking)
+        post = get_post(self.profile.post)
+        if post is None:
+            raise GenerationBlocked([])
+        revision = int((self.job.generated or {}).get("revision", 0)) + 1
+        return plan, post.encode(plan, units, revision)
+
+    def program_written(self, path: str, units: str) -> bool:
+        """True when `path` already holds this job's current program (same
+        job, profile and units, file untouched since): Save can skip it."""
+        gen = self.job.generated or {}
+        if not gen or not os.path.exists(path):
+            return False
+        if os.path.abspath(gen.get("path") or "") != os.path.abspath(path) \
+                or gen.get("units") != units \
+                or gen.get("input_identity") != digest.job_identity(self.job) \
+                or gen.get("profile") != self.profile.identity():
+            return False
+        with open(path, "rb") as fh:
+            return digest.sha256(fh.read()) == gen.get("output_digest")
+
     def generate(self, path: str, units: str, overwrite: bool = False) -> GenerationResult:
         if units not in ("inch", "mm"):
             raise ValueError("output units must be inch or mm")
