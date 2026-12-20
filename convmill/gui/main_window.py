@@ -333,6 +333,8 @@ class MainWindow(QMainWindow):
         self.inspector.changed.connect(self._inspector_changed)
         self.inspector.request.connect(self._inspector_request)
         self.inspector.bulk.connect(self._bulk_edit)
+        from convmill.gui.field_suggest import attach as attach_suggest
+        self.field_suggest = attach_suggest(self)    # checked values beside the fields
 
         self.split = QSplitter(Qt.Horizontal)
         self.split.addWidget(self.left)
@@ -1843,6 +1845,7 @@ class MainWindow(QMainWindow):
         self.settings.setValue("centre", self.centre.saveState())
         self.planner.cancel()
         self.planner.wait(10000)         # no worker may outlive the window
+        self.field_suggest.shutdown()
         self.material.shutdown()
         if self.link is not None:
             self.link.stop()

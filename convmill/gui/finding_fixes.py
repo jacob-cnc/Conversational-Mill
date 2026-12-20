@@ -35,12 +35,18 @@ class FindingFixes:
     def refresh(self):
         w = self.win
         f = w.findings_panel.current()
+        sug = getattr(w, "field_suggest", None)
+        checked = None
+        if f is not None and sug is not None:
+            checked = sug.for_finding(f) or (F.PENDING if sug.busy else None)
         self.current = F.fixes_for(f, w.ws.job, w.ws.tools, w.ws.profile,
-                                   w.ws.job.display_units) if f is not None else []
+                                   w.ws.job.display_units, checked=checked) \
+            if f is not None else []
         for i, b in enumerate(self.buttons):
             if i < len(self.current):
                 b.setText(self.current[i].label)
                 b.setToolTip(self.current[i].label)
+                b.setEnabled(self.current[i].action != "note")
                 b.setVisible(True)
             else:
                 b.setVisible(False)
@@ -59,7 +65,10 @@ class FindingFixes:
         if i >= len(self.current):
             return
         fix, w = self.current[i], self.win
-        if fix.action == "edit":
+        if fix.action == "edit" and fix.suggestion is not None \
+                and getattr(w, "field_suggest", None) is not None:
+            w.field_suggest.accept(fix.suggestion)       # a checked value: same path as its field
+        elif fix.action == "edit":
             w.ws.checkpoint()                          # one undo step
             text = fix.apply(w.ws.job)
             w._fill_lists()
