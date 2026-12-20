@@ -316,7 +316,13 @@ class MainWindow(QMainWindow):
             else "unsaved")
         star = "*" if self.ws.dirty else ""
         ro = " [read-only]" if self.ws.report.read_only else ""
-        self.setWindowTitle(f"{self.ws.job.name}{star} ({name}){ro} - {APP_NAME} {__version__}")
+        build = getattr(self, "_build", None)
+        if build is None:
+            from convmill import build_info
+            build = self._build = build_info()
+        rev = f" ({build})" if build else ""
+        self.setWindowTitle(f"{self.ws.job.name}{star} ({name}){ro} - {APP_NAME} "
+                            f"{__version__}{rev}")
         self.a_undo.setEnabled(self.ws.can_undo)
         self.a_redo.setEnabled(self.ws.can_redo)
         tools = self.ws.tools.source if self.ws.tools else "no tool table"
