@@ -182,3 +182,18 @@ def test_toolbar_fits_1920_with_generate_visible(tmp_path, monkeypatch):
     assert btn is not None and btn.isVisible()
     assert btn.geometry().right() <= tb.width()
     _close(win, monkeypatch)
+
+
+def test_title_shows_build_label_not_method(tmp_path, monkeypatch):
+    monkeypatch.setenv("CONVMILL_DATA", str(tmp_path))
+    _app()
+    from convmill import build_info
+    win = _window(_bracket())
+    try:
+        title = win.windowTitle()
+        assert "bound method" not in title
+        if build_info():
+            assert build_info() in title
+        assert callable(win._build)
+    finally:
+        _close(win, monkeypatch)
