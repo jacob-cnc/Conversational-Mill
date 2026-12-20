@@ -19,13 +19,13 @@ from convmill import __version__
 from convmill.core.model import ORDER_LABELS
 from convmill.core.units import MM, MM_PER_IN
 from convmill.planning.moves import (CUT, FLOOR, LEAD, LINK, PLUNGE, RAMP, WALL, ArcMove,
-                                     Begin, Comment, Custom, DrillCycle, Dwell, End, Feed,
+                                     Begin, Comment, Custom, DrillCycle, Dwell, End, Feed, Pass,
                                      Rapid, RepeatEnd, RepeatStart, Spindle, Stop, ToolChange,
                                      WorkOffset)
 from convmill.posts.expand import expand
 
 POST_ID = "linuxcnc"
-POST_VERSION = "1.0.0"
+POST_VERSION = "1.1.0"
 
 CYCLE_CODE = {"standard": "G81", "spot": "G82", "peck": "G83", "chip_break": "G73"}
 PURPOSE_NOTES = {RAMP: "entry", WALL: "wall finish", FLOOR: "floor finish"}
@@ -73,6 +73,7 @@ class _Writer:
         self.f = None
         self.pos = [None, None, None]
         self.purpose = None
+        self.op_kind = None
         self.native = self.prefs.native_cycles and self.profile.has("native_drill_cycles")
         self.line_map, self.restarts = [], []
         self.op_number = {o.id: i + 1 for i, o in enumerate(self.job.operations)}
@@ -88,6 +89,10 @@ class _Writer:
         text = f"{v * self.scale:.{self.dec}f}".rstrip("0").rstrip(".")
         return "0" if text in ("-0", "") else text
 
+    def chip(self, v: float) -> str:
+        """A chip load: one decimal finer than coordinates."""
+        return f"{v * self.scale:.{self.dec + 1}f}".rstrip("0").rstrip(".") or "0"
+
     def coord(self, axis: str, v: float) -> str:
         """An axis word; inside a subroutine body X and Y add the call's shift."""
         if self.param and axis in "XY":
@@ -102,7 +107,7 @@ class _Writer:
 
     def comment(self, text: str) -> None:
         for part in str(text).splitlines() or [""]:
-            self.emit(f"; {part}".rstrip())
+            self.emit(f"; {ascii_text(part)}".rstrip())
 
     # -- program ---------------------------------------------------------
     def run(self) -> PostResult:
@@ -141,6 +146,9 @@ class _Writer:
                      f"Conversational Mill {__version__} | Post LinuxCNC {POST_VERSION}")
         self.comment(f"Units: {'mm' if self.units == MM else 'inch'}")
         self.comment(f"Machine: {prof.name} (profile rev {prof.revision})")
+        from convmill.planning.cutdata import material
+        mat = material(getattr(job, "material", None))
+        self.comment(f"Material: {mat.label if mat else 'not specified'}")
         offsets = ", ".join(p.work_offset for p in job.active_placements())
         self.comment(f"Work offsets: {offsets} | Order: {ORDER_LABELS.get(job.order_mode)}")
         if self.prefs.runtime_estimate:
@@ -193,7 +201,7 @@ class _Writer:
                 self.comment(m.text)
         elif isinstance(m, Stop):
             if m.message:
-                self.emit(f"(MSG, {m.message.replace('(', '[').replace(')', ']')})")
+                self.emit(f"(MSG, {ascii_text(m.message).replace('(', '[').replace(')', ']')})")
             self.emit("M1" if m.optional else "M0")
         elif isinstance(m, Custom):
             self.comment("--- custom block (verbatim) ---")
@@ -213,6 +221,11 @@ class _Writer:
             self.cycle(m)
         elif isinstance(m, Dwell):
             self.emit(f"G4 P{m.seconds:g}")
+        elif isinstance(m, Pass):
+            if self.prefs.operation_comments:
+                self.comment(f"=== {m.label} | PASS {m.index} OF {m.count} | "
+                             f"Z{self.n(m.z)} ===")
+                self.purpose = None
         else:
             raise PostError(f"unknown move {type(m).__name__}")
 
@@ -220,6 +233,8 @@ class _Writer:
         if purpose != self.purpose:
             self.purpose = purpose
             note = PURPOSE_NOTES.get(purpose)
+            if purpose == WALL and self.op_kind == "thread_mill":
+                note = "thread"
             if note and self.prefs.operation_comments:
                 self.comment(note)
 
@@ -333,6 +348,7 @@ class _Writer:
     def begin(self, oc) -> None:
         op = self.job.operation(oc.op_id)
         self.purpose = None
+        self.op_kind = op.kind
         self._start = len(self.lines) + 1
         num = self.op_number[op.id]
         if self.prefs.operation_comments:
@@ -349,9 +365,10 @@ class _Writer:
                 self.comment(f"Surface Z: {self.n(ctx.surface_z)} | Bottom Z: "
                              f"{self.n(ctx.bottom_z)} | Feed start Z: "
                              f"{self.n(ctx.feed_start_z)} | Retract Z: {self.n(ctx.retract_z)}")
-                feeds = f"Feed XY {self.n(ctx.feed_xy)}" if ctx.feed_xy else ""
-                self.comment(" | ".join(x for x in (
-                    feeds, f"Plunge {self.n(ctx.feed_plunge)}", f"S{ctx.rpm:.0f}") if x))
+                from convmill.planning.intent import lines
+                for line in lines(ctx, self.n, getattr(self.job, "material", None),
+                                  self.chip, self.units == MM):
+                    self.comment(line)
         self._restart_line = self._start
         # Each operation states its own motion mode and feed, so it reads
         # (and restarts) on its own instead of leaning on the previous one.
@@ -381,3 +398,23 @@ def _tool_text(tool, n) -> str:
     size = f"D{n(tool.diameter)}" if tool.diameter else "D?"
     note = f"  {tool.note.strip()}" if tool.note.strip() else ""
     return f"{kind}  {size}{note}"
+
+
+_ASCII = {"\u00b0": " deg", "\u00d8": "D", "\u2300": "D", "\u00b1": "+/-", "\u00b5": "u",
+          "\u00d7": "x", "\u2013": "-", "\u2014": "-", "\u2018": "'", "\u2019": "'",
+          "\u201c": '"', "\u201d": '"', "\u2026": "...", "\u00bd": "1/2", "\u00bc": "1/4",
+          "\u00be": "3/4", "\u2264": "<=", "\u2265": ">="}
+
+
+def ascii_text(text: str) -> str:
+    """Comments stay 7-bit ASCII: shop symbols become words, anything else
+    becomes '?', so every controller and editor reads the program alike."""
+    out = []
+    for ch in text:
+        if " " <= ch <= "~":
+            out.append(ch)
+        elif ch == "\t":
+            out.append(" ")
+        else:
+            out.append(_ASCII.get(ch, "?"))
+    return "".join(out)

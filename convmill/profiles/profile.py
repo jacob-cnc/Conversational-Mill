@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 from convmill.core.ids import new_id
-from convmill.core.record import BOOL, COUNT, FEED, LENGTH, RPM, TEXT, Record, fld
+from convmill.core.record import BOOL, COUNT, FEED, LENGTH, RPM, TEXT, TIME, Record, fld
 
 FACTORY_DIR = os.path.join(os.path.dirname(__file__), "factory")
 
@@ -61,6 +61,10 @@ class MachineProfile(Record):
     rapid_feed: float = fld(39.0, label="Rapid rate", unit=FEED, minimum=0)
     spindle_min: float = fld(0.0, label="Spindle min", unit=RPM, minimum=0)
     spindle_max: float = fld(24000.0, label="Spindle max", unit=RPM, minimum=0)
+    spindle_spinup: float = fld(0.0, label="Spindle spin-up dwell", unit=TIME, minimum=0,
+                                help="Seconds to wait after M3 before cutting, for a "
+                                     "spindle without at-speed feedback. A speed change "
+                                     "waits in proportion (at least half a second)")
     spindle_reverse: bool = fld(False, label="Spindle reverse (M4)", unit=BOOL)
     tool_change: str = fld("manual", form=False)       # manual M6 with operator prompt
     tool_change_z: str = fld("G53 G0 Z0", label="Tool change retract", unit=TEXT)

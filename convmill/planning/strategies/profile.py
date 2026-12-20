@@ -92,11 +92,16 @@ def _loops(b, ctx, base, room, inside, direction, levels, feed, purpose, lead) -
     path = oriented(base, climb_ccw(direction, inside))
     if b.z is None or (b.x, b.y) != (lx, ly):
         approach(b, ctx, lx, ly)
-    for z in levels:
+    for i, z in enumerate(levels, 1):
+        b.mark_pass(i, len(levels), z, _label(purpose))
         b.feed(z=z, f=ctx.feed_plunge, purpose=PLUNGE)
         b.feed(sx, sy, f=feed, purpose=LEAD)
         b.follow(path, f=feed, purpose=purpose)
         b.feed(lx, ly, f=feed, purpose=LEAD)
+
+
+def _label(purpose: str) -> str:
+    return "WALL FINISH" if purpose == WALL else "PROFILE"
 
 
 def _open_chain(b, ctx, path, levels, feed, purpose) -> None:
@@ -104,7 +109,8 @@ def _open_chain(b, ctx, path, levels, feed, purpose) -> None:
     if b.z is None or (b.x, b.y) != path.start:
         approach(b, ctx, *path.start)
     forward = True
-    for z in levels:
+    for i, z in enumerate(levels, 1):
+        b.mark_pass(i, len(levels), z, _label(purpose))
         p = path if forward else path.reversed()
         b.feed(z=z, f=ctx.feed_plunge, purpose=PLUNGE)
         b.follow(p, f=feed, purpose=purpose)
@@ -122,7 +128,8 @@ def _open_side(b: Builder, ctx, region, name, side, offset, direction, levels, f
     forward = (side == "left") == (direction == "climb")
     if not forward:
         path = path.reversed()
-    for z in levels:
+    for i, z in enumerate(levels, 1):
+        b.mark_pass(i, len(levels), z, _label(purpose))
         if b.z is None or (b.x, b.y) != path.start:
             approach(b, ctx, *path.start)
         b.feed(z=z, f=ctx.feed_plunge, purpose=PLUNGE)

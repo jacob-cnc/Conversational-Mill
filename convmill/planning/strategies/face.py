@@ -38,6 +38,7 @@ def plan(ctx) -> list:
             return (v, u) if p.along == "y" else (u, v)
 
         for li, z in enumerate(levels):
+            b.mark_pass(li + 1, len(levels), z, "FACING")
             final = li == len(levels) - 1
             feed = p.floor_override.resolve_feed(ctx.feed_xy) if final else ctx.feed_xy
             rpm = p.floor_override.resolve_rpm(ctx.rpm) if final else ctx.rpm
