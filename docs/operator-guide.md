@@ -31,7 +31,7 @@ The status bar shows the units, the tool data source, and either **offline** or 
 
 ## 4. Tools
 
-The mill's LinuxCNC tool table is the only tool list. On Windows use **Tool table...** on the toolbar with a copy of it. Tool shapes come only from the explicit tags the mill's tool editor writes, such as `[FLAT N=3]`, `[THREAD ...]` and `[CHAMFER ...]`. An untagged tool gives a diameter only. Edit tools in the mill, never here.
+The mill's LinuxCNC tool table is the only tool list. On Windows use **Tool table...** on the toolbar with a copy of it. A job with no table of its own (and no table you loaded before) opens with the bundled standard table: end mills 1/16" to 1/2", chamfer mills, spot drills, thread mills and common inch and metric drills. Its Z offsets are 0, so touch each tool off on the mill. Tool shapes come only from the explicit tags the mill's tool editor writes, such as `[FLAT N=3]`, `[THREAD ...]` and `[CHAMFER ...]`. An untagged tool gives a diameter only. Edit tools in the mill, never here.
 
 A ready-to-go table ships with the app (`convmill/tools/standard.tbl`, list it with `convmill tooltable`, copy it with `convmill tooltable -o tool.tbl`): square carbide end mills T1-T11 from 1/16 to 1/2, chamfer mills T20-T25 (90, 60 and 82 deg), spot drills T28-T29, single-form thread mills T40-T44 for #2-56 to 1/2-13 and M3 to M12, inch drills from T100 (fractional, number and letter sizes for every tap and clearance hole in the hole wizard) and metric drills from T200. Every Z offset is 0: put the table in the mill's LinuxCNC config and touch each tool off there before running. `--tools standard` uses it from the command line.
 

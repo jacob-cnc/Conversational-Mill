@@ -430,3 +430,20 @@ def test_ticking_material_without_stock_fits_one(tmp_path, monkeypatch):
     win.material.toggle.setChecked(True)
     assert win.ws.job.stock.enabled and win.ws.can_undo
     _close(win, monkeypatch)
+
+
+def test_a_job_with_no_known_table_gets_the_standard_one(tmp_path, monkeypatch):
+    monkeypatch.setenv("CONVMILL_DATA", str(tmp_path))
+    _app()
+    table = pytest.importorskip("convmill.tools.table")
+    if not hasattr(table, "standard_table_path"):
+        pytest.skip("standard tool table not in this build")
+    from convmill.app.workspace import Workspace
+    win = _window(Workspace())
+    win.settings.remove("tool_table")
+    ws = Workspace(profiles=win.ws.profiles)
+    win.load_job_tools(ws)
+    assert ws.tools is not None and ws.tools.source == table.standard_table_path()
+    win._adopt(ws)
+    assert "touch off" in win.status_units.text()
+    _close(win, monkeypatch)
