@@ -120,7 +120,7 @@ def test_first_shape_is_framed_once_it_has_a_size(tmp_path, monkeypatch):
     from convmill.app.workspace import Workspace
     win = _window(Workspace())
     win.add_feature("rectangle")                    # blank width and height
-    _app().processEvents()
+    win._show_paths()                               # drawn once while still blank
     f = win.ws.job.features[0]
     f.params.center_x, f.params.center_y = 20.0, 10.0   # far from the origin
     f.params.width, f.params.height = 8.0, 4.0
