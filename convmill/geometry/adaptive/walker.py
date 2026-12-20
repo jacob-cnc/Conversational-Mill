@@ -109,11 +109,20 @@ class Walker:
         self.g.stamp_disc(self.mat, x, y, self.p.radius)
 
     # -- main ------------------------------------------------------------
-    def run(self, seed_xy) -> WalkResult:
+    def run(self, seed_xy, starts=None) -> WalkResult:
+        """``starts``: centres already clear of material (air beside the
+        stock, or floor a previous tool cleared). When given, the first
+        passes start from them, entered straight down, and a helix seed is
+        placed only for material they cannot reach."""
         x, y = seed_xy
+        here = None
+        if starts is not None and len(starts):
+            self._remember(np.asarray(starts, dtype=float).reshape(-1, 2))
+            here = (x, y)
         for _ in range(MAX_SEEDS):
-            self.res.passes.append(self._seed(x, y))
-            here = self.res.passes[-1].points[-1]
+            if here is None:
+                self.res.passes.append(self._seed(x, y))
+                here = self.res.passes[-1].points[-1]
             while self.res.steps < MAX_STEPS:
                 cancel.check()
                 start = self._next_start(*here)
@@ -138,6 +147,7 @@ class Walker:
             if nxt is None:
                 break
             x, y = nxt
+            here = None
         return self._finish()
 
     def _finish(self):
@@ -269,16 +279,18 @@ class Walker:
         return float(xs[k]), float(ys[k])
 
 
-def run_walker(grid: Grid, material, allowed, p: WalkParams, seed, core=None):
+def run_walker(grid: Grid, material, allowed, p: WalkParams, seed, core=None, starts=None):
     """Run the walker with the Python reference or the C++ ``core`` module.
     Returns the result and a stay-down test on the final bitmap."""
+    st = np.ascontiguousarray(np.empty((0, 2)) if starts is None else starts,
+                              dtype=np.float64).reshape(-1, 2)
     if core is None:
         w = Walker(grid, material, allowed, p)
-        return w.run(seed), w.clear_line
+        return w.run(seed, st), w.clear_line
     mat = np.ascontiguousarray(material, dtype=np.uint8)
     ok = np.ascontiguousarray(allowed, dtype=np.uint8)
     raw = core.walk(mat, ok, grid.x0, grid.y0, grid.h, p.radius, p.target, p.limit, p.step,
-                    p.helix_radius, p.side, float(seed[0]), float(seed[1]))
+                    p.helix_radius, p.side, float(seed[0]), float(seed[1]), st)
     res = WalkResult(cell=grid.h, steps=int(raw["steps"]), left_cells=int(raw["left_cells"]),
                      notes=list(raw["notes"]))
     for d in raw["passes"]:

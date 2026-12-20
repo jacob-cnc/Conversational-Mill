@@ -31,6 +31,19 @@ try:                         # the C++ core (native/), optional
 except ImportError:          # pragma: no cover - depends on the install
     native = None
 
+CORE_NEEDED = (0, 2)         # walk() with pass starts (open sides, rest)
+
+
+def _core_version(mod) -> tuple:
+    try:
+        return tuple(int(v) for v in str(getattr(mod, "VERSION", "0")).split(".")[:2])
+    except ValueError:
+        return (0, 0)
+
+
+if native is not None and _core_version(native) < CORE_NEEDED:   # pragma: no cover
+    native = None            # an older build: the Python engine is used instead
+
 ENGINE = None                # force "python" or "native" (tests); None: best available
 
 CELL_PER_D = 80               # bitmap cells across the tool diameter
@@ -105,31 +118,50 @@ class AdaptiveResult:
     link_deg: float = 0.0
     max_at: Optional[tuple] = None
     lap_depth: float = 0.0          # radial depth of the boundary laps (inch)
+    material_area: float = 0.0      # material the walker had to cut (sq in)
+    air_starts: int = 0             # pass starts offered outside the material
     left_area: float = 0.0          # reachable material the walker did not cut (sq in)
     cell: float = 0.0
     seconds: float = 0.0
     notes: list = field(default_factory=list)
 
 
-def _key(base, p):
-    rings = tuple(tuple((round(x, 7), round(y, 7)) for x, y in r) for r in base.rings())
-    return rings, p, engine_name()
+def _rings_key(reg):
+    if reg is None:
+        return None
+    return tuple(tuple((round(x, 7), round(y, 7)) for x, y in r) for r in reg.rings())
 
 
-def plan(base, p: AdaptiveParams) -> AdaptiveResult:
+def _key(base, p, stock, cleared):
+    return _rings_key(base), p, _rings_key(stock), _rings_key(cleared), engine_name()
+
+
+def plan(base, p: AdaptiveParams, stock=None, cleared=None) -> AdaptiveResult:
+    """``stock``: the blank's outline (Region) when known; nothing outside it
+    is cut, and where the pocket runs past it the tool enters from the air.
+    ``cleared``: floor a previous tool already cut to this depth (rest
+    machining); only what is left is cut, entered from the cleared floor."""
     if not available():
         raise RuntimeError(unavailable_reason())
-    key = _key(base, p)
+    key = _key(base, p, stock, cleared)
     if key in _CACHE:
         return _CACHE[key]
-    res = _plan(base, p)
+    res = _plan(base, p, stock, cleared)
     if len(_CACHE) >= _CACHE_MAX:
         _CACHE.pop(next(iter(_CACHE)))
     _CACHE[key] = res
     return res
 
 
-def _plan(base, p: AdaptiveParams) -> AdaptiveResult:
+def _limit_material(reg, stock, cleared):
+    if stock is not None:
+        reg = poly.boolean(reg, stock, "intersect")
+    if cleared is not None and not reg.empty:
+        reg = poly.boolean(reg, cleared, "minus")
+    return reg
+
+
+def _plan(base, p: AdaptiveParams, stock=None, cleared=None) -> AdaptiveResult:
     from convmill.geometry.adaptive import check, fit
     from convmill.geometry.adaptive.raster import Grid
     from convmill.geometry.adaptive.walker import RIM, WalkParams, run_walker
@@ -151,13 +183,24 @@ def _plan(base, p: AdaptiveParams) -> AdaptiveResult:
         res.notes.append(f"adaptive: coarse bitmap ({h:.4f} in cells) for this size")
     walls = poly.offset(base, -p.wall_allowance)
     reach = poly.boolean(walls, poly.offset(rough, R - 1.5 * h), "intersect")
-    mat_rings = list(reach.rings())
     inner = poly.offset(rough, -0.75 * h)
-    allowed = grid.fill(list(inner.rings()))
     # what the walker's allowed centres can reach; the thin band beyond it
     # (under one cell) is the boundary laps' job, checked as radial depth
-    walk_rings = list(poly.boolean(reach, poly.offset(inner, R), "intersect").rings())
+    walk = poly.boolean(reach, poly.offset(inner, R), "intersect")
+    limited = stock is not None or cleared is not None
+    if limited:
+        reach = _limit_material(reach, stock, cleared)
+        walk = _limit_material(walk, stock, cleared)
+        solid = _limit_material(walls, stock, cleared)     # every wall the laps may touch
+    mat_rings = list(reach.rings())
+    walk_rings = list(walk.rings())
+    allowed = grid.fill(list(inner.rings()))
     material = grid.fill(walk_rings)
+    res.material_area = float(material.sum()) * h * h
+    if limited and not material.any():
+        res.notes.append("adaptive: nothing left to cut inside the stock")
+        res.seconds = time.perf_counter() - t0
+        return res
     if not allowed.any():
         res.notes.append("adaptive: the pocket is too narrow for the walker; only the "
                          "boundary lap is cut")
@@ -173,7 +216,12 @@ def _plan(base, p: AdaptiveParams) -> AdaptiveResult:
     engine = engine_name()
     res.engine = engine
     core = native if engine == "native" else None
-    out, clear_line = run_walker(grid, material, allowed, wp, _widest(rough), core)
+    starts = None
+    if limited:
+        solid_mask = grid.fill(list(solid.rings())) if not solid.empty else grid.zeros()
+        starts = _air_starts(grid, allowed, solid_mask, material, wp)
+        res.air_starts = len(starts)
+    out, clear_line = run_walker(grid, material, allowed, wp, _widest(rough), core, starts)
     res.notes += out.notes
     items = []
     for ps in out.passes:
@@ -190,25 +238,127 @@ def _plan(base, p: AdaptiveParams) -> AdaptiveResult:
         items.append(("cut", path))
         res.passes.append(AdaptivePass(path, ps.link))
     # boundary clean-up laps: the tool-centre boundary pulled in by the fit
-    # tolerance, so the fitted arcs can never stray past the wall allowance
+    # tolerance, so the fitted arcs can never stray past the wall allowance.
+    # With stock or a cleared floor, only the stretches that run along a
+    # wall still standing are lapped.
     for ring in poly.offset(rough, -p.tolerance).rings():
         ring = ring if p.climb else list(reversed(ring))
-        here = _end(res) or ring[0]
-        i = poly.nearest_index(ring, *here)
-        ring = poly.rotate_to(ring, i)
-        lap = fit.fit(ring + [ring[0]], p.tolerance, core)
-        link = "down" if clear_line(here, ring[0]) else "lift"
-        if link == "down":
-            items.append(("link", (here, ring[0])))
-        items.append(("lap", lap))
-        res.laps.append(AdaptivePass(lap, link))
+        runs = [ring + [ring[0]]]
+        if limited:
+            runs = _lap_runs(grid, solid_mask, ring, R, step)
+        for run in runs:
+            here = _end(res) or run[0]
+            if math.dist(run[0], run[-1]) < 1e-9:           # whole ring: start nearest
+                i = poly.nearest_index(run[:-1], *here)
+                run = poly.rotate_to(run[:-1], i)
+                run = run + [run[0]]
+            lap = fit.fit(run, p.tolerance, core)
+            link = "down" if clear_line(here, run[0]) else "lift"
+            if link == "down":
+                items.append(("link", (here, run[0])))
+            items.append(("lap", lap))
+            res.laps.append(AdaptivePass(lap, link))
     res.left_area = float(out.left_cells) * h * h
-    chk = check.check(walk_rings, mat_rings, R, h, items, step / 2, core)
+    chk = check.check(walk_rings, mat_rings, R, h, items, step / 2, core,
+                      box_rings=rings if limited else None)
     res.max_deg, res.p95_deg, res.link_deg, res.max_at = (chk.max_deg, chk.p95_deg,
                                                           chk.link_deg, chk.max_at)
     res.lap_depth = chk.lap_depth
     res.seconds = time.perf_counter() - t0
     return res
+
+
+def _disc_hits(grid, mask, xs, ys, radius, n=48):
+    """True for centres whose disc of ``radius`` meets ``mask`` (sampled on
+    three rims and the centre)."""
+    a = np.linspace(0, 2 * math.pi, n, endpoint=False)
+    ca, sa = np.cos(a), np.sin(a)
+    hit = grid.lookup(mask, xs, ys)
+    for f in (0.35, 0.7, 1.0):
+        r = f * radius
+        hit |= grid.lookup(mask, xs[:, None] + r * ca[None, :],
+                           ys[:, None] + r * sa[None, :]).any(axis=1)
+    return hit
+
+
+def _air_starts(grid, allowed, solid, material, wp):
+    """Allowed centres whose disc is clear of every solid wall and stock
+    (so the tool can go straight down there) with material just beyond the
+    rim: where a pass can start from the air or from a cleared floor."""
+    from convmill.geometry.adaptive.walker import RIM, START_MIN
+    stride = max(1, int(wp.step / grid.h))
+    rr, cc = np.nonzero(allowed)
+    sel = (rr % stride == 0) & (cc % stride == 0)
+    xs = grid.x0 + (cc[sel] + 0.5) * grid.h
+    ys = grid.y0 + (rr[sel] + 0.5) * grid.h
+    if not len(xs):
+        return np.empty((0, 2))
+    clear = ~_disc_hits(grid, solid, xs, ys, wp.radius + grid.h)
+    xs, ys = xs[clear], ys[clear]
+    if not len(xs):
+        return np.empty((0, 2))
+    # the walker's own rule for a live pass start (walker._next_start)
+    a = np.linspace(0, 2 * math.pi, RIM, endpoint=False)
+    ca, sa = np.cos(a), np.sin(a)
+    far = wp.radius + 1.5 * wp.step
+    hit = grid.lookup(material, xs[:, None] + far * ca[None, :], ys[:, None] + far * sa[None, :])
+    live = hit.sum(axis=1) * (2 * math.pi / RIM) >= START_MIN * wp.target
+    xs, ys, hit = xs[live], ys[live], hit[live]
+    if not len(xs):
+        return np.empty((0, 2))
+    # move each start up to the material, keeping its disc just clear, so the
+    # first step bites (a stride-grid point can stand a step or more off)
+    dx, dy = (hit * ca[None, :]).sum(axis=1), (hit * sa[None, :]).sum(axis=1)
+    n = np.hypot(dx, dy)
+    n[n < 1e-12] = 1.0
+    dx, dy = dx / n, dy / n
+    best = np.zeros(len(xs))
+    alive = np.ones(len(xs), dtype=bool)
+    for t in np.linspace(0.0, (stride + 2) * grid.h, 9)[1:]:
+        qx, qy = xs + t * dx, ys + t * dy
+        alive &= grid.lookup(allowed, qx, qy) & ~_disc_hits(grid, solid, qx, qy,
+                                                            wp.radius + 0.5 * grid.h)
+        best = np.where(alive, t, best)
+    return np.column_stack([xs + best * dx, ys + best * dy])
+
+
+def _lap_runs(grid, solid, ring, R, step):
+    """Stretches of a closed tool-centre ring whose disc touches a wall still
+    standing, each grown by a tool radius at both ends so the lap eases on
+    and off. The whole ring (closed) when it touches everywhere."""
+    pts = []
+    n = len(ring)
+    for i in range(n):
+        a, b = ring[i], ring[(i + 1) % n]
+        k = max(1, int(math.ceil(math.dist(a, b) / step)))
+        for j in range(k):
+            t = j / k
+            pts.append((a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t))
+    arr = np.asarray(pts)
+    hit = _disc_hits(grid, solid, arr[:, 0], arr[:, 1], R + 0.5 * grid.h)
+    if hit.all():
+        return [list(map(tuple, arr)) + [tuple(arr[0])]]
+    if not hit.any():
+        return []
+    grow = max(1, int(math.ceil(R / step)))
+    m = len(arr)
+    keep = np.zeros(m, dtype=bool)
+    for i in np.nonzero(hit)[0]:
+        keep[np.arange(i - grow, i + grow + 1) % m] = True
+    if keep.all():
+        return [list(map(tuple, arr)) + [tuple(arr[0])]]
+    first = int(np.argmin(keep))                 # a gap: runs never wrap past it
+    order = np.roll(np.arange(m), -first)
+    runs, cur = [], []
+    for i in order:
+        if keep[i]:
+            cur.append(tuple(arr[i]))
+        elif cur:
+            runs.append(cur)
+            cur = []
+    if cur:
+        runs.append(cur)
+    return [r for r in runs if len(r) >= 2]
 
 
 def _end(res):

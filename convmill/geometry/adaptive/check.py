@@ -46,7 +46,8 @@ def sample_path(path, ds):
     return np.vstack(pts) if pts else np.empty((0, 2))
 
 
-def check(walk_rings, material_rings, radius, cell, items, ds, core=None) -> CheckResult:
+def check(walk_rings, material_rings, radius, cell, items, ds, core=None,
+          box_rings=None) -> CheckResult:
     """``items``: ordered ("seed", (cx, cy, rh)) | ("cut", Path) | ("lap", Path)
     | ("link", (a, b)). Cuts are measured as engagement angle; laps (the
     finishing-like boundary clean-up) as radial depth of cut.
@@ -55,7 +56,9 @@ def check(walk_rings, material_rings, radius, cell, items, ds, core=None) -> Che
     (``walk_rings``); the band beyond it, thinner than a cell, is measured
     only as lap depth on the full material (``material_rings``)."""
     h = cell * 0.8
-    g = Grid.around(material_rings, radius + 2 * h, h)
+    # box_rings: what the grid must cover (the tool-centre region) when the
+    # material is only part of it (stock, rest)
+    g = Grid.around(box_rings or material_rings, radius + 2 * h, h)
     g.x0 += 0.37 * h
     g.y0 += 0.21 * h
     mat = g.fill(walk_rings)

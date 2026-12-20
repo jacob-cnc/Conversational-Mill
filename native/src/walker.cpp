@@ -76,10 +76,18 @@ class Walker {
         return n;
     }
 
-    void run(double x, double y) {
+    // starts: centres already clear of material (walker.py run()); when
+    // given, no first helix seed: passes start from them
+    void run(double x, double y, const std::vector<Pt> &starts) {
+        bool have = !starts.empty();
+        Pt here{x, y};
+        if (have) visited_.insert(visited_.end(), starts.begin(), starts.end());
         for (int s = 0; s < MAX_SEEDS; ++s) {
-            passes.push_back(seed(x, y));
-            Pt here = passes.back().points.back();
+            if (!have) {
+                passes.push_back(seed(x, y));
+                here = passes.back().points.back();
+            }
+            have = false;
             while (steps < MAX_STEPS) {
                 size_t k;
                 double sx, sy, heading;
@@ -330,7 +338,15 @@ using U8 = py::array_t<uint8_t, py::array::c_style>;
 
 py::dict walk(U8 material, U8 allowed, double x0, double y0, double h, double radius,
               double target, double limit, double step, double helix_radius, int side,
-              double seed_x, double seed_y) {
+              double seed_x, double seed_y,
+              py::array_t<double, py::array::c_style | py::array::forcecast> starts) {
+    std::vector<Pt> st;
+    if (starts.size()) {
+        if (starts.ndim() != 2 || starts.shape(1) != 2)
+            throw std::invalid_argument("starts must be an (n, 2) array");
+        auto s = starts.unchecked<2>();
+        for (py::ssize_t i = 0; i < s.shape(0); ++i) st.push_back({s(i, 0), s(i, 1)});
+    }
     if (material.ndim() != 2 || allowed.ndim() != 2 || material.shape(0) != allowed.shape(0) ||
         material.shape(1) != allowed.shape(1))
         throw std::invalid_argument("material and allowed must be 2D arrays of the same shape");
@@ -339,7 +355,7 @@ py::dict walk(U8 material, U8 allowed, double x0, double y0, double h, double ra
              step, helix_radius, side);
     {
         py::gil_scoped_release nogil;
-        w.run(seed_x, seed_y);
+        w.run(seed_x, seed_y, st);
     }
     py::list passes;
     for (const Pass &p : w.passes) {
@@ -388,11 +404,12 @@ py::list fit_polyline(py::array_t<double, py::array::c_style | py::array::forcec
 
 PYBIND11_MODULE(convmill_adaptive_core, m) {
     m.doc() = "Conversational Mill adaptive clearing core (C++ port of walker.py)";
-    m.attr("VERSION") = "0.1.0";
+    m.attr("VERSION") = "0.2.0";   // 0.2: walk() takes starts
     m.def("walk", &walk, "Run the adaptive walker on a material bitmap (modified in place)",
           py::arg("material"), py::arg("allowed"), py::arg("x0"), py::arg("y0"), py::arg("h"),
           py::arg("radius"), py::arg("target"), py::arg("limit"), py::arg("step"),
-          py::arg("helix_radius"), py::arg("side"), py::arg("seed_x"), py::arg("seed_y"));
+          py::arg("helix_radius"), py::arg("side"), py::arg("seed_x"), py::arg("seed_y"),
+          py::arg("starts"));
     m.def("clear_lines", &clear_lines, "Stay-down test for straight links on the current bitmap",
           py::arg("material"), py::arg("allowed"), py::arg("x0"), py::arg("y0"), py::arg("h"),
           py::arg("radius"), py::arg("segments"));
