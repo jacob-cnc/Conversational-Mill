@@ -342,10 +342,10 @@ class MainWindow(QMainWindow):
             else "unsaved")
         star = "*" if self.ws.dirty else ""
         ro = " [read-only]" if self.ws.report.read_only else ""
-        build = getattr(self, "_build", None)
+        build = getattr(self, "_build_label", None)
         if build is None:
             from convmill import build_info
-            build = self._build = build_info()
+            build = self._build_label = build_info()
         rev = f" ({build})" if build else ""
         self.setWindowTitle(f"{self.ws.job.name}{star} ({name}){ro} - {APP_NAME} "
                             f"{__version__}{rev}")

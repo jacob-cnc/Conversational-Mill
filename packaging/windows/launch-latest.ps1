@@ -82,9 +82,20 @@ if ((Test-Path $fresh) -and $self -and ((Get-FileHash $fresh).Hash -ne (Get-File
 $py = Join-Path $Venv "Scripts\python.exe"
 if (-not (Test-Path $py)) {
     Say "Creating the Python environment..."
+    # Prefer 3.13; fall back to any Python 3.11 or newer (py -3.13 fails
+    # when the py launcher is there but 3.13 is not installed).
     $launcher = Get-Command py -ErrorAction SilentlyContinue
-    if ($launcher) { & py -3.13 -m venv $Venv } else { & python -m venv $Venv }
-    if (-not (Test-Path $py)) { Fail "Python 3.13 is needed (https://www.python.org/downloads/)." }
+    $tries = @()
+    if ($launcher) { $tries += ,@("py", "-3.13"); $tries += ,@("py", "-3") }
+    $tries += ,@("python")
+    foreach ($t in $tries) {
+        if (Test-Path $py) { break }
+        $exe = $t[0]; $rest = @($t | Select-Object -Skip 1)
+        & $exe @rest -c "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)" 2>$null
+        if ($LASTEXITCODE -ne 0) { continue }
+        & $exe @rest -m venv $Venv 2>&1 | ForEach-Object { Say $_ }
+    }
+    if (-not (Test-Path $py)) { Fail "Python 3.11 or newer is needed (3.13 recommended, https://www.python.org/downloads/)." }
 }
 $req = Join-Path $Src "packaging\requirements-windows.txt"
 $want = (Get-FileHash $req -Algorithm SHA256).Hash
@@ -93,7 +104,12 @@ $have = if (Test-Path $stamp) { (Get-Content $stamp -TotalCount 1).Trim() } else
 if ($want -ne $have) {
     Say "Installing the app's Python packages (first start or new versions)..."
     $pins = Get-Content $req | Where-Object { $_ -match '^\s*[A-Za-z]' -and $_ -notmatch '^\s*pyinstaller' }
-    & $py -m pip install --quiet --disable-pip-version-check @pins numpy 2>&1 | ForEach-Object { Say $_ }
+    # A virus scanner can briefly lock a file pip is writing; retry once.
+    foreach ($attempt in 1, 2) {
+        & $py -m pip install --quiet --disable-pip-version-check @pins numpy 2>&1 | ForEach-Object { Say $_ }
+        if ($LASTEXITCODE -eq 0) { break }
+        if ($attempt -eq 1) { Say "pip failed; retrying in 5 s..."; Start-Sleep -Seconds 5 }
+    }
     if ($LASTEXITCODE -ne 0) { Fail "Installing the Python packages failed." }
     Set-Content -Path $stamp -Value $want
 }
