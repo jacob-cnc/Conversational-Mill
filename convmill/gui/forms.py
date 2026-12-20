@@ -116,8 +116,6 @@ class RecordForm(QWidget):
             return w
         if kind == CHOICE:
             w = QComboBox()
-            w.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
-            w.setMinimumContentsLength(10)
             for c in meta.get("choices") or ():
                 w.addItem(pretty(c), c)
             idx = w.findData(value)

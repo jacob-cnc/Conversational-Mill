@@ -213,8 +213,14 @@ class MainWindow(QMainWindow):
         ct.setSpacing(0)
         ct.addWidget(views)
         self.material = MaterialBar()
-        self.material.image.connect(self.viewport.set_material)
+        self.material.image.connect(self._material_image)
         ct.addWidget(self.material)
+        from convmill.gui.playback_bar import PlaybackBar
+        self.playback = PlaybackBar()
+        self.playback.moved.connect(self._played)
+        ct.addWidget(self.playback)
+        self._play_cache = {}
+        self._mat_state = None
         ct.addWidget(self.viewport, 1)
 
         self.bottom = QTabWidget()
@@ -351,6 +357,9 @@ class MainWindow(QMainWindow):
         self._show_paths()
         clear = self.ws.job.clearance_z if self.ws.job.clearance_z is not None else 0.5
         self.material.plan_changed(plan, clear)
+        self._play_cache = {}
+        self.playback.set_timeline(getattr(plan, "preview_timeline", None), self.ws.job,
+                                   self.ws.job.display_units)
         if self.inspector.subject and self.inspector.subject[0] == "op":
             ctx_changed = self.inspector.subject[1] in plan.contexts
             if ctx_changed:
@@ -410,6 +419,98 @@ class MainWindow(QMainWindow):
         self.viewport.set_content(pattern.expand(self.ws.job, self.ws.job.features), shown, self.sel_ops, self.sel_features,
                                   label)
         self.viewport.set_side_hint(self._side_hint())
+
+    # -- move-by-move playback --------------------------------------------------
+    def _material_image(self, state):
+        """The material bar's height map, unless playback shows a moment of
+        its own."""
+        self._mat_state = state
+        self._play_cache = {}
+        if self.playback.active:
+            self._played()
+        else:
+            self.viewport.set_material(state)
+
+    def _tool_shape(self, occ):
+        tl = self.playback.timeline
+        oc = tl.occurrences[occ] if 0 <= occ < len(tl.occurrences) else None
+        ctx = self.plan.contexts.get(oc.op_id) if (oc and self.plan) else None
+        tool = getattr(ctx, "tool", None)
+        if tool is None or not tool.diameter:
+            return None
+        flds = getattr(tool, "fields", None)
+        values = flds.values if flds is not None else {}
+        length = values.get("FL") or max(tool.diameter * 3, 0.5)
+        return (tool.diameter / 2, float(length), flds.kind if flds is not None else "")
+
+    def _played(self):
+        bar = self.playback
+        if not bar.active:
+            self.viewport.set_playback(None)
+            if self.material.follow is not None:
+                self.material.follow_playback(None)     # shows the slider's step again
+            else:
+                self.viewport.set_material(self._mat_state)
+            return
+        idx, step, frac = bar.current()
+        tl = bar.timeline
+        self.viewport.set_playback((tl, idx, frac, self._tool_shape(step.occ)))
+        res = self.material.result if self.material.on else None
+        if res is not None and res.blanks and self._mat_state is not None:
+            first, last = tl.occ_steps.get(step.occ, (idx, idx))
+            got = None
+            if step.occ >= 0 and first <= idx < last and step.occ in res.occ_snap:
+                got = res.during(step.occ, tl.steps[first:last], idx - first, frac,
+                                 self._play_cache)
+                si = res.occ_snap[step.occ][1]
+                n_step = si + 1
+                label = f"during {si + 1}: {res.blanks[got[0]].snapshots[si].label}" \
+                    if got else ""
+            else:                               # between toolpaths: the last one finished
+                done = [k for k, (a, b) in tl.occ_steps.items()
+                        if b <= idx and k in res.occ_snap]
+                if done:
+                    bi, si = res.occ_snap[max(done)]
+                    got = (bi, res.blanks[bi].snapshots[si].z)
+                    n_step = si + 1
+                    label = f"after {si + 1}: {res.blanks[bi].snapshots[si].label}"
+            if got is not None:
+                bi, z = got
+                self.material.follow_playback((bi, n_step, z, label))
+                self.viewport.set_material((z, res.blanks[bi].present, res.grid))
+        self._highlight_output(step.occ)
+
+    def _highlight_output(self, occ):
+        """Select the posted block of the toolpath being played, when the
+        program output shown is this job's current program."""
+        gen = self.ws.job.generated or {}
+        tl = self.playback.timeline
+        if occ < 0 or occ >= len(tl.occurrences) or not gen.get("line_map") \
+                or not self.output_view.toPlainText():
+            return
+        from convmill.core import digest
+        if gen.get("input_identity") != digest.job_identity(self.ws.job):
+            return                                # stale output: no misleading link
+        key = (occ, gen.get("output_digest"))
+        if getattr(self, "_out_shown", None) == key:
+            return
+        self._out_shown = key
+        oc = tl.occurrences[occ]
+        entry = next((e for e in gen["line_map"] if e.get("op_id") == oc.op_id
+                      and e.get("placement_id") == oc.placement_id), None)
+        if entry is None:
+            return
+        doc = self.output_view.document()
+        a = doc.findBlockByNumber(max(int(entry["first_line"]) - 1, 0))
+        b = doc.findBlockByNumber(max(int(entry["last_line"]) - 1, 0))
+        if not a.isValid():
+            return
+        from PyQt5.QtGui import QTextCursor
+        cur = QTextCursor(a)
+        cur.setPosition((b if b.isValid() else doc.lastBlock()).position(),
+                        QTextCursor.KeepAnchor)
+        self.output_view.setTextCursor(cur)
+        self.output_view.centerCursor()
 
     def edited(self, rebuild: bool = True):
         if rebuild:

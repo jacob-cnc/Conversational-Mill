@@ -80,3 +80,31 @@ def test_inspector_never_wider_than_its_panel(tmp_path, monkeypatch):
         need = win.inspector.widget().minimumSizeHint().width()
         assert need <= win.inspector.viewport().width(), op.name
     _close(win, monkeypatch)
+
+
+def test_playback_steps_through_the_program_and_material_follows(tmp_path, monkeypatch):
+    monkeypatch.setenv("CONVMILL_DATA", str(tmp_path))
+    pytest.importorskip("numpy")
+    _app()
+    ws = _bracket()
+    ws.job.stock.enabled = True
+    win = _window(ws)
+    win.material.toggle.setChecked(True)
+    win.material.pool.waitForDone(30000)
+    for _ in range(20):
+        _app().processEvents()
+    bar = win.playback
+    assert bar.timeline is not None and not bar.active
+    assert win.viewport.playback is None
+    bar.seek_occurrence(2)
+    for _ in range(25):
+        bar.step_fwd()
+    assert bar.active and win.viewport.playback is not None
+    assert win.material.follow is not None and not win.material.slider.isVisible()
+    assert "Bearing pocket" in bar.info.text()
+    z = win.viewport.material[0]
+    bar.step_fwd()
+    assert win.viewport.material[0] is not z          # a new picture, not the same array
+    bar.seek(bar.timeline.total)                      # the end: whole program again
+    assert win.viewport.playback is None and win.material.follow is None
+    _close(win, monkeypatch)

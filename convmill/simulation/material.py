@@ -108,19 +108,62 @@ class MaterialResult:
     not_simulated: dict = field(default_factory=dict)        # op id -> reason
     assumed_shape: list = field(default_factory=list)        # op ids with a guessed cutter
     notes: list = field(default_factory=list)
+    cutters: dict = field(default_factory=dict)              # op id -> Cutter or None
+    occ_snap: dict = field(default_factory=dict)             # occurrence index -> (blank, snapshot)
 
-    def remaining(self, blank: int, step: int, x: float, y: float) -> Optional[float]:
+    def during(self, occ: int, steps, upto: int, frac: float = 1.0, cache=None):
+        """Height map part way through occurrence ``occ`` (an index into
+        plan.occurrences): the stock after the earlier toolpaths on that
+        blank, cut by ``steps[:upto]`` plus ``frac`` of ``steps[upto]``
+        (playback steps, simulation/playback.py). ``cache`` is a dict this
+        call keeps so moving forward continues from the last answer.
+        Returns (blank index, height map) or None."""
+        if occ not in self.occ_snap or self.grid is None:
+            return None
+        bi, si = self.occ_snap[occ]
+        b, g = self.blanks[bi], self.grid
+        op_id = b.snapshots[si].op_id
+        cut = self.cutters.get(op_id)
+        before = b.snapshots[si - 1].z if si > 0 else None
+        if cut is None:
+            return bi, b.snapshots[si].z
+        c = cache if cache is not None else {}
+        if c.get("occ") == occ and c.get("upto", 1 << 60) <= upto:
+            z, done = c["z"], c["upto"]
+        else:
+            z = (before.copy() if before is not None
+                 else np.full((g.ny, g.nx), g.top, dtype=np.float32))
+            done = 0
+        xs = g.x0 + (np.arange(g.nx) + 0.5) * g.cell
+        ys = g.y0 + (np.arange(g.ny) + 0.5) * g.cell
+        scratch = BlankSim(b.work_offset, b.present)
+        from convmill.simulation.toolpath import Stroke
+        run = [Stroke(s.kind if s.kind != "tool_change" else "rapid", [s.p0, s.p1])
+               for s in steps[done:upto]]
+        if run:
+            _run(z, b.present, g, xs, ys, run, cut, op_id, scratch)
+        c.update(occ=occ, upto=upto, z=z)
+        if 0 <= upto < len(steps) and frac > 0:
+            s = steps[upto]
+            mid = tuple(a + (bb - a) * frac for a, bb in zip(s.p0, s.p1))
+            zz = z.copy()
+            _run(zz, b.present, g, xs, ys, [Stroke(s.kind, [s.p0, mid])], cut, op_id, scratch)
+            return bi, zz
+        return bi, z.copy()             # the cache keeps cutting its own array
+
+    def remaining(self, blank: int, step: int, x: float, y: float,
+                  z_now=None) -> Optional[float]:
         """Stock top at (x, y) after ``step`` operations (0 = raw stock);
         None outside the stock."""
         b = self.blanks[blank]
         ij = self.grid.index(x, y)
         if ij is None or not b.present[ij[1], ij[0]]:
             return None
-        z = b.snapshots[step - 1].z if step > 0 else None
+        z = z_now if z_now is not None else (b.snapshots[step - 1].z if step > 0 else None)
         return float(z[ij[1], ij[0]]) if z is not None else self.grid.top
 
     def region(self, blank: int, step: int, x0: float, y0: float, x1: float, y1: float,
-               target_z: Optional[float] = None) -> RegionStats:
+               target_z: Optional[float] = None, z_now=None) -> RegionStats:
         """Stock statistics inside the box after ``step`` operations. Only
         cells whose centre lies in the box count; the answer is as coarse
         as the grid (``cell``)."""
@@ -136,7 +179,8 @@ class MaterialResult:
         n = int(inside.sum())
         if not n:
             return st
-        z = b.snapshots[step - 1].z if step > 0 else np.full(inside.shape, g.top)
+        z = z_now if z_now is not None else (
+            b.snapshots[step - 1].z if step > 0 else np.full(inside.shape, g.top))
         vals = z[inside].astype(float)
         area = g.cell * g.cell
         st.stock_area = n * area
@@ -246,6 +290,7 @@ def simulate(plan, clearance: float = 0.5) -> MaterialResult:
     cutters = {}
     for oid, ctx in plan.contexts.items():
         cutters[oid] = cutter_for(ctx.tool)
+    res.cutters = cutters
     radii = [c.radius for c in cutters.values() if c]
     box = list(outline_box(stock, plan.job) if stock.shape == "outline" else
                (stock.x_min, stock.y_min, stock.x_max, stock.y_max))
@@ -274,8 +319,10 @@ def simulate(plan, clearance: float = 0.5) -> MaterialResult:
         res.notes.append("Fixtures set to 'once' are checked at the first work offset only.")
     drawn = {}
     by_wcs: dict = {}
-    for oc in plan.occurrences:
+    for i, oc in enumerate(plan.occurrences):
         by_wcs.setdefault(oc.work_offset, []).append(oc)
+        res.occ_snap[i] = (list(by_wcs).index(oc.work_offset),
+                           len(by_wcs[oc.work_offset]) - 1)
     for k, (wcs, occs) in enumerate(by_wcs.items()):
         blank = BlankSim(wcs, present)
         blank_fixtures = [f for f in fixtures if f[0].repeat == "each_blank" or k == 0]

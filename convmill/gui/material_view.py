@@ -1,18 +1,13 @@
 """Material simulation controls: a toggle, a step slider (raw stock, then
 after each operation), a blank choice, and the height map as an image
-under the top view. The simulation runs off the GUI thread."""
+shaded in every view (simulation/render.py). The simulation runs off the GUI thread."""
 
 from __future__ import annotations
 
 from PyQt5.QtCore import QObject, QRunnable, QThreadPool, Qt, pyqtSignal
-from PyQt5.QtGui import QImage
 from PyQt5.QtWidgets import QCheckBox, QComboBox, QHBoxLayout, QLabel, QSlider, QWidget
 
 from convmill.simulation import material as M
-
-TOP = (196, 204, 214)        # uncut stock
-DEEP = (214, 120, 40)        # cut to the stock bottom
-CUT_EDGE = (120, 170, 220)   # just below the top
 
 
 class _Signals(QObject):
@@ -35,7 +30,7 @@ class _Task(QRunnable):
 class MaterialBar(QWidget):
     """The control row; emits ``image`` for the viewport and ``status``."""
 
-    image = pyqtSignal(object, object)          # QImage or None, extent
+    image = pyqtSignal(object)                  # (height map, present, grid) or None
     status = pyqtSignal(str)
 
     def __init__(self, parent=None):
@@ -69,6 +64,7 @@ class MaterialBar(QWidget):
         self.blank.currentIndexChanged.connect(self._blank_changed)
         self._plan = None
         self._clearance = 0.5
+        self.follow = None          # playback: (blank index, step, height map, label)
 
     @property
     def on(self) -> bool:
@@ -88,7 +84,7 @@ class MaterialBar(QWidget):
             self.slider.setEnabled(False)
             self.blank.setVisible(False)
             self.info.setText("")
-            self.image.emit(None, None)
+            self.image.emit(None)
 
     def _start(self):
         if self._plan is None:
@@ -105,7 +101,7 @@ class MaterialBar(QWidget):
         if not res.blanks:
             self.slider.setEnabled(False)
             self.info.setText(" ".join(res.notes))
-            self.image.emit(None, None)
+            self.image.emit(None)
             return
         self.blank.blockSignals(True)
         keep = self.blank.currentIndex()
@@ -132,14 +128,12 @@ class MaterialBar(QWidget):
 
     def _show(self, *_):
         res = self.result
-        if not res or not res.blanks:
+        if not res or not res.blanks or self.follow is not None:
             return
         b = res.blanks[max(self.blank.currentIndex(), 0)]
         step = self.slider.value()
         z = b.snapshots[step - 1].z if step > 0 else None
-        g = res.grid
-        self.image.emit(_image(z, b.present, g), (g.x0, g.y0, g.x0 + g.nx * g.cell,
-                                                  g.y0 + g.ny * g.cell))
+        self.image.emit((z, b.present, res.grid))
         what = "raw stock" if step == 0 else f"after {step}: {b.snapshots[step - 1].label}"
         extra = []
         if b.rapids_in_material:
@@ -157,12 +151,37 @@ class MaterialBar(QWidget):
             f"{'Rapid' if rapid else 'Cut'} into fixture {name} in {op} near X{x:.4f} Y{y:.4f} Z{zz:.4f}"
             for op, name, x, y, zz, rapid in b.fixture_hits[:20]]))
 
+    def follow_playback(self, state) -> None:
+        """Playback shows a moment of its own: ``state`` is (blank index,
+        toolpath step, height map, label), or None to go back to the
+        slider. The slider hides meanwhile; box queries use that moment."""
+        self.follow = state
+        self.slider.setVisible(state is None)
+        if state is None:
+            self._show()
+            return
+        bi = state[0]
+        if self.blank.currentIndex() != bi and bi < self.blank.count():
+            self.blank.blockSignals(True)
+            self.blank.setCurrentIndex(bi)
+            self.blank.blockSignals(False)
+        self.info.setText(f"Following playback: {state[3]}")
+
+    def _at(self):
+        """(blank index, toolpath step, height map override or None, label)."""
+        res = self.result
+        if self.follow is not None:
+            return self.follow
+        bi, step = max(self.blank.currentIndex(), 0), self.slider.value()
+        label = "raw stock" if step == 0 else f"after {step}: {res.blanks[bi].snapshots[step - 1].label}"
+        return bi, step, None, label
+
     def region(self, x0: float, y0: float, x1: float, y1: float):
         """(stats, step label, target op name) for the box at the shown step, or None."""
         res = self.result
         if not self.on or not res or not res.blanks:
             return None
-        bi, step = max(self.blank.currentIndex(), 0), self.slider.value()
+        bi, step, z_now, label = self._at()
         target, name = None, ""
         if step > 0:
             snap = res.blanks[bi].snapshots[step - 1]
@@ -170,29 +189,12 @@ class MaterialBar(QWidget):
             op = job.operation(snap.op_id) if job is not None else None
             if op is not None and op.heights is not None:
                 target, name = op.heights.bottom_z, op.name
-        label = "raw stock" if step == 0 else f"after {step}: {res.blanks[bi].snapshots[step - 1].label}"
-        return res.region(bi, step, x0, y0, x1, y1, target), label, name
+        return res.region(bi, step, x0, y0, x1, y1, target, z_now), label, name
 
     def remaining(self, x: float, y: float):
         res = self.result
         if not self.on or not res or not res.blanks:
             return None
-        return res.remaining(max(self.blank.currentIndex(), 0), self.slider.value(), x, y)
+        bi, step, z_now, _label = self._at()
+        return res.remaining(bi, step, x, y, z_now)
 
-
-def _image(z, present, g):
-    """RGBA image of the height map, row 0 at the top (max Y)."""
-    import numpy as np
-    depth = 0.0 if z is None else (g.top - z) / max(g.top - g.bottom, 1e-9)
-    depth = np.clip(np.zeros(present.shape) + depth, 0.0, 1.0)
-    cut = depth > 1e-4 / max(g.top - g.bottom, 1e-9)
-    rgba = np.zeros(present.shape + (4,), dtype=np.uint8)
-    for c in range(3):
-        ramp = CUT_EDGE[c] + (DEEP[c] - CUT_EDGE[c]) * depth
-        rgba[..., c] = np.where(cut, ramp, TOP[c]).astype(np.uint8)
-    rgba[..., 3] = np.where(present, np.where(cut, 235, 120), 0)
-    through = depth >= 1.0 - 1e-6
-    rgba[through & present, 3] = 40                  # cut through: mostly see-through
-    rgba = np.ascontiguousarray(rgba[::-1])
-    img = QImage(rgba.data, g.nx, g.ny, 4 * g.nx, QImage.Format_RGBA8888)
-    return img.copy()                                # own the pixels

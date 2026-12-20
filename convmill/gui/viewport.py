@@ -50,13 +50,15 @@ class Viewport(QWidget):
         self._fitted = False
         self.units = "inch"
         self.show_rapids = True
-        self.material = None              # (QImage, x0, y0, x1, y1) drawn under the top view
+        self.material = None              # (z or None, present, grid): stock height map
+        self._mat_cache = None            # (key, QImage) shaded stock for the current camera
         self._box = None                  # Shift+drag region in world X/Y (top view)
         self._sel = None                  # Ctrl+drag selection box, screen points
         self.snaps = None                 # pick mode: [(label, x, y)] or None
         self._snap_hot = None             # snap under the cursor
         self.sketch = []                  # preview polylines [(points, kind)] kind: main/alt/mark
         self.side_hint = []               # selected op: [(points, closed, side)] (top view)
+        self.playback = None              # (timeline, step index, fraction, tool) or None
 
     # -- data ------------------------------------------------------------
     def set_content(self, features, strokes, selected_ops=(), selected_features=(), scope=""):
@@ -70,8 +72,42 @@ class Viewport(QWidget):
             self._fitted = True
         self.update()
 
-    def set_material(self, image: "QImage | None", extent=None) -> None:
-        self.material = (image, *extent) if image is not None else None
+    def set_material(self, state=None) -> None:
+        """Show the stock: ``state`` is (height map or None for raw stock,
+        present mask, simulation grid), or None to hide it. It is drawn
+        shaded in every view (simulation/render.py)."""
+        self.material = state
+        self._mat_cache = None
+        self.update()
+
+    def _material_image(self):
+        """The shaded stock for the current camera, cached until the camera,
+        the size or the material changes. While dragging it is drawn at
+        half resolution so orbiting stays smooth."""
+        if self.material is None:
+            return None
+        from convmill.simulation import render as R
+        if R.np is None:
+            return None
+        z, present, g = self.material
+        k = 2 if self._drag is not None else 1
+        key = (id(z), id(present), k, self.width(), self.height(), self.yaw, self.pitch,
+               self.scale, self.pan)
+        if self._mat_cache is not None and self._mat_cache[0] == key:
+            return self._mat_cache[1]
+        rgba = R.render(z, present, g, self.width() // k, self.height() // k, self.yaw,
+                        self.pitch, self.scale / k, self.pan)
+        h, w = rgba.shape[:2]
+        img = QImage(rgba.data, w, h, 4 * w, QImage.Format_RGBA8888).copy()
+        self._mat_cache = (key, img)
+        return img
+
+    def set_playback(self, state=None) -> None:
+        """Show one moment of the program: ``state`` is (timeline, step
+        index, fraction through that step, tool) where tool is (radius,
+        length, kind) or None. The path cut so far is drawn bright, the rest
+        faint, and the tool where it is. None shows the whole program."""
+        self.playback = state
         self.update()
 
     def set_view(self, name: str) -> None:
@@ -138,10 +174,10 @@ class Viewport(QWidget):
         p.fillRect(self.rect(), QColor(style.BG))
         if self.view_name == "top":
             self._grid(p)
-            if self.material is not None:
-                img, x0, y0, x1, y1 = self.material
-                a, b = self.pt(x0, y1), self.pt(x1, y0)
-                p.drawImage(QRectF(a, b), img)
+        img = self._material_image()
+        if img is not None:
+            p.setRenderHint(QPainter.SmoothPixmapTransform)
+            p.drawImage(QRectF(0, 0, self.width(), self.height()), img)
         self._axes(p)
         self._geometry(p)
         box = self._box
@@ -340,6 +376,9 @@ class Viewport(QWidget):
                 continue                       # drawn once its values make sense
 
     def _paths(self, p: QPainter) -> None:
+        if self.playback is not None:
+            self._played(p)
+            return
         any_sel = bool(self.selected_ops)
         order = sorted(self.strokes, key=lambda k: k in self.selected_ops)
         for oid in order:
@@ -357,6 +396,82 @@ class Viewport(QWidget):
                 p.setPen(pen)
                 p.drawPolyline(QPolygonF([self.pt(*q) for q in s.points]))
 
+    def _played(self, p: QPainter) -> None:
+        """Playback: every planned stroke faint, the moves done so far in
+        their colours, then the tool."""
+        tl, idx, frac, tool = self.playback
+        faint = QColor(style.MUTED)
+        for strokes in self.strokes.values():
+            for s in strokes:
+                if s.kind == "rapid" and not self.show_rapids:
+                    continue
+                pen = QPen(_mix(QColor(style.PATH.get(s.kind, style.PATH["cut"])),
+                                QColor(style.BG), 0.22), 1.0)
+                if s.kind == "rapid":
+                    pen.setStyle(Qt.DashLine)
+                p.setPen(pen)
+                p.drawPolyline(QPolygonF([self.pt(*q) for q in s.points]))
+        steps = tl.steps
+        cur = steps[idx]
+        tip = tuple(a + (b - a) * frac for a, b in zip(cur.p0, cur.p1))
+        run, kind = [], None
+
+        def flush():
+            if len(run) > 1 and not (kind == "rapid" and not self.show_rapids):
+                pen = QPen(QColor(style.PATH.get(kind, style.PATH["cut"])),
+                           1.0 if kind == "rapid" else 1.8)
+                if kind == "rapid":
+                    pen.setStyle(Qt.DashLine)
+                p.setPen(pen)
+                p.drawPolyline(QPolygonF(run))
+        done = steps[:idx] + [type(cur)(cur.p0, tip, cur.kind, cur.feed, cur.t0, cur.t1, cur.occ)]
+        for s in done:
+            if s.kind in ("tool_change", "dwell"):
+                continue
+            a = self.pt(*s.p0)
+            if s.kind != kind or not run or (run[-1] - a).manhattanLength() > 0.5:
+                flush()
+                run, kind = [a], s.kind
+            run.append(self.pt(*s.p1))
+        flush()
+        self._tool(p, tip, tool, cur.kind)
+
+    def _tool(self, p: QPainter, tip, tool, kind) -> None:
+        """The cutter at ``tip``: a cylinder of its diameter (pointed for
+        drills, spot drills, V-bits and chamfer mills)."""
+        radius, length, shape = tool if tool else (0.03, 0.4, "")
+        x, y, z = tip
+        pointed = shape in ("vbit", "spot", "drill", "chamfer")
+        cone = radius * 1.2 if pointed else 0.0
+        n = 36
+        ring = [(x + radius * math.cos(2 * math.pi * k / n), y + radius * math.sin(2 * math.pi * k / n))
+                for k in range(n)]
+        low = [self.pt(a, b, z + cone) for a, b in ring]
+        high = [self.pt(a, b, z + length) for a, b in ring]
+        col = QColor(style.WARN if kind == "rapid" else style.ACCENT)
+        fill = QColor(col)
+        fill.setAlpha(60)
+        p.setBrush(fill)
+        p.setPen(QPen(col, 1.5))
+        if self.view_name == "top":
+            p.drawPolygon(QPolygonF(low))
+        else:
+            # silhouette: the two rings and the outermost sides between them
+            us = [q.x() for q in low]
+            left, right = us.index(min(us)), us.index(max(us))
+            body = QPolygonF([high[left], low[left]] + ([self.pt(x, y, z)] if pointed else [])
+                             + [low[right], high[right]])
+            p.drawPolygon(body)
+            p.setBrush(Qt.NoBrush)
+            p.drawPolygon(QPolygonF(high))
+            if not pointed:
+                p.drawPolygon(QPolygonF(low))
+        c = self.pt(x, y, z)
+        p.setPen(QPen(QColor(style.TEXT), 1.5))
+        p.drawLine(c + QPointF(-5, 0), c + QPointF(5, 0))
+        p.drawLine(c + QPointF(0, -5), c + QPointF(0, 5))
+        p.setBrush(Qt.NoBrush)
+
     def _overlay(self, p: QPainter) -> None:
         f = QFont(self.font())
         f.setPointSizeF(9)
@@ -364,8 +479,11 @@ class Viewport(QWidget):
         p.setPen(QColor(style.MUTED))
         view = {"top": "Top (XY)", "front": "Front (XZ)", "iso": "Isometric"}.get(
             self.view_name, "Orbit")
-        p.drawText(QRectF(12, 8, 600, 18), Qt.AlignLeft,
-                   f"{view}   {self.scope_label}".rstrip())
+        scope = self.scope_label
+        if self.playback is not None:
+            tl, idx = self.playback[0], self.playback[1]
+            scope = f"Playback: move {idx + 1} of {len(tl.steps)} (the faint path is still to come)"
+        p.drawText(QRectF(12, 8, 700, 18), Qt.AlignLeft, f"{view}   {scope}".rstrip())
         p.drawText(QRectF(12, 26, 600, 18), Qt.AlignLeft,
                    "Planned path. The mill's LinuxCNC review checks the posted program.")
         x, y = 12, self.height() - 22
@@ -465,6 +583,8 @@ class Viewport(QWidget):
             return
         moved = self._drag and (e.pos() - self._drag[1]).manhattanLength() > 3
         self._drag = None
+        if self.material is not None:
+            self.update()                        # full-resolution stock again
         if not moved and e.button() == Qt.LeftButton:
             hits = self._hits(e.pos())
             if len(hits) == 1:
