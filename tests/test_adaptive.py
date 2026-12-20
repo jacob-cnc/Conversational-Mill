@@ -137,10 +137,3 @@ def test_adaptive_never_falls_back_silently(monkeypatch):
     op.params.rest_from = None
     plan, _ = ws.check()
     assert op.id not in plan.errors
-
-
-def test_adaptive_rejects_rest_machining():
-    ws, op = _job()
-    op.params.rest_from = 0.5
-    plan, _ = ws.check()
-    assert "rest" in str(plan.errors[op.id]).lower()

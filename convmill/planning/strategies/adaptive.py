@@ -35,22 +35,83 @@ def params_of(ctx) -> adaptive.AdaptiveParams:
         tolerance=p.adaptive_tolerance or 0.0005)
 
 
+def stock_region(ctx):
+    """The stock outline as a Region when the job defines usable stock, so
+    the path cuts nothing outside it and enters from the air beside it.
+    None (a closed pocket, as before) when there is no stock, the toolpath
+    repeats on a pattern (each copy sits differently on the stock), or it
+    cuts below the stock bottom (then outside the stock is the table or a
+    spoilboard, not air)."""
+    from convmill.simulation import material as sim
+    st = getattr(ctx.job, "stock", None)
+    if st is None or not st.enabled or sim.stock_problem(st, ctx.job):
+        return None
+    if ctx.repeat:
+        ctx.info.append("adaptive: the stock outline is not used on a repeated pattern")
+        return None
+    if ctx.bottom_z < st.bottom_z - 1e-6:
+        ctx.info.append("adaptive: cuts below the stock bottom, so outside the stock is "
+                        "not treated as air")
+        return None
+    if st.shape == "outline":
+        ring = [tuple(q) for q in sim._outline(st, ctx.job)]
+        if len(ring) > 1 and math.dist(ring[0], ring[-1]) < 1e-9:
+            ring = ring[:-1]
+    elif st.shape == "cylinder":
+        cx, cy = (st.x_min + st.x_max) / 2, (st.y_min + st.y_max) / 2
+        r = min(st.x_max - st.x_min, st.y_max - st.y_min) / 2
+        n = max(64, int(2 * math.pi * r / 0.01))
+        ring = [(cx + r * math.cos(2 * math.pi * i / n), cy + r * math.sin(2 * math.pi * i / n))
+                for i in range(n)]
+    else:
+        ring = [(st.x_min, st.y_min), (st.x_max, st.y_min), (st.x_max, st.y_max),
+                (st.x_min, st.y_max)]
+    return poly.region([ring], [])
+
+
+def rest_cleared(base, rt, wa, prev_r):
+    """Floor a previous, larger tool cleared in this pocket with the same wall
+    allowance (the offset strategy's rest rule, area._rest_centres)."""
+    if prev_r <= rt + 1e-9:
+        raise PlanError("rest_tool", "rest machining needs the previous tool to be larger "
+                                     "than this one")
+    return poly.offset(poly.offset(base, -(prev_r + wa)), prev_r)
+
+
 def plan_adaptive(b: Builder, ctx) -> None:
     if not adaptive.available():
         raise PlanError("unavailable", adaptive.unavailable_reason())
     p = ctx.params
-    if p.rest_from:
-        raise PlanError("unsupported", "adaptive clearing with rest machining is not "
-                                       "supported yet: use the offset strategy for rest")
     rt = ctx.tool_radius
     if rt <= 0:
         raise PlanError("incomplete", "the tool diameter is needed for adaptive clearing")
     wa, fa = p.wall_allowance or 0.0, p.floor_allowance or 0.0
     base = pocket_region(ctx)                   # pocket/boss and boundary/keep roles
     ap = params_of(ctx)
-    res = adaptive.plan(base, ap)
-    if not res.passes:
+    if poly.offset(base, -(rt + wa)).empty:
         raise PlanError("tool_too_large", "the tool (plus wall allowance) does not fit")
+    stock = stock_region(ctx)
+    cleared = None
+    if p.rest_from:
+        cleared = rest_cleared(base, rt, wa, p.rest_from / 2)
+    res = adaptive.plan(base, ap, stock, cleared)
+    if not res.passes and not res.laps:
+        if cleared is not None:
+            ctx.notes.append("rest machining: a tool of the previous diameter leaves "
+                             "nothing this tool can reach")
+        elif stock is not None:
+            ctx.notes.append("adaptive: the pocket has no material inside the stock")
+        else:
+            raise PlanError("tool_too_large", "the tool (plus wall allowance) does not fit")
+        return
+    if res.air_starts:
+        where = []
+        if stock is not None:
+            where.append("outside the stock")
+        if cleared is not None:
+            where.append("on the floor the previous tool cleared")
+        ctx.info.append("adaptive: passes enter straight down " + " and ".join(where) +
+                        " instead of by helix where they can")
     if res.max_deg > res.limit_deg + CHECK_SLACK:
         raise PlanError("adaptive_overload",
                         f"the engagement check measured {res.max_deg:.0f} deg against a "
