@@ -5,7 +5,10 @@
   "findings.tool_btn": 3,
   "findings.tree": 4,
   "output": 5,
-  "sequence": 6
+  "sequence": 6,
+  "findings.b_fix_1": 7,
+  "findings.b_fix_2": 8,
+  "findings.b_fix_3": 9
  },
  "G": {
   "geometry": 1,
@@ -352,6 +355,7 @@
   "main.playback.info": 78,
   "main.playback.slider": 79,
   "main.playback.speed": 80,
-  "main.material.fit": 81
+  "main.material.fit": 81,
+  "main.b_wizards": 82
  }
 }
