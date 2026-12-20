@@ -212,7 +212,7 @@ def _plan(base, p: AdaptiveParams, stock=None, cleared=None) -> AdaptiveResult:
     margin = 2 * math.pi / RIM
     wp = WalkParams(radius=R, target=min(p.target, p.limit - 2 * margin),
                     limit=p.limit - margin, step=step, helix_radius=hr,
-                    side=1 if p.climb else -1)
+                    side=1 if p.climb else -1, keep_side=limited)
     engine = engine_name()
     res.engine = engine
     core = native if engine == "native" else None
