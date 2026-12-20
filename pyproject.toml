@@ -20,7 +20,7 @@ include = ["convmill*"]
 [tool.setuptools.package-data]
 "convmill.profiles" = ["factory/*.json"]
 "convmill.gui" = ["inspect_codes.json"]
-"convmill" = ["examples/*.json", "examples/*.tbl", "BUILD"]
+"convmill" = ["examples/*.json", "examples/*.tbl", "tools/*.tbl", "BUILD"]
 "convmill.geometry" = ["fonts/*.jhf", "fonts/NOTICE.txt"]
 
 [tool.pytest.ini_options]

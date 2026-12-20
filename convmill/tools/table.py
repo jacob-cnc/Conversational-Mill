@@ -7,6 +7,7 @@ the machine's units (the profile says which). Records are converted to inches.
 from __future__ import annotations
 
 import datetime as _dt
+import os
 import re
 from dataclasses import dataclass, field
 from typing import Optional
@@ -56,8 +57,28 @@ def read_table(path: str, units: str = "inch") -> ToolSnapshot:
         return parse_table(fh.read(), units, source=path)
 
 
+STANDARD_NAME = "standard.tbl"
+
+
+def standard_table_path() -> str:
+    """The bundled ready-to-go tool table (inch).
+
+    T1-T11 square carbide end mills 1/16 to 1/2 (by 1/32 up to 1/4, then by
+    1/16); T20-T25 chamfer mills (90, 60 and 82 deg); T28-T29 90 deg spot
+    drills; T40-T44 single-form 60 deg thread mills covering #2-56 to 1/2-13
+    and M3 to M12; T100 on fractional, number and letter drills; T200 on metric
+    drills. Together they cover every size in the hole wizard. Every Z offset
+    is 0: touch each tool off on the mill before running it."""
+    return os.path.join(os.path.dirname(os.path.abspath(__file__)), STANDARD_NAME)
+
+
+def read_standard() -> ToolSnapshot:
+    return read_table(standard_table_path(), "inch")
+
+
 def records(snapshot: ToolSnapshot) -> list:
     return [snapshot.tools[k] for k in sorted(snapshot.tools)]
 
 
-__all__ = ["ToolSnapshot", "ToolRecord", "parse_table", "read_table", "records"]
+__all__ = ["ToolSnapshot", "ToolRecord", "parse_table", "read_table", "records",
+           "standard_table_path", "read_standard"]
