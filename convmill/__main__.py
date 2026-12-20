@@ -5,7 +5,7 @@ import sys
 
 def main() -> int:
     argv = sys.argv[1:]
-    if argv and argv[0] in ("inspect", "validate", "generate", "suggest", "send", "doctor", "--version", "-h", "--help"):
+    if argv and argv[0] in ("inspect", "validate", "generate", "suggest", "send", "review", "sheet", "doctor", "--version", "-h", "--help"):
         from convmill.cli import main as cli
         return cli(argv)
     from convmill.gui.app import main as gui
