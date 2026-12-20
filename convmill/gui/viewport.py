@@ -75,8 +75,9 @@ class Viewport(QWidget):
         self.selected_features = set(selected_features)
         self.scope_label = scope
         if not self._fitted and (self.features or self.strokes):
-            self.fit()
-            self._fitted = True
+            # Only once something has a size: a new shape with blank
+            # dimensions must not use up the first fit.
+            self._fitted = self.fit()
         self.update()
 
     def set_material(self, state=None) -> None:
@@ -170,17 +171,19 @@ class Viewport(QWidget):
                 for p in s.points[:: max(1, len(s.points) // 16)] + s.points[-1:]:
                     yield p
 
-    def fit(self) -> None:
+    def fit(self) -> bool:
+        """Frame everything drawn; False when nothing has a size yet."""
         pts = [self.project(*p) for p in self._all_points()]
         if not pts:
             self.pan, self.scale = (0.0, 0.0), 120.0
             self.update()
-            return
+            return False
         us, vs = [p[0] for p in pts], [p[1] for p in pts]
         w, h = max(max(us) - min(us), 0.2), max(max(vs) - min(vs), 0.2)
         self.pan = ((max(us) + min(us)) / 2, (max(vs) + min(vs)) / 2)
         self.scale = 0.82 * min(self.width() / w, self.height() / h)
         self.update()
+        return True
 
     # -- painting --------------------------------------------------------
     def paintEvent(self, _event):

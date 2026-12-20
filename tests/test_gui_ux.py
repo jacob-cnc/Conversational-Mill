@@ -112,3 +112,21 @@ def test_playback_steps_through_the_program_and_material_follows(tmp_path, monke
     bar.seek(bar.timeline.total)                      # the end: whole program again
     assert win.viewport.playback is None and win.material.follow is None
     _close(win, monkeypatch)
+
+
+def test_first_shape_is_framed_once_it_has_a_size(tmp_path, monkeypatch):
+    monkeypatch.setenv("CONVMILL_DATA", str(tmp_path))
+    _app()
+    from convmill.app.workspace import Workspace
+    win = _window(Workspace())
+    win.add_feature("rectangle")                    # blank width and height
+    _app().processEvents()
+    f = win.ws.job.features[0]
+    f.params.center_x, f.params.center_y = 20.0, 10.0   # far from the origin
+    f.params.width, f.params.height = 8.0, 4.0
+    win.edited()
+    win._show_paths()
+    vp = win.viewport
+    a, b = vp.pt(16.0, 8.0), vp.pt(24.0, 12.0)
+    assert 0 <= a.x() < b.x() <= vp.width() and 0 <= b.y() < a.y() <= vp.height()
+    _close(win, monkeypatch)
