@@ -34,6 +34,7 @@ STARVE = 0.12             # fraction of the target below which a step "starves"
 STARVE_STEPS = 3
 OVER_WEIGHT = 0.25         # between target and limit, prefer pushing on to turning away
 START_MIN = 0.6           # a pass starts only where this share of the target is waiting
+SIDE_MIN = 0.5            # keep_side: above this share of the target, material on the cut side
 MAX_SEEDS = 60
 MAX_STEPS = 400_000
 
@@ -46,6 +47,7 @@ class WalkParams:
     step: float                  # step length
     helix_radius: float          # radius of the seed helix path
     side: int = 1                # +1: material on the right (climb, M3)
+    keep_side: bool = False      # refuse steps that cut with material on the other side
 
 
 @dataclass
@@ -81,10 +83,20 @@ class Walker:
     # -- measures --------------------------------------------------------
     def engagement(self, xs, ys) -> np.ndarray:
         """Rim angle (radians) meeting material, for arrays of centres."""
+        return self._rim(xs, ys).sum(axis=1) * (2 * math.pi / RIM)
+
+    def _rim(self, xs, ys):
         x = np.asarray(xs)[:, None] + self.rim_r * self.ca[None, :]
         y = np.asarray(ys)[:, None] + self.rim_r * self.sa[None, :]
-        hit = self.g.lookup(self.mat, x, y)
-        return hit.sum(axis=1) * (2 * math.pi / RIM)
+        return self.g.lookup(self.mat, x, y)
+
+    def wrong_side(self, xs, ys, th) -> np.ndarray:
+        """True where the material on the rim lies on the other side of the
+        heading from the cut side (climb would turn into conventional)."""
+        hit = self._rim(xs, ys)
+        mx = (hit * self.ca[None, :]).sum(axis=1)
+        my = (hit * self.sa[None, :]).sum(axis=1)
+        return (np.cos(th) * my - np.sin(th) * mx) * self.p.side > 0
 
     def allowed(self, xs, ys) -> np.ndarray:
         return self.g.lookup(self.ok, xs, ys)
@@ -109,11 +121,20 @@ class Walker:
         self.g.stamp_disc(self.mat, x, y, self.p.radius)
 
     # -- main ------------------------------------------------------------
-    def run(self, seed_xy) -> WalkResult:
+    def run(self, seed_xy, starts=None) -> WalkResult:
+        """``starts``: centres already clear of material (air beside the
+        stock, or floor a previous tool cleared). When given, the first
+        passes start from them, entered straight down, and a helix seed is
+        placed only for material they cannot reach."""
         x, y = seed_xy
+        here = None
+        if starts is not None and len(starts):
+            self._remember(np.asarray(starts, dtype=float).reshape(-1, 2))
+            here = (x, y)
         for _ in range(MAX_SEEDS):
-            self.res.passes.append(self._seed(x, y))
-            here = self.res.passes[-1].points[-1]
+            if here is None:
+                self.res.passes.append(self._seed(x, y))
+                here = self.res.passes[-1].points[-1]
             while self.res.steps < MAX_STEPS:
                 cancel.check()
                 start = self._next_start(*here)
@@ -138,6 +159,7 @@ class Walker:
             if nxt is None:
                 break
             x, y = nxt
+            here = None
         return self._finish()
 
     def _finish(self):
@@ -213,6 +235,12 @@ class Walker:
                 e = np.maximum(self.engagement(x + 0.5 * s * np.cos(th), y + 0.5 * s * np.sin(th)),
                                self.engagement(qx, qy))
                 ok &= e <= p.limit
+                # keep the cutting side (open sides, rest): entered from the
+                # air, a pass would happily follow a face the wrong way round
+                # and peel conventional; a closed pocket spirals out from its
+                # seed and keeps its side without this
+                if p.keep_side:
+                    ok &= (e < SIDE_MIN * p.target) | ~self.wrong_side(qx, qy, th)
                 if not ok.any():
                     continue
                 over = e > p.target
@@ -269,16 +297,19 @@ class Walker:
         return float(xs[k]), float(ys[k])
 
 
-def run_walker(grid: Grid, material, allowed, p: WalkParams, seed, core=None):
+def run_walker(grid: Grid, material, allowed, p: WalkParams, seed, core=None, starts=None):
     """Run the walker with the Python reference or the C++ ``core`` module.
     Returns the result and a stay-down test on the final bitmap."""
+    st = np.ascontiguousarray(np.empty((0, 2)) if starts is None else starts,
+                              dtype=np.float64).reshape(-1, 2)
     if core is None:
         w = Walker(grid, material, allowed, p)
-        return w.run(seed), w.clear_line
+        return w.run(seed, st), w.clear_line
     mat = np.ascontiguousarray(material, dtype=np.uint8)
     ok = np.ascontiguousarray(allowed, dtype=np.uint8)
     raw = core.walk(mat, ok, grid.x0, grid.y0, grid.h, p.radius, p.target, p.limit, p.step,
-                    p.helix_radius, p.side, float(seed[0]), float(seed[1]))
+                    p.helix_radius, p.side, float(seed[0]), float(seed[1]), st,
+                    bool(p.keep_side))
     res = WalkResult(cell=grid.h, steps=int(raw["steps"]), left_cells=int(raw["left_cells"]),
                      notes=list(raw["notes"]))
     for d in raw["passes"]:

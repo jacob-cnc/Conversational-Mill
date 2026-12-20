@@ -30,6 +30,7 @@ constexpr double STARVE = 0.12;
 constexpr int STARVE_STEPS = 3;
 constexpr double OVER_WEIGHT = 0.25;
 constexpr double START_MIN = 0.6;
+constexpr double SIDE_MIN = 0.5;
 constexpr int MAX_SEEDS = 60;
 constexpr long MAX_STEPS = 400000;
 
@@ -55,9 +56,10 @@ class Walker {
   public:
     Walker(uint8_t *mat, const uint8_t *ok, int nx, int ny, double x0, double y0, double h,
            double radius, double target, double limit, double step, double helix_radius,
-           int side)
+           int side, bool keep_side = false)
         : mat_(mat), ok_(ok), nx_(nx), ny_(ny), x0_(x0), y0_(y0), h_(h), R_(radius),
-          target_(target), limit_(limit), step_(step), hr_(helix_radius), side_(side) {
+          target_(target), limit_(limit), step_(step), hr_(helix_radius), side_(side),
+          keep_side_(keep_side) {
         for (int i = 0; i < RIM; ++i) {
             double a = 2 * PI * i / RIM;
             ca_[i] = std::cos(a);
@@ -76,10 +78,18 @@ class Walker {
         return n;
     }
 
-    void run(double x, double y) {
+    // starts: centres already clear of material (walker.py run()); when
+    // given, no first helix seed: passes start from them
+    void run(double x, double y, const std::vector<Pt> &starts) {
+        bool have = !starts.empty();
+        Pt here{x, y};
+        if (have) visited_.insert(visited_.end(), starts.begin(), starts.end());
         for (int s = 0; s < MAX_SEEDS; ++s) {
-            passes.push_back(seed(x, y));
-            Pt here = passes.back().points.back();
+            if (!have) {
+                passes.push_back(seed(x, y));
+                here = passes.back().points.back();
+            }
+            have = false;
             while (steps < MAX_STEPS) {
                 size_t k;
                 double sx, sy, heading;
@@ -115,6 +125,7 @@ class Walker {
     int nx_, ny_;
     double x0_, y0_, h_, R_, target_, limit_, step_, hr_;
     int side_;
+    bool keep_side_;
     double ca_[RIM], sa_[RIM];
     double rim_r_;
     std::vector<Pt> visited_;
@@ -130,6 +141,18 @@ class Walker {
         int hit = 0;
         for (int i = 0; i < RIM; ++i) hit += cell(mat_, x + rim_r_ * ca_[i], y + rim_r_ * sa_[i]);
         return hit * (2 * PI / RIM);
+    }
+
+    // material on the rim lies on the other side of heading th from the cut
+    // side (walker.py wrong_side)
+    bool wrong_side(double x, double y, double th) const {
+        double mx = 0, my = 0;
+        for (int i = 0; i < RIM; ++i)
+            if (cell(mat_, x + rim_r_ * ca_[i], y + rim_r_ * sa_[i])) {
+                mx += ca_[i];
+                my += sa_[i];
+            }
+        return (std::cos(th) * my - std::sin(th) * mx) * side_ > 0;
     }
 
     void stamp_disc(double x, double y, double radius) {
@@ -274,6 +297,7 @@ class Walker {
                     double e = std::max(engagement(x + 0.5 * s * c, y + 0.5 * s * sn),
                                         engagement(qx, qy));
                     if (e > limit_) continue;
+                    if (keep_side_ && e >= SIDE_MIN * target_ && wrong_side(qx, qy, th)) continue;
                     double cost = (e > target_ ? OVER_WEIGHT * (e - target_) : target_ - e) +
                                   0.05 * target_ * std::fabs(d - prev_d) / MAX_TURN;
                     if (cost < best) {
@@ -330,16 +354,25 @@ using U8 = py::array_t<uint8_t, py::array::c_style>;
 
 py::dict walk(U8 material, U8 allowed, double x0, double y0, double h, double radius,
               double target, double limit, double step, double helix_radius, int side,
-              double seed_x, double seed_y) {
+              double seed_x, double seed_y,
+              py::array_t<double, py::array::c_style | py::array::forcecast> starts,
+              bool keep_side) {
+    std::vector<Pt> st;
+    if (starts.size()) {
+        if (starts.ndim() != 2 || starts.shape(1) != 2)
+            throw std::invalid_argument("starts must be an (n, 2) array");
+        auto s = starts.unchecked<2>();
+        for (py::ssize_t i = 0; i < s.shape(0); ++i) st.push_back({s(i, 0), s(i, 1)});
+    }
     if (material.ndim() != 2 || allowed.ndim() != 2 || material.shape(0) != allowed.shape(0) ||
         material.shape(1) != allowed.shape(1))
         throw std::invalid_argument("material and allowed must be 2D arrays of the same shape");
     int ny = int(material.shape(0)), nx = int(material.shape(1));
     Walker w(material.mutable_data(), allowed.data(), nx, ny, x0, y0, h, radius, target, limit,
-             step, helix_radius, side);
+             step, helix_radius, side, keep_side);
     {
         py::gil_scoped_release nogil;
-        w.run(seed_x, seed_y);
+        w.run(seed_x, seed_y, st);
     }
     py::list passes;
     for (const Pass &p : w.passes) {
@@ -388,11 +421,12 @@ py::list fit_polyline(py::array_t<double, py::array::c_style | py::array::forcec
 
 PYBIND11_MODULE(convmill_adaptive_core, m) {
     m.doc() = "Conversational Mill adaptive clearing core (C++ port of walker.py)";
-    m.attr("VERSION") = "0.1.0";
+    m.attr("VERSION") = "0.3.0";   // 0.2: walk() takes starts, keep_side; 0.3: check links
     m.def("walk", &walk, "Run the adaptive walker on a material bitmap (modified in place)",
           py::arg("material"), py::arg("allowed"), py::arg("x0"), py::arg("y0"), py::arg("h"),
           py::arg("radius"), py::arg("target"), py::arg("limit"), py::arg("step"),
-          py::arg("helix_radius"), py::arg("side"), py::arg("seed_x"), py::arg("seed_y"));
+          py::arg("helix_radius"), py::arg("side"), py::arg("seed_x"), py::arg("seed_y"),
+          py::arg("starts"), py::arg("keep_side"));
     m.def("clear_lines", &clear_lines, "Stay-down test for straight links on the current bitmap",
           py::arg("material"), py::arg("allowed"), py::arg("x0"), py::arg("y0"), py::arg("h"),
           py::arg("radius"), py::arg("segments"));

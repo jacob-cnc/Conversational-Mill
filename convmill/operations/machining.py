@@ -84,7 +84,9 @@ class PocketParams(Record):
     strategy: str = fld("offset", label="Clearing", unit=CHOICE, choices=("offset", "adaptive"),
                         help="offset: rings stepping out from the middle. adaptive: an "
                              "engagement-limited path for deep cuts at a small radial step "
-                             "(uses Adaptive load and Engagement limit, not Stepover)")
+                             "(uses Adaptive load and Engagement limit, not Stepover). With "
+                             "stock set up, adaptive cuts nothing outside it and enters "
+                             "from the air where the pocket runs past the stock edge")
     stepover: float = fld(40.0, label="Stepover (% of tool)", unit=PERCENT, minimum=1)
     stepdown: Optional[float] = fld(None, label="Depth per pass", unit=LENGTH, minimum=0)
     direction: str = fld("climb", label="Direction", unit=CHOICE, choices=DIRECTIONS)

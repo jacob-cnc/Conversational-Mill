@@ -292,11 +292,8 @@ A person working alone would need about 2 to 4 weeks for phases 1 and 2.
   | 8 × 6 in | 38 s | 48° | | |
 
   The 8 × 6 in time is the case for the C++ core.
-- **Not yet** (still true after phase 2, apart from the speed):
-  - stock awareness (open sides)
-  - rest machining with adaptive (refused with a message)
-  - smoothing before fitting. About 20 segments per inch of path at
-    0.0005 in.
+- **Not yet** (still true after phase 2, apart from the speed; stock and
+  rest were added on 2026-12-20, see "Open sides and rest" below):
   - a busy indicator while the GUI recalculates.
 
 ## Phase 2 as built (2026-12-17)
@@ -338,3 +335,58 @@ A person working alone would need about 2 to 4 weeks for phases 1 and 2.
     from next to itself or `native/wheels/`. It builds on the PC only as a
     fallback.
   - **doctor:** `convmill doctor` reports the core.
+
+## Open sides and rest (2026-12-20)
+
+- **Stock.** When the job's stock is set up (Setup > Simulate material:
+  block, cylinder or outline), the walker's material is the pocket
+  intersected with the stock. Nothing outside the stock is cut. Where the
+  pocket runs past the stock edge (drawn at least one tool diameter past
+  it), passes start straight down in the air beside the stock instead of
+  by helix. The tool never leaves the drawn pocket: draw the boundary past
+  the stock to get an open side. Vise jaws next to the stock are the
+  operator's to keep out of the drawn area.
+- Stock is ignored (closed pocket, as before) on a repeated pattern, and
+  when the toolpath cuts below the stock bottom (outside the stock is then
+  table or spoilboard, not air). Both say so in an INFO finding.
+- **Rest.** `rest_from` now works with adaptive. The floor the previous,
+  larger tool cleared (the offset strategy's rule) counts as air. Passes
+  start on it, and only the corners it left are cut.
+- **Pass starts.** The facade finds centres clear of every standing wall
+  with material just past the rim, and moves each one up to the material.
+  Both engines take them (`walk(..., starts, keep_side)`, core 0.2.0). An
+  older core is not used, and `convmill doctor` warns.
+- **Keeping the cutting side.** Entered from the air, the walker happily
+  followed a face the wrong way round. A boss band came out 86%
+  conventional. With stock or rest, a step whose engagement is at least
+  half the target must have the material on the cut side
+  (`SIDE_MIN = 0.5`). The boss band is now over 90% climb. Closed pockets
+  don't use the rule: they spiral out from the seed and already keep their
+  side, and the rule cost them up to 36% more path.
+- **Laps.** With stock or rest, the boundary clean-up only runs where a
+  wall still stands, plus one tool radius at each end. Rest laps are short
+  corner runs, and the air edge of a boss band is not lapped.
+- **Measured** (1/4 in tool, 12% load, Python engine / C++):
+
+  | Case | Passes | Path | Seeds |
+  |---|---|---|---|
+  | 1.3 x 1 in pocket, 0.5 in off a 2 in block, closed | 33 | 29.9 in | 1 helix |
+  | same, stock-aware | 46 | 28.3 in | none, climb kept |
+  | boss band round a 1.4 in boss on a 2 in block | 11 | 50.8 in | none |
+  | 1/4 in rest after 1/2 in, 1.5 x 1 in | 24 | 3.2 in | none |
+
+## Smoothing before the fit (2026-12-20)
+
+- The walker's heading search leaves a step-to-step jitter well under a
+  cell. Fitted at 0.0005 in, that came out as about 21 to 25 G2/G3/G1 per
+  inch, with arcs flipping direction, which is hard on LinuxCNC's blending.
+- Each pass gets four relaxation rounds before the fit. A point moves at
+  most 0.3 cell (about 0.001 in with a 1/4 in tool), only to an allowed
+  centre, and the movement fades out over the last 12 points at each end.
+  Laps are not smoothed.
+- Result: 10 to 17 segments per inch, and about 30% less turning per inch.
+  Engagement is unchanged.
+- The independent check measures the smoothed path. If smoothing would
+  push the maximum over the limit, the passes are refitted as walked. A
+  stay-down link that now meets a sliver (the check reports each link,
+  core 0.3.0) becomes a lift.

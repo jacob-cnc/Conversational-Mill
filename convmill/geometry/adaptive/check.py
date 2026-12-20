@@ -29,6 +29,7 @@ class CheckResult:
     over: list = None              # engagement of every sample (degrees), for diagnostics
     max_at: tuple = None           # (x, y) of the worst sample
     lap_depth: float = 0.0         # deepest radial cut of the boundary laps (inch)
+    links: list = None             # worst engagement of each stay-down link, in order
 
 
 def sample_path(path, ds):
@@ -46,7 +47,8 @@ def sample_path(path, ds):
     return np.vstack(pts) if pts else np.empty((0, 2))
 
 
-def check(walk_rings, material_rings, radius, cell, items, ds, core=None) -> CheckResult:
+def check(walk_rings, material_rings, radius, cell, items, ds, core=None,
+          box_rings=None) -> CheckResult:
     """``items``: ordered ("seed", (cx, cy, rh)) | ("cut", Path) | ("lap", Path)
     | ("link", (a, b)). Cuts are measured as engagement angle; laps (the
     finishing-like boundary clean-up) as radial depth of cut.
@@ -55,7 +57,9 @@ def check(walk_rings, material_rings, radius, cell, items, ds, core=None) -> Che
     (``walk_rings``); the band beyond it, thinner than a cell, is measured
     only as lap depth on the full material (``material_rings``)."""
     h = cell * 0.8
-    g = Grid.around(material_rings, radius + 2 * h, h)
+    # box_rings: what the grid must cover (the tool-centre region) when the
+    # material is only part of it (stock, rest)
+    g = Grid.around(box_rings or material_rings, radius + 2 * h, h)
     g.x0 += 0.37 * h
     g.y0 += 0.21 * h
     mat = g.fill(walk_rings)
@@ -63,7 +67,7 @@ def check(walk_rings, material_rings, radius, cell, items, ds, core=None) -> Che
     a = np.linspace(0, 2 * math.pi, RIM, endpoint=False)
     ca, sa = np.cos(a), np.sin(a)
     rim = max(radius - 0.75 * h, 0.5 * radius)
-    res = CheckResult()
+    res = CheckResult(links=[])
     if core is not None:
         return _native(core, g, mat, full, radius, rim, items, ds, res)
     found = []
@@ -85,7 +89,9 @@ def check(walk_rings, material_rings, radius, cell, items, ds, core=None) -> Che
             n = max(2, int(math.dist(what[0], what[1]) / ds) + 1)
             t = np.linspace(0, 1, n)
             xy = np.column_stack([x0 + (x1 - x0) * t, y0 + (y1 - y0) * t])
-            res.link_deg = max(res.link_deg, float(measure(xy).max()))
+            one = float(measure(xy).max())
+            res.links.append(one)
+            res.link_deg = max(res.link_deg, one)
             continue
         xy = sample_path(what, ds)
         if kind == "lap":
@@ -136,6 +142,7 @@ def _native(core, g, mat, full, radius, rim, items, ds, res):
                              g.x0, g.y0, g.h, radius, rim, kinds, data)
     arr = np.asarray(out["eng"])
     res.link_deg, res.lap_depth = float(out["link_deg"]), float(out["lap_depth"])
+    res.links = [float(v) for v in out.get("links", [])]
     res.max_at = out["max_at"]
     if len(arr):
         res.max_deg, res.p95_deg = float(arr.max()), float(np.percentile(arr, 95))

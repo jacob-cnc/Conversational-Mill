@@ -68,3 +68,23 @@ def test_native_fit_matches_the_reference():
 
 def test_best_engine_is_native_when_built():
     assert adaptive.engine_name() == "native"
+
+
+@pytest.mark.parametrize("case", ["open_side", "rest"])
+def test_native_matches_the_reference_with_starts(engine, case):
+    sq = [(0, 0), (2, 0), (2, 2), (0, 2)]
+    if case == "open_side":
+        base = poly.region([[(1.2, 0.5), (2.5, 0.5), (2.5, 1.5), (1.2, 1.5)]], [])
+        stock, cleared = poly.region([sq], []), None
+    else:
+        base = poly.region([[(0, 0), (1.5, 0), (1.5, 1.0), (0, 1.0)]], [])
+        stock, cleared = None, poly.offset(poly.offset(base, -0.25), 0.25)
+    p = adaptive.AdaptiveParams(tool_radius=0.125, load=0.12)
+    engine("python")
+    ref = adaptive.plan(base, p, stock, cleared)
+    engine("native")
+    nat = adaptive.plan(base, p, stock, cleared)
+    assert ref.air_starts and nat.air_starts == ref.air_starts
+    assert _summary(nat) == _summary(ref)
+    assert abs(nat.max_deg - ref.max_deg) <= 3.0 + 1e-9
+    assert nat.left_area == pytest.approx(ref.left_area)
