@@ -59,6 +59,12 @@ class Viewport(QWidget):
         self.sketch = []                  # preview polylines [(points, kind)] kind: main/alt/mark
         self.side_hint = []               # selected op: [(points, closed, side)] (top view)
         self.playback = None              # (timeline, step index, fraction, tool) or None
+        self._faint = None                # (key, QImage) playback: every stroke, faint
+        self._done = None                 # [key, QImage, steps drawn] playback: moves so far
+        self._busy = False                # moving: draw the stock at half resolution
+        from PyQt5.QtCore import QTimer
+        self._settle = QTimer(self, singleShot=True, interval=180)
+        self._settle.timeout.connect(self._settled)
 
     # -- data ------------------------------------------------------------
     def set_content(self, features, strokes, selected_ops=(), selected_features=(), scope=""):
@@ -90,13 +96,14 @@ class Viewport(QWidget):
         if R.np is None:
             return None
         z, present, g = self.material
-        k = 2 if self._drag is not None else 1
+        k = 2 if (self._drag is not None or self._busy) else 1
         key = (id(z), id(present), k, self.width(), self.height(), self.yaw, self.pitch,
                self.scale, self.pan)
         if self._mat_cache is not None and self._mat_cache[0] == key:
             return self._mat_cache[1]
         rgba = R.render(z, present, g, self.width() // k, self.height() // k, self.yaw,
-                        self.pitch, self.scale / k, self.pan)
+                        self.pitch, self.scale / k, self.pan,
+                        max_side=R.MAX_SIDE if k == 1 else R.MAX_SIDE * 2 // 3)
         h, w = rgba.shape[:2]
         img = QImage(rgba.data, w, h, 4 * w, QImage.Format_RGBA8888).copy()
         self._mat_cache = (key, img)
@@ -108,7 +115,14 @@ class Viewport(QWidget):
         length, kind) or None. The path cut so far is drawn bright, the rest
         faint, and the tool where it is. None shows the whole program."""
         self.playback = state
+        if state is not None and self.material is not None:
+            self._busy = True                    # many frames a second while playing
+            self._settle.start()
         self.update()
+
+    def _settled(self):
+        self._busy = False
+        self.update()                            # full-resolution stock again
 
     def set_view(self, name: str) -> None:
         self.yaw, self.pitch = VIEWS[name]
@@ -396,24 +410,58 @@ class Viewport(QWidget):
                 p.setPen(pen)
                 p.drawPolyline(QPolygonF([self.pt(*q) for q in s.points]))
 
+    def _camera(self):
+        return (self.yaw, self.pitch, self.scale, self.pan, self.width(), self.height(),
+                self.show_rapids)
+
+    def _layer(self) -> QImage:
+        img = QImage(max(self.width(), 1), max(self.height(), 1),
+                     QImage.Format_ARGB32_Premultiplied)
+        img.fill(Qt.transparent)
+        return img
+
     def _played(self, p: QPainter) -> None:
         """Playback: every planned stroke faint, the moves done so far in
-        their colours, then the tool."""
+        their colours, then the tool. Both layers are kept as images for
+        the current camera; playing forward only adds the new moves."""
         tl, idx, frac, tool = self.playback
-        faint = QColor(style.MUTED)
-        for strokes in self.strokes.values():
-            for s in strokes:
-                if s.kind == "rapid" and not self.show_rapids:
-                    continue
-                pen = QPen(_mix(QColor(style.PATH.get(s.kind, style.PATH["cut"])),
-                                QColor(style.BG), 0.22), 1.0)
-                if s.kind == "rapid":
-                    pen.setStyle(Qt.DashLine)
-                p.setPen(pen)
-                p.drawPolyline(QPolygonF([self.pt(*q) for q in s.points]))
-        steps = tl.steps
-        cur = steps[idx]
+        cam = self._camera()
+        key = (cam, id(self.strokes))
+        if self._faint is None or self._faint[0] != key:
+            img = self._layer()
+            q = QPainter(img)
+            q.setRenderHint(QPainter.Antialiasing)
+            for strokes in self.strokes.values():
+                for s in strokes:
+                    if s.kind == "rapid" and not self.show_rapids:
+                        continue
+                    pen = QPen(_mix(QColor(style.PATH.get(s.kind, style.PATH["cut"])),
+                                    QColor(style.BG), 0.22), 1.0)
+                    if s.kind == "rapid":
+                        pen.setStyle(Qt.DashLine)
+                    q.setPen(pen)
+                    q.drawPolyline(QPolygonF([self.pt(*pt) for pt in s.points]))
+            q.end()
+            self._faint = (key, img)
+        p.drawImage(0, 0, self._faint[1])
+        dkey = (cam, id(tl))
+        if self._done is None or self._done[0] != dkey or self._done[2] > idx:
+            self._done = [dkey, self._layer(), 0]
+        if self._done[2] < idx:
+            q = QPainter(self._done[1])
+            q.setRenderHint(QPainter.Antialiasing)
+            self._draw_steps(q, tl.steps[self._done[2]:idx])
+            q.end()
+            self._done[2] = idx
+        p.drawImage(0, 0, self._done[1])
+        cur = tl.steps[idx]
         tip = tuple(a + (b - a) * frac for a, b in zip(cur.p0, cur.p1))
+        if frac > 0:
+            self._draw_steps(p, [type(cur)(cur.p0, tip, cur.kind, cur.feed, cur.t0, cur.t1,
+                                           cur.occ)])
+        self._tool(p, tip, tool, cur.kind)
+
+    def _draw_steps(self, p: QPainter, steps) -> None:
         run, kind = [], None
 
         def flush():
@@ -424,8 +472,7 @@ class Viewport(QWidget):
                     pen.setStyle(Qt.DashLine)
                 p.setPen(pen)
                 p.drawPolyline(QPolygonF(run))
-        done = steps[:idx] + [type(cur)(cur.p0, tip, cur.kind, cur.feed, cur.t0, cur.t1, cur.occ)]
-        for s in done:
+        for s in steps:
             if s.kind in ("tool_change", "dwell"):
                 continue
             a = self.pt(*s.p0)
@@ -434,7 +481,6 @@ class Viewport(QWidget):
                 run, kind = [a], s.kind
             run.append(self.pt(*s.p1))
         flush()
-        self._tool(p, tip, tool, cur.kind)
 
     def _tool(self, p: QPainter, tip, tool, kind) -> None:
         """The cutter at ``tip``: a cylinder of its diameter (pointed for

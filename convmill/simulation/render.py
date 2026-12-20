@@ -43,7 +43,8 @@ def _resample(z, present, max_side):
     return zmin, pres, k
 
 
-def render(z, present, grid, width, height, yaw, pitch, scale, pan, alpha=235):
+def render(z, present, grid, width, height, yaw, pitch, scale, pan, alpha=235,
+           max_side=MAX_SIDE):
     """RGBA uint8 array [height, width, 4] of the stock seen from the
     viewport camera. ``z`` is the height map (None = raw stock); ``grid``
     the simulation grid; yaw, pitch (degrees), scale (px per inch) and pan
@@ -54,7 +55,7 @@ def render(z, present, grid, width, height, yaw, pitch, scale, pan, alpha=235):
         return out
     if z is None:
         z = np.full(present.shape, grid.top, dtype=np.float32)
-    zc, pres, k = _resample(np.asarray(z, dtype=np.float32), present, MAX_SIDE)
+    zc, pres, k = _resample(np.asarray(z, dtype=np.float32), present, max_side)
     cell = grid.cell * k
     ny, nx = zc.shape
     top, bottom = grid.top, grid.bottom
