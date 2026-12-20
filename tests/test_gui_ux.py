@@ -169,3 +169,31 @@ def test_program_output_and_playback_follow_each_other(tmp_path, monkeypatch):
     oc = bar.timeline.occurrences[bar.current()[1].occ]
     assert oc.op_id == entry["op_id"]
     _close(win, monkeypatch)
+
+
+def test_toolbar_fits_1920_with_generate_visible(tmp_path, monkeypatch):
+    monkeypatch.setenv("CONVMILL_DATA", str(tmp_path))
+    _app()
+    from PyQt5.QtWidgets import QToolBar
+    win = _window(_bracket())
+    tb = win.findChildren(QToolBar)[0]
+    assert tb.sizeHint().width() <= 1920 - 40          # room for one more menu
+    btn = tb.widgetForAction(win.a_generate)
+    assert btn is not None and btn.isVisible()
+    assert btn.geometry().right() <= tb.width()
+    _close(win, monkeypatch)
+
+
+def test_title_shows_build_label_not_method(tmp_path, monkeypatch):
+    monkeypatch.setenv("CONVMILL_DATA", str(tmp_path))
+    _app()
+    from convmill import build_info
+    win = _window(_bracket())
+    try:
+        title = win.windowTitle()
+        assert "bound method" not in title
+        if build_info():
+            assert build_info() in title
+        assert callable(win._build)
+    finally:
+        _close(win, monkeypatch)

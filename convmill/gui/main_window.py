@@ -139,15 +139,19 @@ class MainWindow(QMainWindow):
         self._menu_button(tb, "Wizards", wiz_menu)
         tb.addSeparator()
 
-        tb.addWidget(QLabel(" Units "))
+        # No "Units" / "Machine" captions: the boxes say inch or mm and the
+        # machine's name, and the toolbar must fit 1920 px with the primary
+        # Generate button visible (it was pushed off the right edge).
         self.units_box = QComboBox()
+        self.units_box.setToolTip("Display units of this job (the program's units are "
+                                  "chosen when you generate)")
         self.units_box.addItem("inch", "inch")
         self.units_box.addItem("mm", "mm")
         self.units_box.currentIndexChanged.connect(self._units_changed)
         tb.addWidget(self.units_box)
-        tb.addWidget(QLabel("  Machine "))
         self.profile_box = QComboBox()
-        self.profile_box.setMinimumWidth(190)
+        self.profile_box.setToolTip("Machine profile")
+        self.profile_box.setMinimumWidth(150)
         self.profile_box.currentIndexChanged.connect(self._profile_changed)
         tb.addWidget(self.profile_box)
         self.a_tools = act("Load tool table", self.load_tools,
@@ -306,7 +310,11 @@ class MainWindow(QMainWindow):
         self.profile_box.blockSignals(True)
         self.profile_box.clear()
         for p in self.ws.profiles.all():
-            self.profile_box.addItem(p.name + ("  (factory)" if p.protected else ""), p.id)
+            self.profile_box.addItem(p.name, p.id)
+            self.profile_box.setItemData(
+                self.profile_box.count() - 1,
+                f"Machine profile: {p.name}" + (" (factory, protected)" if p.protected else ""),
+                Qt.ToolTipRole)
         self.profile_box.setCurrentIndex(max(self.profile_box.findData(job.profile_id), 0))
         self.profile_box.blockSignals(False)
         self.viewport.units = job.display_units
@@ -334,10 +342,10 @@ class MainWindow(QMainWindow):
             else "unsaved")
         star = "*" if self.ws.dirty else ""
         ro = " [read-only]" if self.ws.report.read_only else ""
-        build = getattr(self, "_build", None)
+        build = getattr(self, "_build_label", None)
         if build is None:
             from convmill import build_info
-            build = self._build = build_info()
+            build = self._build_label = build_info()
         rev = f" ({build})" if build else ""
         self.setWindowTitle(f"{self.ws.job.name}{star} ({name}){ro} - {APP_NAME} "
                             f"{__version__}{rev}")
