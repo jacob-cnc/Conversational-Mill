@@ -562,6 +562,14 @@ def _suggest(c: Collision, plan, p0, p1, clearance) -> None:
                  f"stock (top Z{c.stock_top:.4f}) {where}. Raise Feed start to Z{want:.4f} "
                  "or more.")
         return
+    surf = ctx.surface_z if ctx is not None else None
+    if level and surf is not None and p1[2] < surf - 1e-6:
+        # a rapid between passes inside the cut, below the surface: no
+        # height setting moves it, so no parameter is named (param stays "")
+        c.fix = (f"{name}: a rapid between passes at Z{p1[2]:.4f}, inside the cut, touches "
+                 f"stock {where}. Retract and Clearance Z do not change this move; it is a "
+                 "toolpath fault, please report it with the job file.")
+        return
     c.fix = (f"{name}: a rapid passes through stock up to Z{c.stock_top:.4f} {where} "
              f"(from Z{p0[2]:.4f} to Z{p1[2]:.4f}). Raise Retract or Clearance Z above "
              f"Z{want:.4f}.")

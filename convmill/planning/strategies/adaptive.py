@@ -23,6 +23,7 @@ from convmill.planning.strategies.common import leave
 
 CHECK_SLACK = 5.0        # degrees: the check's own resolution
 HOP_CLEAR = 0.002        # inch: a hop's line keeps this far beyond the laps' band
+SHORT_LINK = 0.25        # x tool radius: a relocation this short is fed at depth
 
 
 def params_of(ctx) -> adaptive.AdaptiveParams:
@@ -169,7 +170,11 @@ def plan_adaptive(b: Builder, ctx) -> None:
         above = min(zw + gap, ctx.feed_start_z)
         for ring in final.rings():
             ring = ring if climb else list(reversed(ring))
-            _goto_ring(b, ctx, rough, ring, zw, above, wf)
+            i = poly.nearest_index(ring, b.x, b.y)
+            ring = poly.rotate_to(ring, i)
+            # down inside the cleared floor, clear of the allowance, then
+            # step out to the wall (see _relocate)
+            _relocate(b, ctx, rough, _room(ctx, res, rough), ring[0], zw, above, wf)
             _lap(b, ring, wf, WALL)
         _rpm(b, ctx.rpm, rpm)
     leave(b, ctx)
@@ -179,7 +184,7 @@ def _level(b, ctx, res, rough, prev, z, gap, angle, entry_feed, feed, purpose, c
     above = min(prev + gap, ctx.feed_start_z)
     # a hop rapids just off the floor: its line must keep the tool off the
     # thin band at the walls that the laps cut last
-    hop_room = poly.offset(rough, -(res.lap_depth + HOP_CLEAR + 2 * _sim_cell(ctx)))
+    hop_room = _room(ctx, res, rough)
     for ps in res.passes + res.laps:
         if ps.seed is not None:
             _seed(b, ctx, rough, ps.seed, above, z, angle, entry_feed, climb)
@@ -191,10 +196,16 @@ def _level(b, ctx, res, rough, prev, z, gap, angle, entry_feed, feed, purpose, c
             else:
                 _long_link(b, ctx, hop_room, start, z, feed)
         else:
-            _travel(b, ctx, rough, start, above)
-            b.feed(z=z, f=ctx.feed_plunge, purpose=LINK)      # over this level's cleared floor
+            _relocate(b, ctx, rough, hop_room, start, z, above, feed)
         b.follow(ps.path, f=feed, purpose=purpose)
     b.rapid_z(above, purpose="position")
+
+
+def _room(ctx, res, rough):
+    """Tool centres where a rapid just off the floor (or at the previous
+    level) cannot touch a wall: the laps' band, a margin and two cells of
+    the material simulation inside the tool-centre region."""
+    return poly.offset(rough, -(res.lap_depth + HOP_CLEAR + 2 * _sim_cell(ctx)))
 
 
 def _sim_cell(ctx) -> float:
@@ -213,6 +224,39 @@ def link_max(ctx) -> float:
     """Longest stay-down link at the cutting feed (PocketParams.link_max)."""
     v = getattr(ctx.params, "link_max", None)
     return 8.0 * ctx.tool_radius if v is None else v
+
+
+def _relocate(b, ctx, rough, room, xy, z, above, feed):
+    """Move to the next pass when it cannot be reached at depth: up to just
+    above the previous level, across, and back down over cleared floor.
+
+    Passes and laps start and end right at the wall allowance, which stands
+    the full depth until the wall finish. A rapid sliding along it, even
+    one that only touches it within the material simulation's resolution,
+    is a rapid through stock (Jacob's Bearing pocket, 2026-12-20). So an end
+    near a wall first feeds at depth into ``room`` (clear of the walls by
+    the laps' band and two simulation cells), and the rapid runs between
+    points inside it. A move shorter than SHORT_LINK x the tool radius is fed
+    at depth: it is a sliver cut, not worth a lift."""
+    here = (b.x, b.y)
+    at_depth = b.z is not None and abs(b.z - z) < 1e-9
+    if at_depth and math.dist(here, xy) <= SHORT_LINK * ctx.tool_radius:
+        b.feed(*xy, f=feed, purpose=LINK)
+        return
+    limit = link_max(ctx) + 1e-9
+    if at_depth and not _inside(room, *here):
+        p0 = _nearest_on(room, here)
+        if p0 is not None and math.dist(here, p0) <= limit:
+            b.feed(*p0, f=feed, purpose=LINK)
+    p1 = xy
+    if not _inside(room, *xy):
+        q = _nearest_on(room, xy)
+        if q is not None and math.dist(q, xy) <= limit:
+            p1 = q
+    _travel(b, ctx, room, p1, above)
+    b.feed(z=z, f=ctx.feed_plunge, purpose=LINK)          # over this level's cleared floor
+    if math.dist(p1, xy) > 1e-9:
+        b.feed(*xy, f=feed, purpose=LINK)
 
 
 def _long_link(b, ctx, room, xy, z, feed):

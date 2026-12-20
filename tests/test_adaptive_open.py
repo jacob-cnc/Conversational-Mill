@@ -226,3 +226,21 @@ def test_long_links_hop_by_the_link_lift_and_pass_the_material_check():
         assert not [f for f in findings if f.code == "rapid_in_stock"], findings
         hops[lm] = _links(plan.op_moves[op.id], -0.3)[1]
     assert hops[None] > 0 and hops[0.05] > hops[None]
+
+
+def test_bracket_bearing_pocket_adaptive_has_no_rapid_through_stock():
+    """Jacob's Bracket OP1 (2026-12-20): adaptive Bearing pocket, 4 levels,
+    wall allowance 0.005, stock simulated. Lifts between passes and the move
+    to the wall finish rapided along the standing allowance."""
+    ws = Workspace.open("convmill/examples/bracket.json")
+    ws.load_tools("convmill/examples/tool.tbl")
+    st = ws.job.stock
+    st.enabled, st.shape = True, "block"
+    st.x_min, st.y_min, st.x_max, st.y_max, st.top_z, st.bottom_z = -0.25, -0.25, 4.25, 3.25, 0, -0.5
+    op = next(o for o in ws.job.operations if o.name == "Bearing pocket")
+    op.params.strategy = "adaptive"
+    plan, findings = ws.check()
+    assert op.id not in plan.errors
+    assert not [f for f in findings if f.code == "rapid_in_stock"], \
+        [f.message for f in findings if f.code == "rapid_in_stock"]
+    assert any(m.purpose == "wall_finish" for m in plan.op_moves[op.id] if isinstance(m, Feed))
