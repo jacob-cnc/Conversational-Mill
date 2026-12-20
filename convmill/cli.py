@@ -14,12 +14,37 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import shutil
 import sys
 
 from convmill import __version__
 from convmill.core.persistence import JobFileError
 from convmill.core.units import fmt
 from convmill.planning.schedule import describe
+
+
+def _tools_path(value: str) -> str:
+    """``--tools standard`` means the bundled ready-to-go table."""
+    if value == "standard":
+        from convmill.tools.table import standard_table_path
+        return standard_table_path()
+    return value
+
+
+def cmd_tooltable(args) -> int:
+    """List the bundled tool table, or write it (for the mill's LinuxCNC config)."""
+    from convmill.tools.table import read_standard, records, standard_table_path
+    if args.output:
+        if os.path.exists(args.output) and not args.force:
+            print(f"error: {args.output} exists (use --force to replace it)", file=sys.stderr)
+            return 2
+        shutil.copyfile(standard_table_path(), args.output)
+        print(f"wrote {args.output}: every Z offset is 0, touch each tool off before use")
+        return 0
+    for t in records(read_standard()):
+        print(f"{t.label:<26} {t.note}")
+    return 0
 
 
 def _workspace(args):
@@ -32,7 +57,7 @@ def _workspace(args):
             raise JobFileError(f"unknown profile {args.profile}")
         ws.job.profile_id = args.profile
     if getattr(args, "tools", None):
-        ws.load_tools(args.tools)
+        ws.load_tools(_tools_path(args.tools))
     return ws
 
 
@@ -238,7 +263,7 @@ def build_parser() -> argparse.ArgumentParser:
                      ("generate", cmd_generate)):
         p = sub.add_parser(name)
         p.add_argument("job")
-        p.add_argument("--tools", help="LinuxCNC tool table (offline copy)")
+        p.add_argument("--tools", help="LinuxCNC tool table (offline copy), or \"standard\" for the bundled one")
         p.add_argument("--profile", help="machine profile id")
         p.set_defaults(fn=fn)
         if name != "generate":
@@ -253,7 +278,7 @@ def build_parser() -> argparse.ArgumentParser:
                            help="do not record the generation in the job file")
     p = sub.add_parser("suggest", help="suggested speeds and feeds for the job's material")
     p.add_argument("job")
-    p.add_argument("--tools", help="LinuxCNC tool table (offline copy)")
+    p.add_argument("--tools", help="LinuxCNC tool table (offline copy), or \"standard\" for the bundled one")
     p.add_argument("--profile", help="machine profile id")
     p.add_argument("--apply", action="store_true",
                    help="write the suggestions into the job (rpm, feeds, depth per pass)")
@@ -261,7 +286,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(fn=cmd_suggest)
     p = sub.add_parser("sheet", help="write the operator setup sheet (HTML)")
     p.add_argument("job")
-    p.add_argument("--tools", help="LinuxCNC tool table (offline copy)")
+    p.add_argument("--tools", help="LinuxCNC tool table (offline copy), or \"standard\" for the bundled one")
     p.add_argument("--profile", help="machine profile id")
     p.add_argument("--units", choices=("inch", "mm"), help="default: the job's display units")
     p.add_argument("-o", "--output", required=True)
@@ -275,6 +300,10 @@ def build_parser() -> argparse.ArgumentParser:
                    help="seconds to wait for the operator's answer")
     p.add_argument("--json", action="store_true")
     p.set_defaults(fn=cmd_send)
+    p = sub.add_parser("tooltable", help="list or write the bundled ready-to-go tool table")
+    p.add_argument("-o", "--output", help="write the table here (e.g. the mill's tool.tbl)")
+    p.add_argument("--force", action="store_true", help="replace an existing file")
+    p.set_defaults(fn=cmd_tooltable)
     p = sub.add_parser("doctor", help="check this Python, PyQt5 and optional libraries")
     p.add_argument("--headless", action="store_true", help="skip the GUI (PyQt5) check")
     p.set_defaults(fn=cmd_doctor)
