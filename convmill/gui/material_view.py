@@ -1,6 +1,6 @@
 """Material simulation controls: a toggle, a step slider (raw stock, then
 after each operation), a blank choice, and the height map as an image
-shaded in every view (simulation/render.py). The simulation runs off the GUI thread."""
+drawn in every view (simulation/surface.py, gui/material_paint.py). The simulation runs off the GUI thread."""
 
 from __future__ import annotations
 
@@ -36,6 +36,7 @@ class MaterialBar(QWidget):
     image = pyqtSignal(object)                  # (height map, present, grid) or None
     status = pyqtSignal(str)
     fit_stock = pyqtSignal()                    # "Stock from geometry" pressed
+    transparency = pyqtSignal(int)              # percent, see-through stock
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -64,6 +65,20 @@ class MaterialBar(QWidget):
         self.fit.clicked.connect(self.fit_stock)
         row.addWidget(self.info, 1)
         row.addWidget(self.fit)
+        self.see_label = QLabel("See-through")
+        self.see_label.setObjectName("muted")
+        self.see = QSlider(Qt.Horizontal)
+        self.see.setProperty("inspectKey", "material_transparency")
+        self.see.setRange(0, 90)
+        self.see.setSingleStep(5)
+        self.see.setPageStep(10)
+        self.see.setFixedWidth(110)
+        self.see.setToolTip("Stock transparency. Raise it to look through the material at "
+                            "holes and floors: from 15% their hidden outlines are drawn too.")
+        self.see.valueChanged.connect(self._see_changed)
+        row.addWidget(self.see_label)
+        row.addWidget(self.see)
+        self._show_see(False)
         self.result = None
         self.pool = QThreadPool(self)
         self.pool.setMaxThreadCount(1)
@@ -77,6 +92,15 @@ class MaterialBar(QWidget):
         self._clearance = 0.5
         self.follow = None          # playback: (blank index, step, height map, label)
 
+    def _see_changed(self, v):
+        self.see.setToolTip(f"Stock transparency {v}%. Raise it to look through the material "
+                            "at holes and floors: from 15% their hidden outlines are drawn too.")
+        self.transparency.emit(int(v))
+
+    def _show_see(self, on: bool) -> None:
+        self.see_label.setVisible(on)
+        self.see.setVisible(on)
+
     @property
     def on(self) -> bool:
         return self.toggle.isChecked()
@@ -87,6 +111,7 @@ class MaterialBar(QWidget):
             self._start()
 
     def _toggled(self, on):
+        self._show_see(on)
         if on:
             self._start()
         else:
