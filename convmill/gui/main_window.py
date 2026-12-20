@@ -38,6 +38,26 @@ SCOPES = (("selected", "Selected toolpaths"), ("through", "Through selection"),
           ("all", "Whole program"))
 
 
+def _example_job_ids() -> set:
+    """Job ids of the bundled examples (read once)."""
+    global _EXAMPLE_IDS
+    if _EXAMPLE_IDS is None:
+        import glob
+        import json
+        from convmill.gui.app import resource
+        _EXAMPLE_IDS = set()
+        for path in glob.glob(resource("examples", "*.json")):
+            try:
+                with open(path, encoding="utf-8") as fh:
+                    _EXAMPLE_IDS.add(str(json.load(fh).get("id")))
+            except (OSError, ValueError, AttributeError):
+                pass
+    return _EXAMPLE_IDS
+
+
+_EXAMPLE_IDS = None
+
+
 class MainWindow(QMainWindow):
     def __init__(self, ws: Workspace, from_mill: bool = False, link: bool = False,
                  link_endpoint=None):
@@ -1228,8 +1248,12 @@ class MainWindow(QMainWindow):
         the last one loaded with Tool table..., else the one already open
         (_adopt keeps it). Without one nothing plans and nothing plays."""
         from convmill.gui.app import resource
-        for path in (ws.tool_table_hint(resource("examples", "tool.tbl")),
-                     self.settings.value("tool_table") or ""):
+        example = resource("examples", "tool.tbl")
+        # A job saved from a bundled example before jobs remembered their
+        # table still carries the example's job id: give it the example's.
+        from_example = example if str(ws.job.id) in _example_job_ids() else ""
+        for path in (ws.tool_table_hint(example),
+                     self.settings.value("tool_table") or "", from_example):
             if path and os.path.isfile(path):
                 try:
                     ws.load_tools(path)

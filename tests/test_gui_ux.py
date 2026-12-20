@@ -329,3 +329,33 @@ def test_playback_says_why_when_no_tool_table(tmp_path, monkeypatch):
     assert not win.playback.b_play.isEnabled()
     assert "tool table" in win.playback.info.text()
     _close(win, monkeypatch)
+
+
+def test_bracket_saved_before_the_fix_still_finds_the_example_tools(tmp_path, monkeypatch):
+    """Jacob's Bracket OP1.json was saved without a remembered tool table."""
+    monkeypatch.setenv("CONVMILL_DATA", str(tmp_path))
+    _app()
+    import json
+    from PyQt5.QtTest import QTest
+    from conftest import EXAMPLES
+    from convmill.app.workspace import Workspace
+    data = json.load(open(os.path.join(EXAMPLES, "bracket.json"), encoding="utf-8"))
+    data.setdefault("ui", {}).pop("tool_table", None)
+    for op in data.get("operations", []):
+        op.pop("tool_seen", None)
+    path = tmp_path / "Bracket OP1.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    from PyQt5.QtWidgets import QMessageBox
+    monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: None)
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: None)
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.Discard)
+    win = _window(Workspace())
+    win.settings.remove("tool_table")
+    win.ws.tools = None
+    win.open_job(str(path))
+    for _ in range(3):
+        QTest.qWait(200)
+        win.planner.wait(10000)
+    _app().processEvents()
+    assert win.ws.tools is not None and win.playback.b_play.isEnabled()
+    _close(win, monkeypatch)
