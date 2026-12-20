@@ -32,6 +32,7 @@ class Step:
     t0: float                      # seconds from program start
     t1: float
     occ: int                       # index into plan.occurrences (-1 outside any)
+    move: int = -1                 # index into plan.moves this piece comes from
 
 
 @dataclass
@@ -65,6 +66,14 @@ class Timeline:
         k = 0.0 if span <= 0 else max(0.0, min(1.0, (t - s.t0) / span))
         return tuple(a + (b - a) * k for a, b in zip(s.p0, s.p1))
 
+    def first_step_of_move(self, move: int) -> Optional[int]:
+        """The first step made from plan.moves[move], or the next move that
+        has one."""
+        for i, s in enumerate(self.steps):
+            if s.move >= move:
+                return i
+        return None
+
     def occurrence_start(self, occ: int) -> Optional[float]:
         rng = self.occ_steps.get(occ)
         return self.steps[rng[0]].t0 if rng else None
@@ -97,7 +106,7 @@ def build(plan, rapid_ipm: float = 39.0, clearance: float = 0.5, tol: float = 0.
             if d <= 1e-12:
                 return
             seconds = d / (rapid_ipm if feed is None else max(feed, 1e-6)) * 60
-        tl.steps.append(Step(p0, p1, kind, feed, t, t + seconds, occ))
+        tl.steps.append(Step(p0, p1, kind, feed, t, t + seconds, occ, mi))
         t += seconds
         pos[:] = p1
 
@@ -106,7 +115,8 @@ def build(plan, rapid_ipm: float = 39.0, clearance: float = 0.5, tol: float = 0.
               pos[2] if m.z is None else m.z)
         add(p1, kind, feed)
 
-    for m in plan.moves:
+    mi = -1
+    for mi, m in enumerate(plan.moves):
         if isinstance(m, Begin):
             occ = occ_index.get(id(m.occurrence), -1)
             if occ < 0:                       # an equal occurrence object

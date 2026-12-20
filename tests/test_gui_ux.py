@@ -130,3 +130,42 @@ def test_first_shape_is_framed_once_it_has_a_size(tmp_path, monkeypatch):
     a, b = vp.pt(16.0, 8.0), vp.pt(24.0, 12.0)
     assert 0 <= a.x() < b.x() <= vp.width() and 0 <= b.y() < a.y() <= vp.height()
     _close(win, monkeypatch)
+
+
+def test_program_output_and_playback_follow_each_other(tmp_path, monkeypatch):
+    """Jacob, 2026-12-20: bracket example, Generate, then playback."""
+    monkeypatch.setenv("CONVMILL_DATA", str(tmp_path))
+    _app()
+    from PyQt5.QtGui import QTextCursor
+    from PyQt5.QtWidgets import QFileDialog, QMessageBox
+    from convmill.app.workspace import Workspace
+    win = _window(Workspace())
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.Save)
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *a, **k: (
+        str(tmp_path / ("b.json" if "job" in a[1].lower() else "b.ngc")), ""))
+    from PyQt5.QtTest import QTest
+
+    def settle():
+        for _ in range(3):
+            QTest.qWait(200)                      # the replan timer, then the plan
+            win.planner.wait(10000)
+        _app().processEvents()
+    win.open_example("bracket.json")
+    settle()
+    win.generate()
+    settle()
+    bar = win.playback
+    assert bar.timeline is not None and bar.slider.isEnabled()
+    bar.seek_occurrence(2)
+    bar.step_fwd()
+    assert bar.active and win.viewport.playback is not None
+    sel = win.output_view.textCursor().selectedText()
+    assert sel                                        # the toolpath's posted block (or line)
+    # a click on a line of another toolpath's block jumps playback there
+    entry = win.ws.job.generated["line_map"][-1]
+    doc = win.output_view.document()
+    cur = QTextCursor(doc.findBlockByNumber(int(entry["first_line"]) + 2))
+    win.output_view.setTextCursor(cur)
+    oc = bar.timeline.occurrences[bar.current()[1].occ]
+    assert oc.op_id == entry["op_id"]
+    _close(win, monkeypatch)

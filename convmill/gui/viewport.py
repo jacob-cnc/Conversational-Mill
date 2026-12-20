@@ -462,7 +462,7 @@ class Viewport(QWidget):
         tip = tuple(a + (b - a) * frac for a, b in zip(cur.p0, cur.p1))
         if frac > 0:
             self._draw_steps(p, [type(cur)(cur.p0, tip, cur.kind, cur.feed, cur.t0, cur.t1,
-                                           cur.occ)])
+                                           cur.occ, cur.move)])
         self._tool(p, tip, tool, cur.kind)
 
     def _draw_steps(self, p: QPainter, steps) -> None:

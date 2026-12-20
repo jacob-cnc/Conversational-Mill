@@ -238,6 +238,8 @@ class MainWindow(QMainWindow):
         self.output_view = QPlainTextEdit()
         self.output_view.setReadOnly(True)
         self.output_view.setLineWrapMode(QPlainTextEdit.NoWrap)
+        self.output_view.setToolTip("Click a line to show that moment in the playback")
+        self.output_view.cursorPositionChanged.connect(self._output_clicked)
         from convmill.gui.op_table import OperationTable
         self.op_table = OperationTable()
         self.op_table.edit.connect(self._table_edit)
@@ -507,37 +509,88 @@ class MainWindow(QMainWindow):
                 self.viewport.set_material((z, res.blanks[bi].present, res.grid))
         self._highlight_output(step.occ)
 
-    def _highlight_output(self, occ):
-        """Select the posted block of the toolpath being played, when the
-        program output shown is this job's current program."""
+    def _output_current(self):
+        """job.generated when the Program output shown is this job's
+        current program, else None (no misleading links to stale text)."""
         gen = self.ws.job.generated or {}
-        tl = self.playback.timeline
-        if occ < 0 or occ >= len(tl.occurrences) or not gen.get("line_map") \
-                or not self.output_view.toPlainText():
-            return
+        if not gen or not self.output_view.toPlainText():
+            return None
         from convmill.core import digest
-        if gen.get("input_identity") != digest.job_identity(self.ws.job):
-            return                                # stale output: no misleading link
-        key = (occ, gen.get("output_digest"))
+        if gen.get("input_identity") != digest.job_identity(self.ws.job) \
+                or gen.get("output_digest") != getattr(self, "_output_digest", None):
+            return None
+        return gen
+
+    def _highlight_output(self, occ):
+        """Select the posted line of the move being played (when the post
+        records them), else the block of its toolpath."""
+        gen = self._output_current()
+        tl = self.playback.timeline
+        if gen is None or tl is None:
+            return
+        idx, step, _k = self.playback.current()
+        lines = gen.get("move_lines")
+        first = last = None
+        if lines and 0 <= step.move < len(lines):
+            k = step.move
+            while k >= 0 and lines[k] is None:
+                k -= 1
+            if k >= 0:
+                first = last = int(lines[k])
+        if first is None:
+            if occ < 0 or occ >= len(tl.occurrences):
+                return
+            oc = tl.occurrences[occ]
+            entry = next((e for e in gen.get("line_map") or [] if e.get("op_id") == oc.op_id
+                          and e.get("placement_id") == oc.placement_id), None)
+            if entry is None:
+                return
+            first, last = int(entry["first_line"]), int(entry["last_line"])
+        key = (first, last, gen.get("output_digest"))
         if getattr(self, "_out_shown", None) == key:
             return
         self._out_shown = key
-        oc = tl.occurrences[occ]
-        entry = next((e for e in gen["line_map"] if e.get("op_id") == oc.op_id
-                      and e.get("placement_id") == oc.placement_id), None)
-        if entry is None:
-            return
         doc = self.output_view.document()
-        a = doc.findBlockByNumber(max(int(entry["first_line"]) - 1, 0))
-        b = doc.findBlockByNumber(max(int(entry["last_line"]) - 1, 0))
+        a = doc.findBlockByNumber(max(first - 1, 0))
+        b = doc.findBlockByNumber(max(last - 1, 0))
         if not a.isValid():
             return
         from PyQt5.QtGui import QTextCursor
         cur = QTextCursor(a)
-        cur.setPosition((b if b.isValid() else doc.lastBlock()).position(),
-                        QTextCursor.KeepAnchor)
+        end = b if b.isValid() else doc.lastBlock()
+        cur.setPosition(end.position() + max(end.length() - 1, 0), QTextCursor.KeepAnchor)
+        self._jumping = True
         self.output_view.setTextCursor(cur)
+        self._jumping = False
         self.output_view.centerCursor()
+
+    def _output_clicked(self):
+        """A click in Program output jumps playback to that line's move (or
+        its toolpath's start)."""
+        if getattr(self, "_jumping", False):
+            return
+        gen = self._output_current()
+        tl = self.playback.timeline
+        if gen is None or tl is None or not tl.steps:
+            return
+        line = self.output_view.textCursor().blockNumber() + 1
+        lines = gen.get("move_lines")
+        if lines:
+            ks = [k for k, n in enumerate(lines) if n is not None and n <= line]
+            if ks:
+                i = tl.first_step_of_move(max(ks))
+                if i is not None:
+                    self.playback.pause()
+                    self.playback.seek(tl.steps[i].t0 + 1e-6)
+                    return
+        for e in gen.get("line_map") or []:
+            if int(e["first_line"]) <= line <= int(e["last_line"]):
+                occ = next((k for k, oc in enumerate(tl.occurrences)
+                            if oc.op_id == e.get("op_id")
+                            and oc.placement_id == e.get("placement_id")), None)
+                if occ is not None:
+                    self.playback.seek_occurrence(occ)
+                return
 
     def edited(self, rebuild: bool = True):
         if rebuild:
@@ -1403,7 +1456,10 @@ class MainWindow(QMainWindow):
                     continue
                 return
         self.ws.save()
+        self._output_digest = res.digest
+        self._jumping = True
         self.output_view.setPlainText(res.text)
+        self._jumping = False
         self.bottom.setCurrentWidget(self.output_view)
         m, s = divmod(int(res.plan.seconds), 60)
         self.statusBar().showMessage(
