@@ -22,5 +22,5 @@
   "output": {"header": true, "tool_list": true, "operation_comments": true,
              "runtime_estimate": true, "line_numbers": false, "native_cycles": true, "subroutines": false,
              "decimals_inch": 4, "decimals_mm": 3},
-  "notes": "Travel and velocity from the mill's SIM config (config/sim/industry-mill-sim.ini). Spindle range and the 3 s spin-up dwell are placeholders until the VFD is commissioned."
+  "notes": "Travel and velocity from the mill's SIM config (config/sim/industry-mill-sim.ini). Spindle range is a placeholder until the VFD is commissioned. Spin-up dwell 3 s per Jacob (2026-12-20), to adjust after commissioning."
 }

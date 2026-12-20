@@ -68,3 +68,40 @@ def test_comments_are_ascii(tmp_path):
     text = ws.generate(str(tmp_path / "b.ngc"), "inch").text
     assert all(ord(c) < 128 for c in text)
     assert "Deburr D6 holes, 45 deg chamfer" in text
+
+
+def test_same_job_gives_the_same_bytes(tmp_path):
+    a = bracket().generate(str(tmp_path / "a.ngc"), "inch").text
+    b = bracket().generate(str(tmp_path / "b.ngc"), "inch").text
+    assert a == b
+    assert "Generated" not in a and "UTC" not in a
+
+
+def test_tool_change_names_the_tool_first(tmp_path):
+    text = bracket().generate(str(tmp_path / "b.ngc"), "inch").text.splitlines()
+    i = text.index("T2 M6")
+    assert text[i - 1] == "(MSG, Load T2: Drill D0.201 #7 jobber [1/4-20 tap drill])"
+    assert all(text[k - 1].startswith("(MSG, Load T") for k, line in enumerate(text)
+               if line.endswith(" M6"))
+
+
+def test_by_tool_keeps_threads_after_the_drill_on_the_same_holes():
+    from convmill.app import edits
+    from convmill.planning.schedule import reordered, schedule
+    ws = Workspace()
+    ws.load_tools(os.path.join(EXAMPLES, "tool.tbl"))
+    job = ws.job
+    edits.add_placement(job)
+    other = edits.add_feature(job, "points", points=[[3.0, 1.0]])
+    holes = edits.add_feature(job, "grid", origin_x=0.5, origin_y=0.5, columns=2, rows=1,
+                              pitch_x=1.0)
+    same = edits.add_feature(job, "points", points=[[0.5, 0.5], [1.5, 0.5]])  # equal centres
+    for name, kind, tool, fid in (("Early thread", "thread_mill", 5, other.id),
+                                  ("Drill", "drill", 2, holes.id),
+                                  ("Thread", "thread_mill", 5, same.id)):
+        op = edits.add_operation(job, kind, [fid])
+        op.name, op.tool = name, tool
+    job.order_mode = "by_tool"
+    seq = [job.operation(oc.op_id).name for oc in schedule(job)]
+    assert seq == ["Early thread"] * 2 + ["Drill"] * 2 + ["Thread"] * 2
+    assert not reordered(job, schedule(job))

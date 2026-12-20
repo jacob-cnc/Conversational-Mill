@@ -93,6 +93,17 @@ class _Writer:
         """A chip load: one decimal finer than coordinates."""
         return f"{v * self.scale:.{self.dec + 1}f}".rstrip("0").rstrip(".") or "0"
 
+    def msg(self, text: str) -> str:
+        """An operator message; parentheses would end it early."""
+        return f"(MSG, {ascii_text(text).replace('(', '[').replace(')', ']')})"
+
+    def tool_message(self, number: int) -> str:
+        ctx = next((c for c in self.plan.contexts.values()
+                    if c.op.tool == number and c.tool), None)
+        if ctx is None:
+            return f"Load T{number}"
+        return f"Load T{number}: {_tool_text(ctx.tool, self.n)}".replace("  ", " ")
+
     def coord(self, axis: str, v: float) -> str:
         """An axis word; inside a subroutine body X and Y add the call's shift."""
         if self.param and axis in "XY":
@@ -142,8 +153,9 @@ class _Writer:
         self.comment(f"Conversational Mill - {job.name} - Revision {self.revision}")
         if not self.prefs.header:
             return
-        self.comment(f"Generated {self.now.strftime('%Y-%m-%d %H:%M %Z')} | "
-                     f"Conversational Mill {__version__} | Post LinuxCNC {POST_VERSION}")
+        # No wall-clock time: the same job and settings give the same bytes.
+        # The generation time is kept in the job's generation record instead.
+        self.comment(f"Conversational Mill {__version__} | Post LinuxCNC {POST_VERSION}")
         self.comment(f"Units: {'mm' if self.units == MM else 'inch'}")
         self.comment(f"Machine: {prof.name} (profile rev {prof.revision})")
         from convmill.planning.cutdata import material
@@ -186,6 +198,7 @@ class _Writer:
             if self.profile.tool_change_z:
                 self.emit(self.profile.tool_change_z)
                 self.pos[2] = None
+            self.emit(self.msg(self.tool_message(m.number)))
             self.emit(f"T{m.number} M6")
             self.emit(f"G43 H{m.number}")
             self.state["tool"] = m.number
@@ -201,7 +214,7 @@ class _Writer:
                 self.comment(m.text)
         elif isinstance(m, Stop):
             if m.message:
-                self.emit(f"(MSG, {ascii_text(m.message).replace('(', '[').replace(')', ']')})")
+                self.emit(self.msg(m.message))
             self.emit("M1" if m.optional else "M0")
         elif isinstance(m, Custom):
             self.comment("--- custom block (verbatim) ---")
