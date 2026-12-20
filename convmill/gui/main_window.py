@@ -128,8 +128,14 @@ class MainWindow(QMainWindow):
         self._fill_op_menu(op_menu)
         self._menu_button(tb, "+ Toolpath", op_menu)
         wiz_menu = QMenu(self)
+        wiz_menu.addAction("New job from a starter...", self.starter_job)
         wiz_menu.addAction("Hole wizard...", self.hole_wizard)
         wiz_menu.addAction("Setup sheet...", self.setup_sheet)
+        wiz_menu.addSeparator()
+        self.a_help = act("Toolpath help...", self.toolpath_help, "F1",
+                          tip="What each toolpath cuts, what to enter and what goes wrong")
+        wiz_menu.addAction(self.a_help)
+        self.addAction(self.a_help)                   # F1 works without opening the menu
         self._menu_button(tb, "Wizards", wiz_menu)
         tb.addSeparator()
 
@@ -670,6 +676,22 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(
             f"Added {got.group.name}: {len(got.operations)} toolpath(s)"
             + (f", {blank} without a tool (see Findings)" if blank else ""), 10000)
+
+    def starter_job(self):
+        from convmill.gui.wizard_starter import StarterWizard
+        dlg = StarterWizard(self.ws, self)
+        if dlg.exec_() != dlg.Accepted or not dlg.result.ok or not self._confirm_discard():
+            return
+        self._adopt(Workspace(dlg.result.job, profiles=self.ws.profiles))
+        self.left.setCurrentWidget(self.program)
+        self.statusBar().showMessage(f"New job {dlg.result.job.name}: "
+                                     f"{len(dlg.result.job.operations)} toolpath(s). Add holes "
+                                     "with Wizards › Hole wizard.", 10000)
+
+    def toolpath_help(self):
+        from convmill.gui.wizard_help import HelpDialog
+        op = self.ws.job.operation(self.sel_ops[0]) if self.sel_ops else None
+        HelpDialog(op.kind if op else "", self).exec_()
 
     def setup_sheet(self):
         """Write the operator setup sheet beside the job and open it."""

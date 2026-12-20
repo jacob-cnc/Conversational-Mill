@@ -290,3 +290,81 @@ def test_sheet_cli(tmp_path):
     assert main(["sheet", os.path.join(EXAMPLES, "bracket.json"), "--tools",
                  os.path.join(EXAMPLES, "tool.tbl"), "--units", "mm", "-o", str(out)]) == 0
     assert "Units: mm" in out.read_text()
+
+
+# -- starter jobs and help -----------------------------------------------------
+from convmill.assist import help as helpmod, starters  # noqa: E402
+from convmill.core import registry  # noqa: E402
+
+
+@pytest.mark.parametrize("kind", ["plate", "pocket"])
+def test_starters_make_a_valid_job(kind, tmp_path):
+    s = starters.build(starters.StarterRequest(kind=kind), tools())
+    assert s.ok and not s.gaps
+    ws = Workspace(s.job)
+    ws.tools = tools()
+    feeds(ws.job)
+    assert errors(ws) == []
+    assert ws.job.stock.enabled and ws.job.stock.top_z == 0.0
+    ws.generate(str(tmp_path / "s.ngc"), "inch")
+
+
+def test_plate_skin_and_centre_origin():
+    s = starters.build(starters.StarterRequest(kind="plate", origin="centre", skin=0.01), tools())
+    st = s.job.stock
+    assert st.x_min == -2.0 and st.x_max == 2.0
+    outline = next(o for o in s.job.operations if o.kind == "profile")
+    assert outline.heights.bottom_z == pytest.approx(-0.49)
+    through = starters.build(starters.StarterRequest(kind="plate", skin=0.0), tools())
+    cut = next(o for o in through.job.operations if o.kind == "profile")
+    assert cut.heights.bottom_z < -0.5
+
+
+def test_pocket_tool_fits_corners_or_says_so():
+    s = starters.build(starters.StarterRequest(kind="pocket", pocket_radius=0.0625), tools())
+    assert next(o for o in s.job.operations if o.kind == "pocket").tool == 3   # D0.125
+    tight = starters.build(starters.StarterRequest(kind="pocket", pocket_radius=0.03), tools())
+    assert any("corners" in g for g in tight.gaps)
+
+
+def test_starter_input_errors():
+    assert not starters.build(starters.StarterRequest(kind="pocket", pocket_depth=0.6)).ok
+    assert not starters.build(starters.StarterRequest(kind="plate", margin=3.0)).ok
+
+
+def test_help_covers_every_toolpath_kind():
+    machining = [k.kind for k in registry.operation_kinds() if k.category == "machining"]
+    assert set(machining) <= set(helpmod.kinds())
+    for k in machining:
+        qs = [q for q, _ in helpmod.topic(k)]
+        assert qs[:5] == list(helpmod.QUESTIONS)
+    assert "Spot mounting holes" in dict(helpmod.topic("drill"))["Example"]
+
+
+def test_starter_and_help_dialogs(tmp_path, monkeypatch):
+    pytest.importorskip("PyQt5")
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    monkeypatch.setenv("CONVMILL_DATA", str(tmp_path))
+    from PyQt5.QtWidgets import QApplication, QDialog
+    from convmill.gui import wizard_help, wizard_starter
+    from convmill.gui.main_window import MainWindow
+    app = QApplication.instance() or QApplication([])
+    ws = Workspace(Job.new())
+    ws.tools = tools()
+    win = MainWindow(ws)
+
+    def run(dlg):
+        dlg.kind.setCurrentIndex(1)
+        app.processEvents()
+        assert "Pocket" in dlg.review.toPlainText()
+        return QDialog.Accepted
+    monkeypatch.setattr(wizard_starter.StarterWizard, "exec_", run)
+    monkeypatch.setattr(win, "_confirm_discard", lambda: True)
+    win.starter_job()
+    assert [o.kind for o in win.ws.job.operations] == ["face", "pocket"]
+    shown = []
+    monkeypatch.setattr(wizard_help.HelpDialog, "exec_", lambda d: shown.append(
+        d.text.toPlainText()) or 0)
+    win.sel_ops = [win.ws.job.operations[1].id]
+    win.toolpath_help()
+    assert shown and "What goes wrong most often?" in shown[0] and "Pocket" in shown[0]
