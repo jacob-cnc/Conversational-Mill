@@ -98,6 +98,7 @@ class BlankSim:
     present: object                      # bool array [ny, nx]: stock exists there
     snapshots: list = field(default_factory=list)   # after each operation
     rapids_in_material: list = field(default_factory=list)   # (op id, x, y, z)
+    rapid_detail: list = field(default_factory=list)   # (op id, x, y, z, stock top, p0, p1)
     fixture_hits: list = field(default_factory=list)   # (op id, fixture name, x, y, z, rapid)
 
 
@@ -417,6 +418,150 @@ def _run(z, present, g, xs, ys, strokes, cut, op_id, blank, fixtures=()) -> None
                 hit = inside & (win > tool + EPS)
                 if hit.any():
                     jj, ii = np.argwhere(hit)[0]
-                    blank.rapids_in_material.append(
-                        (op_id, float(xs[i0 + ii]), float(ys[j0 + jj]), float(tool[jj, ii])))
+                    hx, hy, hz = float(xs[i0 + ii]), float(ys[j0 + jj]), float(tool[jj, ii])
+                    blank.rapids_in_material.append((op_id, hx, hy, hz))
+                    top = float(np.max(np.where(hit, win, -np.inf)))
+                    blank.rapid_detail.append((op_id, hx, hy, hz, top, (x0, y0, z0),
+                                               (x1, y1, z1)))
             np.minimum(win, np.where(inside, tool, win), out=win)
+
+
+# -- output checks (Jacob, 2026-12-20: a rapid through stock blocks output and
+#    names the parameter to change) --------------------------------------------
+
+LIFT = 0.05                              # inch above the stock top a fix aims for
+
+
+@dataclass
+class Collision:
+    """One toolpath on one blank whose moves hit stock or a fixture.
+
+    kind: "rapid_in_stock" (a rapid passes through material) or
+    "fixture" (any move, rapid or cut, enters a fixture). x, y, z: the
+    first point found (inch, work coordinates); stock_top: the highest
+    material the move passed through there. fix: the parameter change
+    that clears it, in words, with the value to use (inch). param names
+    that parameter ("retract", "feed_start", "clearance_z", "surface_z",
+    "fixture" or "" when unclear) and value is the height to set, so a
+    fix button can apply it.
+    """
+    kind: str
+    op_id: str
+    work_offset: str
+    x: float
+    y: float
+    z: float
+    stock_top: float
+    rapid: bool = True
+    param: str = ""
+    value: Optional[float] = None
+    fix: str = ""
+    count: int = 1                      # moves of this toolpath that hit
+    fixture: str = ""
+    work_offsets: list = field(default_factory=list)   # every blank with the same problem
+
+
+def stock_collisions(plan, clearance: Optional[float] = None) -> list:
+    """[Collision] for the plan, or [] when the stock simulation is off,
+    incomplete or numpy is missing (cheap: nothing is simulated then). The
+    simulation it runs is kept on the plan as ``plan.material_result`` so
+    the GUI can show it without simulating again."""
+    job = plan.job
+    if not available() or job.stock is None or not job.stock.enabled \
+            or stock_problem(job.stock, job):
+        return []
+    if clearance is None:
+        clearance = job.clearance_z if job.clearance_z is not None else 0.5
+    res = getattr(plan, "material_result", None)
+    if res is None or getattr(plan, "material_clearance", None) != clearance:
+        res = simulate(plan, clearance)
+        plan.material_result, plan.material_clearance = res, clearance
+    out = []
+    merged: dict = {}
+
+    def keep(c):
+        """One entry per toolpath and problem: the same hit on other blanks
+        only adds their work offsets."""
+        key = (c.kind, c.op_id, c.param, c.fixture)
+        if key in merged:
+            m = merged[key]
+            if c.work_offset not in m.work_offsets:
+                m.work_offsets.append(c.work_offset)
+            m.count += c.count
+            return
+        c.work_offsets = [c.work_offset]
+        merged[key] = c
+        out.append(c)
+    for b in res.blanks:
+        seen: dict = {}
+        fresh: list = []
+        for op_id, x, y, z, top, p0, p1 in b.rapid_detail:
+            if op_id in seen:
+                seen[op_id].count += 1
+                seen[op_id].stock_top = max(seen[op_id].stock_top, top)
+                continue
+            c = Collision("rapid_in_stock", op_id, b.work_offset, x, y, z, top)
+            _suggest(c, plan, p0, p1, clearance)
+            seen[op_id] = c
+            fresh.append(c)
+        fx: dict = {}
+        for op_id, name, x, y, z, rapid in b.fixture_hits:
+            key = (op_id, name)
+            if key in fx:
+                fx[key].count += 1
+                continue
+            f = next((f for f in job.fixtures if f.name == name), None)
+            top = f.top_z if f is not None else z
+            c = Collision("fixture", op_id, b.work_offset, x, y, z, top, rapid=rapid,
+                          fixture=name, param="fixture")
+            op = job.operation(op_id)
+            c.fix = (f"{'A rapid' if rapid else 'A cut'} of {op.name if op else op_id} enters "
+                     f"the fixture {name} near X{x:.4f} Y{y:.4f} Z{z:.4f}: move the fixture "
+                     f"or the geometry, or keep the cut above the fixture top Z{top:.4f}.")
+            fx[key] = c
+            fresh.append(c)
+        for c in fresh:
+            keep(c)
+    return out
+
+
+def _suggest(c: Collision, plan, p0, p1, clearance) -> None:
+    """Which height to raise, and to what, for a rapid through stock."""
+    job = plan.job
+    op = job.operation(c.op_id)
+    ctx = plan.contexts.get(c.op_id)
+    name = op.name if op else c.op_id
+    want = c.stock_top + LIFT
+    where = f"near X{c.x:.4f} Y{c.y:.4f}"
+    level = abs(p0[2] - p1[2]) < 1e-6
+    close = lambda a, b: a is not None and b is not None and abs(a - b) < 1e-4
+    top = job.stock.top_z
+    if (level and close(p1[2], clearance)) or (top is not None and clearance < top + 1e-6):
+        want = max(want, (top or 0.0) + LIFT)
+        c.param, c.value = "clearance_z", want
+        c.fix = (f"{name}: Clearance Z{clearance:.4f} is not above the stock (up to "
+                 f"Z{max(c.stock_top, top or c.stock_top):.4f}), so rapids pass through it "
+                 f"{where}. Raise Clearance Z (Setup) to Z{want:.4f} or more.")
+        return
+    if ctx is not None and level and close(p1[2], ctx.retract_z):
+        c.param, c.value = "retract", want
+        c.fix = (f"{name}: rapids at Retract Z{ctx.retract_z:.4f} pass through stock up to "
+                 f"Z{c.stock_top:.4f} {where}. Raise Retract to Z{want:.4f} or more "
+                 f"({want - ctx.surface_z:.4f} above the surface).")
+        return
+    if ctx is not None and close(p1[2], ctx.feed_start_z) and p1[2] < p0[2]:
+        c.param, c.value = "feed_start", want
+        if ctx.surface_z is not None and c.stock_top > ctx.surface_z + 1e-4:
+            c.param, c.value = "surface_z", c.stock_top
+            c.fix = (f"{name}: the rapid down to Feed start Z{ctx.feed_start_z:.4f} ends "
+                     f"inside stock {where}: Surface Z is {ctx.surface_z:.4f} but the stock "
+                     f"there is still at Z{c.stock_top:.4f}. Set Surface Z to "
+                     f"{c.stock_top:.4f}, or cut that material first.")
+            return
+        c.fix = (f"{name}: the rapid down to Feed start Z{ctx.feed_start_z:.4f} ends inside "
+                 f"stock (top Z{c.stock_top:.4f}) {where}. Raise Feed start to Z{want:.4f} "
+                 "or more.")
+        return
+    c.fix = (f"{name}: a rapid passes through stock up to Z{c.stock_top:.4f} {where} "
+             f"(from Z{p0[2]:.4f} to Z{p1[2]:.4f}). Raise Retract or Clearance Z above "
+             f"Z{want:.4f}.")

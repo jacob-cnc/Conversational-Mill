@@ -22,7 +22,9 @@ class _Task(QRunnable):
 
     def run(self):
         try:
-            res = M.simulate(self.plan, self.clearance)
+            res = getattr(self.plan, "material_result", None)   # validation ran it already
+            if res is None or getattr(self.plan, "material_clearance", None) != self.clearance:
+                res = M.simulate(self.plan, self.clearance)
         except Exception as e:                   # noqa: BLE001 - shown, never crashes the UI
             res = M.MaterialResult(notes=[f"Simulation failed: {e}"])
         self.signals.done.emit(self.token, res)

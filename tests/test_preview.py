@@ -93,3 +93,32 @@ def test_stock_from_geometry_fits_the_drawn_parts():
     assert (round(st.x_min, 6), round(st.x_max, 6)) == (-1.1, 1.1)
     assert (round(st.y_min, 6), round(st.y_max, 6)) == (-0.6, 0.6)
     assert st.top_z == 0.1 and st.bottom_z < st.top_z
+
+
+def test_stock_collisions_name_the_height_to_raise():
+    pytest.importorskip("numpy")
+    from convmill.simulation import material as M
+    ws, plan = _plan(stock=False)
+    assert M.stock_collisions(plan) == []              # stock off: nothing simulated
+    assert getattr(plan, "material_result", None) is None
+    ws, plan = _plan(stock=True)
+    assert M.stock_collisions(plan) == []              # the bracket is clean
+    assert plan.material_result is not None            # kept for the GUI
+    # Stock 0.15 thicker than programmed: retracts at 0.2 above Z0 are fine,
+    # but the spot drill's feed start (0.05) is now inside the material.
+    ws.job.stock.top_z = 0.15
+    plan = ws.plan()
+    hits = M.stock_collisions(plan)
+    assert hits and all(h.kind == "rapid_in_stock" for h in hits)
+    first = hits[0]
+    assert first.param in ("surface_z", "feed_start", "retract", "clearance_z")
+    assert first.value is not None and first.value >= 0.15 - 1e-6
+    assert "Z0.15" in first.fix or "0.1500" in first.fix
+    # one entry per toolpath and problem, naming every blank it happens on
+    keys = [(h.op_id, h.param) for h in hits]
+    assert len(keys) == len(set(keys))
+    assert all(h.work_offsets == ["G54", "G55"] for h in hits)
+    # stock above Clearance Z: the fix is Clearance Z
+    ws.job.stock.top_z = 0.6
+    hits = M.stock_collisions(ws.plan())
+    assert any(h.param == "clearance_z" and h.value >= 0.65 - 1e-9 for h in hits)
