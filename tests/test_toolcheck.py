@@ -198,3 +198,35 @@ def test_profile_ramp_entry_stays_in_the_cut(tabs_on):
                and m.z < -1e-9]
     assert len(plunges) == (1 if tabs_on else 0)
     assert ramps
+
+
+def test_inside_arcs_keep_the_edge_at_the_programmed_feed():
+    from convmill.geometry.path import Arc
+    from convmill.planning.builder import EDGE_FEED_MIN, edge_feed
+    from convmill.planning.moves import ArcMove
+    ccw = Arc(0, 0, 0.25, 0.0, 1.0)
+    assert edge_feed(ccw, 24, 0.125, True) == pytest.approx(24 * 0.25 / 0.375, abs=1e-3)
+    assert edge_feed(ccw, 24, 0.125, False) == 24                 # convex: unchanged
+    assert edge_feed(Arc(0, 0, 0.01, 0, 1), 24, 0.125, True) == pytest.approx(24 * EDGE_FEED_MIN)
+    ws = bracket()
+    plan = ws.plan()
+    feed = op(ws, "Bearing pocket").cutting.feed_xy
+    pocket_arcs = [m for m in plan.op_moves[op(ws, "Bearing pocket").id]
+                   if isinstance(m, ArcMove) and m.purpose in ("cut", "wall_finish")]
+    assert pocket_arcs and all(m.feed <= feed for m in pocket_arcs)
+    assert any(m.feed < feed for m in pocket_arcs)
+    cut = op(ws, "Cut out plate")                                # outside: convex corners
+    assert all(m.feed == cut.cutting.feed_xy for m in plan.op_moves[cut.id]
+               if isinstance(m, ArcMove) and m.purpose == "cut")
+
+
+def test_deep_hole_without_pecking_suggests_a_peck():
+    ws = bracket()
+    drill = op(ws, "Drill mounting holes")
+    drill.params.cycle = "standard"
+    drill.heights.bottom_z = -0.8                                  # about 4 diameters
+    ws.job.material = "mild_steel"
+    found = codes(ws, "Drill mounting holes")
+    assert "deep_hole" in found and "0.1005 in" in found["deep_hole"].message
+    drill.params.cycle, drill.params.peck_depth = "peck", 0.5
+    assert "peck_depth" in codes(ws, "Drill mounting holes")

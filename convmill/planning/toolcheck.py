@@ -105,6 +105,22 @@ def check(ctx) -> list:
                     "floor meets the wall"))
 
     # -- drilling --------------------------------------------------------
+    if op.kind == "drill" and tool.diameter:
+        cycle = getattr(ctx.params, "cycle", "standard")
+        tip = depth + (point_length(tool) if getattr(ctx.params, "depth_ref", "tip")
+                       == "full_diameter" else 0.0)
+        from convmill.planning.cutdata import peck_depth
+        q = peck_depth(getattr(ctx.job, "material", None), tool.diameter)
+        if cycle in ("standard", "spot") and tip > 3 * tool.diameter + 1e-9 and kind != SPOT:
+            out.append((WARNING, "deep_hole",
+                        f"the hole is {tip / tool.diameter:.1f} diameters deep without "
+                        f"pecking: chips pack and the drill can break. Use Peck (G83) "
+                        f"with a peck depth of about {q:.4f} in"))
+        peck = getattr(ctx.params, "peck_depth", None)
+        if cycle in ("peck", "chip_break") and peck and peck > 2 * tool.diameter + 1e-9:
+            out.append((WARNING, "peck_depth",
+                        f"peck depth {peck:.4f} in is over twice the drill diameter: "
+                        f"about {q:.4f} in clears chips more reliably"))
     if op.kind == "drill":
         pl = point_length(tool)
         ref = getattr(ctx.params, "depth_ref", "tip")
