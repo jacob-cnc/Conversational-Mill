@@ -13,7 +13,7 @@
 # makes the desktop shortcut). The title bar shows the revision it runs.
 
 param(
-    [string]$Branch = "claude/project-thread-ar1gjp",
+    [string]$Branch = "claude/integration",
     [string]$Repo = "https://github.com/jacob-cnc/Conversational-Mill.git"
 )
 
@@ -68,6 +68,14 @@ if (-not (Test-Path (Join-Path $Src ".git"))) {
     } else {
         Say "Could not reach GitHub; opening the copy already here."
     }
+}
+
+# The launcher keeps itself current too (used from the next start on).
+$fresh = Join-Path $Src "packaging\windows\launch-latest.ps1"
+$self = $MyInvocation.MyCommand.Path
+if ((Test-Path $fresh) -and $self -and ((Get-FileHash $fresh).Hash -ne (Get-FileHash $self).Hash)) {
+    Copy-Item $fresh $self -Force
+    Say "Launcher updated for the next start."
 }
 
 # 2. Python environment (Python 3.13, as the bundle and the mill PC use).
