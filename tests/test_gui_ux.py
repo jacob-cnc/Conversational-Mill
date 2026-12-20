@@ -105,6 +105,10 @@ def test_playback_steps_through_the_program_and_material_follows(tmp_path, monke
     z = win.viewport.material[0]
     bar.step_fwd()
     assert win.viewport.material[0] is not z          # a new picture, not the same array
+    last = ws.job.operations[-1].id
+    win._ops_selected([last])                         # picking a toolpath jumps to it
+    oc = bar.timeline.occurrences[bar.current()[1].occ]
+    assert oc.op_id == last
     bar.seek(bar.timeline.total)                      # the end: whole program again
     assert win.viewport.playback is None and win.material.follow is None
     _close(win, monkeypatch)

@@ -608,6 +608,14 @@ class MainWindow(QMainWindow):
             self.sel_features = list(op.feature_ids) if op else []
         self._show_inspector()
         self._show_paths()
+        bar = self.playback
+        if len(ids) == 1 and bar.active and bar.timeline is not None:
+            # Playing back: picking a toolpath jumps to where it starts.
+            occ = next((k for k, oc in enumerate(bar.timeline.occurrences)
+                        if oc.op_id == ids[0]), None)
+            cur = bar.current()[1].occ
+            if occ is not None and (cur < 0 or bar.timeline.occurrences[cur].op_id != ids[0]):
+                bar.seek_occurrence(occ)
 
     def _features_selected(self, ids):
         self.sel_features = ids
