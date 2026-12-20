@@ -127,6 +127,16 @@ class MainWindow(QMainWindow):
         op_menu.aboutToShow.connect(lambda m=op_menu: self._fill_op_menu(m))
         self._fill_op_menu(op_menu)
         self._menu_button(tb, "+ Toolpath", op_menu)
+        wiz_menu = QMenu(self)
+        wiz_menu.addAction("New job from a starter...", self.starter_job)
+        wiz_menu.addAction("Hole wizard...", self.hole_wizard)
+        wiz_menu.addAction("Setup sheet...", self.setup_sheet)
+        wiz_menu.addSeparator()
+        self.a_help = act("Toolpath help...", self.toolpath_help, "F1",
+                          tip="What each toolpath cuts, what to enter and what goes wrong")
+        wiz_menu.addAction(self.a_help)
+        self.addAction(self.a_help)                   # F1 works without opening the menu
+        self._menu_button(tb, "Wizards", wiz_menu)
         tb.addSeparator()
 
         tb.addWidget(QLabel(" Units "))
@@ -233,6 +243,8 @@ class MainWindow(QMainWindow):
         self.findings_panel.activated.connect(self._select_subject)
         self.findings_panel.accept.connect(self._accept)
         self.findings_panel.accept_tool.connect(self._accept_tool)
+        from convmill.gui.finding_fixes import attach
+        self.finding_fixes = attach(self)
         self.schedule_view = QPlainTextEdit()
         self.schedule_view.setReadOnly(True)
         self.output_view = QPlainTextEdit()
@@ -838,6 +850,66 @@ class MainWindow(QMainWindow):
         self._fill_lists()
         self._show_inspector()
         self.edited(rebuild=False)
+
+    def hole_wizard(self):
+        from convmill.gui.wizard_holes import HoleWizard
+        from convmill.assist import holes
+        dlg = HoleWizard(self.ws, self.sel_features, self)
+        if dlg.exec_() != dlg.Accepted or not dlg.result_plan.ok:
+            return
+        self.ws.checkpoint()                          # one undo step
+        got = holes.apply(self.ws.job, dlg.result_plan, dlg.request, self.ws.tools,
+                          self.ws.profile)
+        self.left.setCurrentWidget(self.program)
+        self.sel_ops = [o.id for o in got.operations]
+        self._fill_lists()
+        self._show_inspector()
+        self.edited(rebuild=False)
+        blank = sum(1 for o in got.operations if o.tool is None)
+        self.statusBar().showMessage(
+            f"Added {got.group.name}: {len(got.operations)} toolpath(s)"
+            + (f", {blank} without a tool (see Findings)" if blank else ""), 10000)
+
+    def starter_job(self):
+        from convmill.gui.wizard_starter import StarterWizard
+        dlg = StarterWizard(self.ws, self)
+        if dlg.exec_() != dlg.Accepted or not dlg.result.ok or not self._confirm_discard():
+            return
+        self._adopt(Workspace(dlg.result.job, profiles=self.ws.profiles))
+        self.left.setCurrentWidget(self.program)
+        self.statusBar().showMessage(f"New job {dlg.result.job.name}: "
+                                     f"{len(dlg.result.job.operations)} toolpath(s). Add holes "
+                                     "with Wizards › Hole wizard.", 10000)
+
+    def toolpath_help(self):
+        from convmill.gui.wizard_help import HelpDialog
+        op = self.ws.job.operation(self.sel_ops[0]) if self.sel_ops else None
+        HelpDialog(op.kind if op else "", self).exec_()
+
+    def setup_sheet(self):
+        """Write the operator setup sheet beside the job and open it."""
+        import os
+        from PyQt5.QtCore import QUrl
+        from PyQt5.QtGui import QDesktopServices
+        from convmill.assist import setup_sheet
+        base = os.path.splitext(self.ws.path)[0] if getattr(self.ws, "path", None) else \
+            os.path.join(self._dir(), self.ws.job.name or "job")
+        path, _ = QFileDialog.getSaveFileName(self, "Setup sheet", base + " setup.html",
+                                              "Web page (*.html)")
+        if not path:
+            return
+        plan, findings = self.ws.check()
+        gen = self.ws.job.generated or {}
+        html = setup_sheet.render(self.ws.job, plan, findings, self.ws.tools,
+                                  program=gen.get("path", "") if isinstance(gen, dict) else "")
+        try:
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(html)
+        except OSError as e:
+            QMessageBox.warning(self, "Setup sheet", str(e))
+            return
+        QDesktopServices.openUrl(QUrl.fromLocalFile(path))
+        self.statusBar().showMessage(f"Setup sheet written to {path}", 8000)
 
     def _op_action(self, action, oid):
         job = self.ws.job

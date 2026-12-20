@@ -1,0 +1,82 @@
+"""Fix buttons beside the Findings list (convmill/assist/fixes.py).
+
+``attach(window)`` adds up to three buttons under the panel's Accept and
+Use current tool buttons and keeps them in step with the selected finding.
+It only uses the panel's public widgets, so the panel itself is unchanged.
+"""
+
+from __future__ import annotations
+
+from PyQt5.QtWidgets import QPushButton, QWidget
+
+from convmill.assist import fixes as F
+
+
+class FindingFixes:
+    def __init__(self, win):
+        self.win = win
+        panel = win.findings_panel
+        side = panel.layout().itemAt(1).layout()        # Accept / Use current tool column
+        self.buttons = []
+        for i in range(F.MAX_FIXES):
+            b = QPushButton("")
+            b.setProperty("inspectKey", f"fix_{i + 1}")
+            b.setVisible(False)
+            b.clicked.connect(lambda _=False, i=i: self._run(i))
+            side.insertWidget(side.count() - 1, b)      # above the stretch
+            self.buttons.append(b)
+        self.current = []
+        panel.tree.itemSelectionChanged.connect(self.refresh)
+
+    def refresh(self):
+        w = self.win
+        f = w.findings_panel.current()
+        self.current = F.fixes_for(f, w.ws.job, w.ws.tools, w.ws.profile,
+                                   w.ws.job.display_units) if f is not None else []
+        for i, b in enumerate(self.buttons):
+            if i < len(self.current):
+                b.setText(self.current[i].label)
+                b.setToolTip(self.current[i].label)
+                b.setVisible(True)
+            else:
+                b.setVisible(False)
+
+    def _run(self, i):
+        if i >= len(self.current):
+            return
+        fix, w = self.current[i], self.win
+        if fix.action == "edit":
+            w.ws.checkpoint()                          # one undo step
+            text = fix.apply(w.ws.job)
+            w._fill_lists()
+            w.edited()
+            if fix.subject and w.ws.job.operation(fix.subject):
+                w._select_subject(fix.subject)
+            w.statusBar().showMessage(text, 8000)
+        elif fix.action == "focus":
+            w._select_subject(fix.subject)
+            focus_field(w.inspector, fix.field)
+        elif fix.action == "window":
+            if fix.target == "load_tools":
+                w.load_tools()
+            elif fix.target == "setup":
+                w.left.setCurrentWidget(w.setup)
+                focus_field(w.setup, "material")
+            elif fix.target == "hole_wizard":
+                w.sel_features = [fix.subject]
+                w.hole_wizard()
+
+
+def focus_field(root: QWidget, key: str) -> bool:
+    """Put the cursor in the visible editor whose form field is ``key``."""
+    for child in root.findChildren(QWidget):
+        if child.property("inspectKey") == key and child.isVisible():
+            child.setFocus()
+            if hasattr(child, "selectAll"):
+                child.selectAll()
+            return True
+    return False
+
+
+def attach(win) -> FindingFixes:
+    return FindingFixes(win)
