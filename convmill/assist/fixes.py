@@ -33,21 +33,45 @@ TOOL_CODES = ("unknown_tool", "tool_diameter", "tool_fields", "tool_mismatch", "
 @dataclass
 class Fix:
     label: str
-    action: str                       # edit | focus | window
+    action: str                       # edit | focus | window | note (shown, not clickable)
     subject: str = ""                 # operation or feature id
     field: str = ""                   # focus: the inspector field (inspectKey)
     target: str = ""                  # window: the action name
     apply: Optional[Callable] = None  # edit: apply(job) -> status text
+    suggestion: object = None         # edit: the checked suggest.Suggestion it writes
 
     def __repr__(self) -> str:        # readable in test failures
         return f"Fix({self.label!r}, {self.action})"
 
 
-def fixes_for(finding, job, tools=None, profile=None, units: str = "inch") -> list:
+PENDING = object()                  # checked=PENDING: the background check has not finished
+
+
+def fixes_for(finding, job, tools=None, profile=None, units: str = "inch",
+              checked=None) -> list:
+    """``checked``: the window's checked suggestions for this finding
+    (assist/suggest.py ``Checked``, ``PENDING`` or None). When given, a
+    finding that suggest.py covers gets only checked values as edit fixes
+    (or a ``note`` saying why there is none), never an unchecked guess."""
     code, oid = finding.code, finding.subject
     op = job.operation(oid)
     out: list = []
     add = out.append
+    from convmill.assist import suggest as S
+    if checked is not None and code in S.CODES:
+        if checked is not PENDING:
+            for s in checked.suggestions:
+                add(Fix(f"Set {s.label} to {s.text(units)}", "edit", s.subject,
+                        apply=s.apply, suggestion=s))
+            if checked.note():
+                add(Fix(checked.note(), "note", oid))
+        else:
+            add(Fix("Checking which value clears this...", "note", oid))
+        focus = {"stepover": ("stepover", "Edit stepover"),
+                 "full_depth": ("stepdown", "Edit depth per pass")}.get(code)
+        if focus is not None and op is not None:
+            add(Fix(focus[1], "focus", oid, field=focus[0]))
+        return out[:MAX_FIXES]
 
     if code == "no_tools":
         add(Fix("Load tool table...", "window", target="load_tools"))
