@@ -386,6 +386,11 @@ class MainWindow(QMainWindow):
         self._play_cache = {}
         self.playback.set_timeline(getattr(plan, "preview_timeline", None), self.ws.job,
                                    self.ws.job.display_units)
+        if not self.playback.b_play.isEnabled() and self.ws.job.operations:
+            self.playback.info.setText(
+                "Playback: no tool table loaded, so nothing is planned "
+                "(toolbar: Tool table...)" if self.ws.tools is None else
+                "Playback: nothing planned yet (see Findings)")
         if self.inspector.subject and self.inspector.subject[0] == "op":
             ctx_changed = self.inspector.subject[1] in plan.contexts
             if ctx_changed:
@@ -1218,6 +1223,20 @@ class MainWindow(QMainWindow):
         self.output_view.clear()
         self.reload_all()
 
+    def load_job_tools(self, ws) -> None:
+        """Give an opened job a tool table: the one it was saved with, else
+        the last one loaded with Tool table..., else the one already open
+        (_adopt keeps it). Without one nothing plans and nothing plays."""
+        from convmill.gui.app import resource
+        for path in (ws.tool_table_hint(resource("examples", "tool.tbl")),
+                     self.settings.value("tool_table") or ""):
+            if path and os.path.isfile(path):
+                try:
+                    ws.load_tools(path)
+                    return
+                except OSError:
+                    continue
+
     def new_job(self):
         if self._confirm_discard():
             self._adopt(Workspace(profiles=self.ws.profiles))
@@ -1236,6 +1255,7 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Open job", f"Could not open {path}:\n{e}")
             return
         self.settings.setValue("last_dir", os.path.dirname(path))
+        self.load_job_tools(ws)
         self._adopt(ws)
         if ws.report.notes:
             QMessageBox.information(self, "Opened", "\n".join(ws.report.notes))

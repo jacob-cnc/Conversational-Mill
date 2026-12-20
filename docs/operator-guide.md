@@ -25,8 +25,9 @@ The status bar shows the units, the tool data source, and either **offline** or 
 2. **+ Toolpath** › choose the type. It uses the selected geometry. A new toolpath copies the tool and cutting values from the last one of the same type. It never copies dimensions or depths.
 3. In the inspector set the **tool**, **Surface Z** and **Bottom Z**, and the feeds and spindle speed.
 4. Check **Findings**. Errors block output. Approvals (such as reordering, or corners the tool cannot reach) need **Accept**. Warnings and Info are for reading.
-5. **Generate program** (Ctrl+G), and choose inch or mm for the file. This is the only action that writes an NGC file.
-6. **Send to Edit** (mill connected) offers the file to the mill's Edit screen. The mill asks you there. It never loads or starts the program by itself.
+5. **Generate program** (Ctrl+G) posts the program in the job's display units and shows it in **Program output**. It asks nothing and writes nothing.
+6. **Save** (Ctrl+S) writes the job (`.json`) and its program (`.ngc`, same name, or where Save As last put it) over the files already there. **Save As** asks for the job file and then the program file, so each can have its own name; cancel the second to save the job only. If findings block the program, Save writes the job only and says why. A saved job remembers its tool table and loads it again when reopened.
+7. **Send to Edit** (mill connected) offers the file to the mill's Edit screen. The mill asks you there. It never loads or starts the program by itself.
 
 ## 4. Tools
 

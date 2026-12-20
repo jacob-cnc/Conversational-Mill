@@ -285,3 +285,47 @@ def test_save_as_takes_separate_job_and_program_names(tmp_path, monkeypatch):
     assert win.save_job_as()
     assert job2.exists() and not (tmp_path / "jobs" / "only.ngc").exists()
     _close(win, monkeypatch)
+
+
+def test_reopened_job_plans_with_its_tool_table(tmp_path, monkeypatch):
+    """Jacob, 2026-12-20: the saved bracket reopened after a restart had no
+    tool table, so nothing planned and playback stayed greyed out."""
+    monkeypatch.setenv("CONVMILL_DATA", str(tmp_path / "data"))
+    _app()
+    from PyQt5.QtTest import QTest
+    from convmill.app.workspace import Workspace
+    job, ngc = tmp_path / "b.json", tmp_path / "b.ngc"
+    win, _asked = _saving_window(tmp_path, monkeypatch,
+                                 {"Save job as": job, "Save program as": ngc})
+    assert win.save_job_as()
+    _close(win, monkeypatch)
+    # a fresh start: no tools carried over, no remembered "Tool table..."
+    win = _window(Workspace())
+    win.settings.remove("tool_table")
+    win.ws.tools = None
+    win.open_job(str(job))
+    for _ in range(3):
+        QTest.qWait(200)
+        win.planner.wait(10000)
+    _app().processEvents()
+    assert win.ws.tools is not None
+    assert win.playback.b_play.isEnabled() and win.playback.timeline.steps
+    _close(win, monkeypatch)
+
+
+def test_playback_says_why_when_no_tool_table(tmp_path, monkeypatch):
+    monkeypatch.setenv("CONVMILL_DATA", str(tmp_path))
+    _app()
+    from PyQt5.QtTest import QTest
+    ws = _bracket()
+    ws.tools = None
+    for op in ws.job.operations:
+        op.tool_seen = None
+    win = _window(ws)
+    for _ in range(3):
+        QTest.qWait(200)
+        win.planner.wait(10000)
+    _app().processEvents()
+    assert not win.playback.b_play.isEnabled()
+    assert "tool table" in win.playback.info.text()
+    _close(win, monkeypatch)

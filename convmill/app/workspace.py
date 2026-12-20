@@ -75,6 +75,7 @@ class Workspace:
         target = path or self.path
         if not target:
             raise ValueError("no file name")
+        self._remember_tool_table()
         save_job(self.job, target)
         from convmill.app import storage
         try:
@@ -106,6 +107,7 @@ class Workspace:
         """The job as a recovery draft. It remembers which file it belongs
         to (``ui`` is not part of the job's identity), so a recovered draft
         can offer that file again on Save."""
+        self._remember_tool_table()
         data = self.job.to_dict()
         ui = dict(data.get("ui") or {})
         ui["recovered_from"] = self.path or self.origin or ""
@@ -181,6 +183,30 @@ class Workspace:
     @property
     def profile(self) -> Optional[MachineProfile]:
         return self.profiles.get(self.job.profile_id)
+
+    def _remember_tool_table(self) -> None:
+        """Record the tool table this job was last planned with in ``ui``
+        (not part of the job's identity), so reopening the job plans with
+        it again instead of opening with no tools."""
+        src = self.tools.source if self.tools else ""
+        if src and os.path.isfile(src):
+            if not isinstance(getattr(self.job, "ui", None), dict):
+                self.job.ui = {}
+            self.job.ui["tool_table"] = os.path.abspath(src)
+
+    def tool_table_hint(self, examples_table: str = "") -> str:
+        """The tool table to load when this job opens: the one it was saved
+        with, or (for a job saved from a bundled example whose install moved)
+        the example table; "" when none is known or it is gone."""
+        ui = self.job.ui if isinstance(getattr(self.job, "ui", None), dict) else {}
+        path = ui.get("tool_table") or ""
+        if path and os.path.isfile(path):
+            return path
+        parts = path.replace("\\", "/").split("/")
+        if examples_table and parts[-2:] == ["examples", "tool.tbl"] \
+                and os.path.isfile(examples_table):
+            return examples_table
+        return ""
 
     def load_tools(self, path: str) -> ToolSnapshot:
         units = self.profile.machine_units if self.profile else "inch"
