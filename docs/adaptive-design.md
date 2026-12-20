@@ -390,3 +390,20 @@ A person working alone would need about 2 to 4 weeks for phases 1 and 2.
   push the maximum over the limit, the passes are refitted as walked. A
   stay-down link that now meets a sliver (the check reports each link,
   core 0.3.0) becomes a lift.
+
+## Links inside the toolpath (Jacob, 2026-12-20)
+
+- Stay-down links run at the cutting feed, up to **Max stay-down link**
+  (blank = 4 x the tool diameter, 0 = always hop).
+- A longer link **hops**. The tool rises by **Link lift** (default 0.005
+  in), separate from Feed start and Retract Z. It rapids across, then feeds
+  back down at the plunge feed. A rapid at cutting Z would drag across the
+  cleared floor like a spring pass.
+- The hop runs clear of the thin band at the walls that the laps cut last.
+  The clearance is that band plus 0.002 in plus two cells of the material
+  simulation, so the rapid-through-stock check never trips on a hop. An end
+  near a wall first feeds straight in to that zone, and the far end feeds
+  back out, each at most the max link. If no straight hop fits, the link
+  stays a light cut at feed.
+- Links that would pass through uncut material are lifted to the usual
+  height above the previous level, as before.

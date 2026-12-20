@@ -178,3 +178,51 @@ def test_adaptive_rest_from_a_larger_tool():
     op.params.rest_from = 0.2                     # smaller than this tool
     plan, _ = ws.check()
     assert "previous tool" in str(plan.errors[op.id]).lower()
+
+
+def _links(mv, z):
+    """(stay-down feed links at z with their length, hops) in move order."""
+    from convmill.planning.moves import Rapid
+    feeds, hops = [], 0
+    x = y = cz = None
+    for i, m in enumerate(mv):
+        if isinstance(m, Feed) and m.purpose == "link" and cz is not None and \
+                abs(cz - z) < 1e-9 and m.x is not None and (m.z is None or abs(m.z - z) < 1e-9):
+            feeds.append(math.dist((x, y), (m.x, m.y)))
+        if (isinstance(m, Rapid) and m.z is not None and cz is not None and abs(cz - z) < 1e-9
+                and m.z - z < 0.0051 and m.z > z):
+            nxt = mv[i + 1]
+            assert isinstance(nxt, Rapid) and nxt.z is None          # across, at the lift
+            down = mv[i + 2]
+            assert isinstance(down, Feed) and abs(down.z - z) < 1e-9
+            hops += 1
+        if getattr(m, "x", None) is not None:
+            x, y = m.x, m.y
+        if getattr(m, "z", None) is not None:
+            cz = m.z
+    return feeds, hops
+
+
+def test_long_links_hop_by_the_link_lift_and_pass_the_material_check():
+    """Jacob's case: across a 4 in pocket the tool feeds up to the max link,
+    then lifts by the link lift (not to Feed start), rapids, feeds down."""
+    ws = Workspace()
+    ws.load_tools("convmill/examples/tool.tbl")
+    job = ws.job
+    st = job.stock
+    st.enabled = True
+    st.x_min, st.y_min, st.x_max, st.y_max, st.top_z, st.bottom_z = -0.5, -0.5, 4.5, 4.5, 0, -1
+    rc = edits.add_feature(job, "rectangle", center_x=2, center_y=2, width=4, height=4,
+                           corner_radius=0.25)
+    op = edits.add_operation(job, "pocket", [rc.id])
+    op.tool, op.heights.surface_z, op.heights.bottom_z = 1, 0.0, -0.3
+    op.cutting.feed_xy, op.cutting.feed_plunge, op.cutting.rpm = 30, 8, 18000
+    op.params.strategy = "adaptive"
+    hops = {}
+    for lm in (None, 0.05):
+        op.params.link_max = lm
+        plan, findings = ws.check()
+        assert not plan.errors, plan.errors
+        assert not [f for f in findings if f.code == "rapid_in_stock"], findings
+        hops[lm] = _links(plan.op_moves[op.id], -0.3)[1]
+    assert hops[None] > 0 and hops[0.05] > hops[None]

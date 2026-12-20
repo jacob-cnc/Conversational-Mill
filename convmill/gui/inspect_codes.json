@@ -217,7 +217,9 @@
   "inspector.box_settings.combo_depth_ref": 198,
   "inspector.box_settings.field_tab_height": 199,
   "inspector.box_settings.field_tab_width": 200,
-  "inspector.box_settings.field_tabs": 201
+  "inspector.box_settings.field_tabs": 201,
+  "inspector.box_settings.field_link_max": 202,
+  "inspector.box_settings.field_link_lift": 203
  },
  "P": {
   "program": 1,
