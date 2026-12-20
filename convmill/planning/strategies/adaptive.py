@@ -16,11 +16,13 @@ from convmill.geometry import polygon as poly
 from convmill.geometry.path import Arc
 from convmill.planning.builder import Builder, PlanError, depth_levels
 from convmill.planning.moves import Comment, CUT, FLOOR, LINK, PLUNGE, RAMP, WALL
-from convmill.planning.strategies.area import (_goto_ring, _lap, _rpm, _travel,  # noqa: F401
+from convmill.planning.strategies.area import (_goto_ring, _inside, _inside_line, _lap,  # noqa: F401
+                                              _rpm, _travel,
                                               pocket_region, split_islands)
 from convmill.planning.strategies.common import leave
 
 CHECK_SLACK = 5.0        # degrees: the check's own resolution
+HOP_CLEAR = 0.002        # inch: a hop's line keeps this far beyond the laps' band
 
 
 def params_of(ctx) -> adaptive.AdaptiveParams:
@@ -175,18 +177,96 @@ def plan_adaptive(b: Builder, ctx) -> None:
 
 def _level(b, ctx, res, rough, prev, z, gap, angle, entry_feed, feed, purpose, climb):
     above = min(prev + gap, ctx.feed_start_z)
+    # a hop rapids just off the floor: its line must keep the tool off the
+    # thin band at the walls that the laps cut last
+    hop_room = poly.offset(rough, -(res.lap_depth + HOP_CLEAR + 2 * _sim_cell(ctx)))
     for ps in res.passes + res.laps:
         if ps.seed is not None:
             _seed(b, ctx, rough, ps.seed, above, z, angle, entry_feed, climb)
             continue
         start = ps.path.segments[0].start
         if ps.link == "down" and b.z is not None and abs(b.z - z) < 1e-9:
-            b.feed(*start, f=feed, purpose=LINK)
+            if math.dist((b.x, b.y), start) <= link_max(ctx) + 1e-9:
+                b.feed(*start, f=feed, purpose=LINK)
+            else:
+                _long_link(b, ctx, hop_room, start, z, feed)
         else:
             _travel(b, ctx, rough, start, above)
             b.feed(z=z, f=ctx.feed_plunge, purpose=LINK)      # over this level's cleared floor
         b.follow(ps.path, f=feed, purpose=purpose)
     b.rapid_z(above, purpose="position")
+
+
+def _sim_cell(ctx) -> float:
+    """Cell size of the material simulation for this job (0 without one):
+    a hop also keeps clear of what the simulation can resolve, so the
+    rapid-through-stock check never trips on a hop."""
+    from convmill.simulation import material as sim
+    st = getattr(ctx.job, "stock", None)
+    if st is None or not st.enabled or sim.stock_problem(st, ctx.job):
+        return 0.0
+    box = sim.outline_box(st, ctx.job) if st.shape == "outline" else None
+    return sim.make_grid(st, ctx.tool_radius or None, box).cell
+
+
+def link_max(ctx) -> float:
+    """Longest stay-down link at the cutting feed (PocketParams.link_max)."""
+    v = getattr(ctx.params, "link_max", None)
+    return 8.0 * ctx.tool_radius if v is None else v
+
+
+def _long_link(b, ctx, room, xy, z, feed):
+    """A stay-down link longer than the max: hop it. The hop runs inside
+    ``room`` (clear of the laps' thin band at the walls, which a rapid would
+    hit), so an end near a wall first feeds straight in to ``room`` and the
+    far end feeds back out to the start, each at most the max link. If the
+    hop cannot run straight inside ``room``, the whole link is fed at depth,
+    as a light cut."""
+    a = (b.x, b.y)
+    limit = link_max(ctx) + 1e-9
+    p0 = a if _inside(room, *a) else _nearest_on(room, a)
+    p1 = xy if _inside(room, *xy) else _nearest_on(room, xy)
+    if (p0 is not None and p1 is not None and math.dist(a, p0) <= limit and
+            math.dist(p1, xy) <= limit and math.dist(p0, p1) > limit and
+            _inside_line(room, p0, p1)):
+        if math.dist(a, p0) > 1e-9:
+            b.feed(*p0, f=feed, purpose=LINK)
+        hop(b, ctx, p1, z)
+        if math.dist(p1, xy) > 1e-9:
+            b.feed(*xy, f=feed, purpose=LINK)
+        return
+    b.feed(*xy, f=feed, purpose=LINK)
+
+
+def _nearest_on(room, q, inset=1e-4):
+    """The point of ``room``'s boundary nearest ``q``, nudged inside."""
+    best, bd = None, float("inf")
+    for ring in room.rings():
+        n = len(ring)
+        for i in range(n):
+            (x0, y0), (x1, y1) = ring[i], ring[(i + 1) % n]
+            dx, dy = x1 - x0, y1 - y0
+            L2 = dx * dx + dy * dy
+            t = 0.0 if L2 < 1e-18 else max(0.0, min(1.0, ((q[0] - x0) * dx + (q[1] - y0) * dy) / L2))
+            p = (x0 + t * dx, y0 + t * dy)
+            d = math.dist(p, q)
+            if d < bd:
+                best, bd = p, d
+    if best is None:
+        return None
+    if bd > 1e-12:                    # go a hair past the boundary, away from q
+        best = (best[0] + (best[0] - q[0]) / bd * inset, best[1] + (best[1] - q[1]) / bd * inset)
+    return best if _inside(room, *best) else None
+
+
+def hop(b, ctx, xy, z):
+    """A link over floor this toolpath already cleared, too long to feed:
+    up by the link lift, rapid across, feed back down (Jacob 2026-12-20: a
+    rapid at cutting Z drags across the floor like a spring pass)."""
+    lift = getattr(ctx.params, "link_lift", None) or 0.005
+    b.rapid_z(min(z + lift, ctx.feed_start_z), purpose="position")
+    b.rapid_xy(*xy)
+    b.feed(z=z, f=ctx.feed_plunge, purpose=LINK)
 
 
 def _seed(b, ctx, rough, seed, above, z, angle, entry_feed, climb):

@@ -115,6 +115,18 @@ class PocketParams(Record):
                                                "tool than this; checked independently")
     adaptive_tolerance: float = fld(0.0005, label="Adaptive arc fit tolerance", unit=LENGTH,
                                     minimum=0.00005)
+    link_max: Optional[float] = fld(None, label="Max stay-down link (blank = 4 x tool)",
+                                    unit=LENGTH, minimum=0,
+                                    help="Between passes over floor this toolpath already "
+                                         "cleared, the tool stays down at the cutting feed "
+                                         "for links up to this long. Longer ones hop: up by "
+                                         "Link lift, rapid across, feed back down. 0: always "
+                                         "hop")
+    link_lift: float = fld(0.005, label="Link lift", unit=LENGTH, minimum=0.001,
+                           help="How far the tool rises off the cleared floor for a hop "
+                                "inside this toolpath, so it never drags across the "
+                                "finished floor at rapid. Separate from Feed start and "
+                                "Retract Z")
     entry_override: Override = _ov()
     wall_override: Override = _ov()
     floor_override: Override = _ov()
